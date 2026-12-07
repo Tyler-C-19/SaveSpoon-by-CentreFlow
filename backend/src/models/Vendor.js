@@ -1,5 +1,16 @@
 const mongoose = require('mongoose');
 
+// A stall photo, framed 4:3 like listing photos. The original is kept so it can be framed again.
+const stallPhotoSchema = new mongoose.Schema({
+  url: { type: String, required: true },
+  thumbUrl: { type: String, required: true },
+  imageId: { type: String, required: true },
+  originalUrl: { type: String },
+  width: { type: Number },
+  height: { type: Number },
+  crop: { x: Number, y: Number, width: Number, height: Number },
+});
+
 const vendorSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
@@ -15,6 +26,8 @@ const vendorSchema = new mongoose.Schema(
     // Set when the pin came from a Google place. Empty when the vendor placed it.
     placeId: { type: String, trim: true },
     verified: { type: Boolean, default: false },
+    // Up to 3, in the order customers see them. Separate from the owner's profile picture.
+    photos: { type: [stallPhotoSchema], default: [] },
   },
   { timestamps: true }
 );

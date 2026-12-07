@@ -18,7 +18,7 @@ const { sampleNotifications } = require('./sampleNotifications');
 const { sampleListings, STALL_NAMES } = require('./sampleListings');
 const { sampleOrders, sampleCart, SEED_REQUEST_PREFIX } = require('./sampleOrders');
 const { sampleSearchListings, sampleRefreshOps } = require('./sampleSearchListings');
-const { applySeedImages } = require('./sampleImages');
+const { applySeedImages, applySeedStallPhotos } = require('./sampleImages');
 const { SAMPLE_ACCOUNTS, missingAccounts, missingStalls } = require('./sampleAccounts');
 const photoService = require('../src/services/photoService');
 
@@ -39,17 +39,23 @@ async function addOrdersAndCart(customers, listings, stalls) {
   await Cart.findOneAndUpdate({ customer }, { $set: { items } }, { upsert: true });
 }
 
-// Sample photos for the given listings; skipped without Cloudinary keys.
-async function addImages(listings) {
+// Sample photos for the given listings, and stall photos for the sample stalls
+// (in seed order); skipped without Cloudinary keys.
+async function addImages(listings, stalls = []) {
   if (!photoService.isConfigured()) {
     console.log('Cloudinary keys are missing, so no sample photos were added.');
     return;
   }
   let counts;
+  let stallCounts;
   try {
     counts = await applySeedImages(listings, {
       photoService,
       updateListing: (id, fields) => Listing.updateOne({ _id: id }, { $set: fields }),
+    });
+    stallCounts = await applySeedStallPhotos(stalls, {
+      photoService,
+      updateVendor: (id, photos) => Vendor.updateOne({ _id: id }, { $set: { photos } }),
     });
   } catch (err) {
     console.log(`Sample photos failed (${err.message}); everything else is seeded. Try npm run seed -- --images later.`);
@@ -59,6 +65,7 @@ async function addImages(listings) {
     `Sample photos: ${counts.updated} listings updated, ${counts.uploaded} uploaded, `
       + `${counts.alreadyStored} already on Cloudinary.`
   );
+  if (stallCounts.updated) console.log(`Sample stall photos: ${stallCounts.updated} stalls updated.`);
 }
 
 async function seededStalls() {
@@ -74,12 +81,13 @@ async function seededStalls() {
 // Adds sample photos to the existing seeded listings; nothing else changes.
 async function seedImagesOnly() {
   await mongoose.connect(process.env.MONGODB_URI);
-  const stalls = (await seededStalls()).filter(Boolean);
+  const seeded = await seededStalls();
+  const stalls = seeded.filter(Boolean);
   if (!stalls.length) {
     console.log('The seeded vendors are missing, so nothing changed.');
     return;
   }
-  await addImages(await Listing.find({ vendor: { $in: stalls.map((stall) => stall._id) } }));
+  await addImages(await Listing.find({ vendor: { $in: stalls.map((stall) => stall._id) } }), seeded);
 }
 
 async function seedListingsOnly() {
@@ -102,12 +110,12 @@ async function seedListingsOnly() {
   const accounts = await User.find({ email: { $in: CUSTOMER_EMAILS } });
   const customers = CUSTOMER_EMAILS.map((email) => accounts.find((user) => user.email === email));
   if (customers.includes(undefined)) {
-    console.log('Seeded: 6 listings. The seeded customers are missing, so no orders were added.');
+    console.log(`Seeded: ${listings.length} listings. The seeded customers are missing, so no orders were added.`);
     return;
   }
   await addOrdersAndCart(customers, listings, stalls);
   const records = await SalesRecord.insertMany(sampleSalesRecords(listings, stalls));
-  console.log(`Seeded: 6 listings, 4 orders, ${records.length} sales records, 1 cart.`);
+  console.log(`Seeded: ${listings.length} listings, 4 orders, ${records.length} sales records, 1 cart.`);
 }
 
 async function seedSearchSamples() {
@@ -222,7 +230,7 @@ async function restoreAccounts() {
   });
   const fresh = sampleListings(slots).filter((listing) => listing.vendor);
   const listings = fresh.length ? await Listing.insertMany(fresh) : [];
-  if (listings.length) await addImages(listings);
+  if (listings.length || restored.length) await addImages(listings, slots);
 
   if (!added.length && !restored.length) {
     console.log('Every sample account and stall exists, so nothing changed.');
@@ -306,14 +314,14 @@ async function seed() {
 
   const stalls = [stall1, stall2, stall3];
   const listings = await Listing.insertMany(sampleListings(stalls));
-  await addImages(listings);
+  await addImages(listings, stalls);
   await addOrdersAndCart([customer1, customer2], listings, stalls);
   const records = await SalesRecord.insertMany(sampleSalesRecords(listings, stalls));
   const favourites = await Favourite.insertMany(sampleFavourites([customer1, customer2], listings));
   const notes = await Notification.insertMany(sampleNotifications([customer1, customer2], listings, stalls));
 
   console.log(
-    `Seeded: 5 users, 3 vendors, 6 listings, 4 orders, ${records.length} sales records, 1 cart, `
+    `Seeded: 5 users, 3 vendors, ${listings.length} listings, 4 orders, ${records.length} sales records, 1 cart, `
       + `${favourites.length} Favourites, ${notes.length} notifications.`
   );
   console.log('Test login password for every seeded account: Password123');

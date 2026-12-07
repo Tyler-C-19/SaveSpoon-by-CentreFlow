@@ -22,6 +22,7 @@ const { NO_PROFILE } = require('./vendorController');
 const { countActiveOrders } = require('../services/accountService');
 const notifications = require('../services/notificationService');
 const listingPhotos = require('../services/listingPhotoService');
+const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
@@ -30,6 +31,9 @@ const PAGE_SIZE = 20;
 const RUNNING_OUT_SIZE = 6;
 const OTHER_STALLS_SIZE = 6;
 const OTHER_LISTINGS_SIZE = 4;
+// Everything a stall has on sale; far more than one stall lists at once.
+const STALL_LISTING_LIMIT = 100;
+const BEST_SELLERS_SIZE = 3;
 const FAVOURITES_STRIP_SIZE = 6;
 const TOP_RESULTS = 3;
 const SEARCH_MAX_LENGTH = 50;
@@ -365,18 +369,48 @@ async function getVendorInfo(req, res) {
       publicFields,
     ]),
   ]);
-  return res.json({
-    vendor: {
-      stallName: vendor.stallName,
-      description: vendor.description,
-      address: vendor.address,
-      phone: vendor.phone,
-      photoUrl: owner?.photoUrl,
-      location: vendor.location?.coordinates,
-      placeId: vendor.placeId,
-    },
-    otherListings,
-  });
+  return res.json({ vendor: publicStall(vendor, owner), otherListings });
+}
+
+// What customers see about a stall: never a user ID, vendor ID, email, name or `verified`.
+const publicStall = (vendor, owner) => ({
+  stallName: vendor.stallName,
+  description: vendor.description,
+  address: vendor.address,
+  phone: vendor.phone,
+  photoUrl: owner?.photoUrl,
+  location: vendor.location?.coordinates,
+  placeId: vendor.placeId,
+  photos: stallPhotos.publicPhotos(vendor),
+});
+
+// Most sold first, by today's round (soldCount).
+const bestSellersOf = (listings) => listings
+  .filter((item) => (item.soldCount ?? 0) > 0)
+  .sort((a, b) => b.soldCount - a.soldCount)
+  .slice(0, BEST_SELLERS_SIZE);
+
+// The stall page: the stall of the given listing, its photos and everything it has on sale.
+async function getStall(req, res) {
+  const { listing, vendor } = await findLiveListing(req.params.id);
+  if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
+    const { status, ...problem } = GONE;
+    return res.status(status).json(problem);
+  }
+
+  const [owner, listings] = await Promise.all([
+    User.findById(vendor.user, 'photoUrl'),
+    Listing.aggregate([
+      availableMatch(new Date()),
+      { $match: { vendor: vendor._id } },
+      withListedAt,
+      { $sort: NEWEST_FIRST },
+      { $limit: STALL_LISTING_LIMIT },
+      ...withStall,
+      publicFields,
+    ]),
+  ]);
+  return res.json({ vendor: publicStall(vendor, owner), bestSellers: bestSellersOf([...listings]), listings });
 }
 
 async function createListing(req, res) {
@@ -753,6 +787,7 @@ module.exports = {
   getMap,
   getDetails,
   getVendorInfo,
+  getStall,
   getMine,
   getMineOne,
   updateStock,
