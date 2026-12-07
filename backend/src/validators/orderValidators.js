@@ -1,4 +1,4 @@
-const { CANCEL_REASONS } = require('../models/Order');
+const { CANCEL_REASONS, VENDOR_CANCEL_REASONS } = require('../models/Order');
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 const MAX_QUANTITY = 999;
@@ -17,6 +17,16 @@ const isCancelReason = (value) => value == null || CANCEL_REASONS.includes(value
 
 const isOptionalFlag = (value) => value == null || typeof value === 'boolean';
 
+const VENDOR_CANCEL_REASON_ERROR = 'Choose why you are cancelling this order.';
+const ARRIVAL_TIME_ERROR = 'Choose a valid arrival time.';
+const ISO_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+const isVendorCancelReason = (value) => VENDOR_CANCEL_REASONS.includes(value);
+
+// An ISO time with its zone, or null to clear it.
+const isArrivalTime = (value) => value === null
+  || (typeof value === 'string' && ISO_TIME_PATTERN.test(value) && !Number.isNaN(Date.parse(value)));
+
 module.exports = {
   isQuantity,
   isRequestId,
@@ -26,4 +36,8 @@ module.exports = {
   REQUEST_ID_ERROR,
   CANCEL_REASON_ERROR,
   WHOLE_CHECKOUT_ERROR,
+  isVendorCancelReason,
+  isArrivalTime,
+  VENDOR_CANCEL_REASON_ERROR,
+  ARRIVAL_TIME_ERROR,
 };

@@ -4,6 +4,7 @@ const { CATEGORIES } = require('./listingOptions');
 const ORDER_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 const CANCELLED_BY = ['customer', 'vendor'];
 const CANCEL_REASONS = ['changed_mind', 'ordered_by_mistake', 'cannot_make_pickup', 'other'];
+const VENDOR_CANCEL_REASONS = ['sold_out', 'closing_early', 'other'];
 
 const orderSchema = new mongoose.Schema(
   {
@@ -26,7 +27,10 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUSES, default: 'pending' },
     cancelledAt: { type: Date },
     cancelledBy: { type: String, enum: CANCELLED_BY },
-    cancelReason: { type: String, enum: CANCEL_REASONS },
+    cancelReason: { type: String, enum: [...new Set([...CANCEL_REASONS, ...VENDOR_CANCEL_REASONS])] },
+    confirmedAt: { type: Date },
+    arriveAround: { type: Date },
+    arriveChanges: { type: Number, min: 0 },
   },
   { timestamps: true }
 );
@@ -36,6 +40,8 @@ orderSchema.index({ customer: 1, checkoutId: 1 });
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ vendor: 1, createdAt: -1 });
 orderSchema.index({ customer: 1, cancelledAt: -1 });
+orderSchema.index({ vendor: 1, pickupStart: 1 });
 
 module.exports = mongoose.model('Order', orderSchema);
 module.exports.CANCEL_REASONS = CANCEL_REASONS;
+module.exports.VENDOR_CANCEL_REASONS = VENDOR_CANCEL_REASONS;
