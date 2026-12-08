@@ -103,15 +103,16 @@ class ApiClient {
     ),
   );
 
-  // Sends one file as multipart form data.
+  // Sends one file as multipart form data, with PUT unless [method] says.
   Future<dynamic> putFile(
     String path, {
     required String field,
     required List<int> bytes,
     required String filename,
     Map<String, String> fields = const {},
+    String method = 'PUT',
   }) => _send((headers) async {
-    final request = http.MultipartRequest('PUT', _uri(path))
+    final request = http.MultipartRequest(method, _uri(path))
       ..headers.addAll(headers..remove('Content-Type'))
       ..fields.addAll(fields)
       ..files.add(

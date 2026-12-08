@@ -1,5 +1,6 @@
 import '../../listings/domain/listing.dart';
 import 'geo_point.dart';
+import 'stall_photo.dart';
 
 // The server sends coordinates as [lng, lat].
 GeoPoint? geoPointFrom(Object? value) {
@@ -19,6 +20,7 @@ class VendorInfo {
     this.photoUrl,
     this.location,
     this.placeId,
+    this.photos = const [],
     this.otherListings = const [],
   });
 
@@ -32,6 +34,7 @@ class VendorInfo {
       photoUrl: vendor['photoUrl'] as String?,
       location: geoPointFrom(vendor['location']),
       placeId: vendor['placeId'] as String?,
+      photos: StallPhoto.listFrom(vendor['photos']),
       otherListings: [
         for (final item in json['otherListings'] as List? ?? const [])
           Listing.fromJson(item as Map<String, dynamic>),
@@ -46,6 +49,8 @@ class VendorInfo {
   final String? photoUrl;
   final GeoPoint? location;
   final String? placeId;
+  // Up to 3 stall photos, in the vendor's order.
+  final List<StallPhoto> photos;
   // Up to 4 of the stall's other listings on sale now.
   final List<Listing> otherListings;
 }
