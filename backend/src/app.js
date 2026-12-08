@@ -2,8 +2,17 @@ const express = require('express');
 const cors = require('cors');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
+const DEFAULT_ORIGINS = 'https://admin.savespoon.com,http://localhost:5173';
+
+function allowedOrigins() {
+  return (process.env.CORS_ORIGINS || DEFAULT_ORIGINS)
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 const app = express();
-app.use(cors());
+app.use(cors({ origin: allowedOrigins() }));
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -17,6 +26,7 @@ app.use('/api/cart', require('./routes/cartRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/favourites', require('./routes/favouriteRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
 
 app.use(notFound);
 app.use(errorHandler);
