@@ -44,6 +44,7 @@ const userSchema = new mongoose.Schema(
     notificationPrefs: {
       orderAlerts: { type: Boolean, default: true },
       stockAlerts: { type: Boolean, default: true },
+      orderPlaced: { type: Boolean, default: true },
       itemChanges: { type: Boolean, default: true },
       pickupReminders: { type: Boolean, default: true },
       favourites: { type: Boolean, default: true },

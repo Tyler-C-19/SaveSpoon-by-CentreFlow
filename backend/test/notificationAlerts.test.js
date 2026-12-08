@@ -50,7 +50,7 @@ beforeEach(() => {
   users = [
     { _id: vendorUserA, deviceTokens: ['a-phone'], notificationPrefs: { orderAlerts: true } },
     { _id: vendorUserB, deviceTokens: ['b-phone'], notificationPrefs: { orderAlerts: true } },
-    { _id: customer, deviceTokens: ['c-phone'], notificationPrefs: {} },
+    { _id: customer, name: 'Aisyah Rahman', deviceTokens: ['c-phone'], notificationPrefs: {} },
   ];
   mock.method(Vendor, 'find', () => selectable([{ _id: vendorA, user: vendorUserA }, { _id: vendorB, user: vendorUserB }]));
   mock.method(Notification, 'insertMany', async (docs) => {
@@ -76,21 +76,60 @@ test('a checkout sends one alert per vendor and a silent re-sync to the customer
     order({ vendor: vendorB, itemName: 'Teh Tarik', quantity: 1, listing: 'l3' }),
   ]);
 
-  assert.equal(saved.length, 2);
-  const [first, second] = saved;
+  const vendorNotes = saved.filter((note) => note.type === 'new_order');
+  assert.equal(vendorNotes.length, 2);
+  const [first, second] = vendorNotes;
   assert.equal(String(first.user), String(vendorUserA));
-  assert.equal(first.title, '2 new orders received');
-  assert.match(first.body, /^2 x Nasi Lemak and 1 x Kuih Box, pickup (today|tomorrow|\d+ \w+) 5:00–6:00 PM\.$/);
+  assert.equal(first.title, '2 new orders from Aisyah');
+  assert.match(
+    first.body,
+    /^2 x Nasi Lemak and 1 x Kuih Box, pickup (today|tomorrow|\d+ \w+) 5:00–6:00 PM\. Tap to review and confirm\.$/
+  );
   assert.equal(first.listingId, undefined);
-  assert.equal(second.title, 'New order received');
+  assert.ok(first.orderId);
+  assert.equal(second.title, 'New order from Aisyah');
   assert.equal(second.listingId, 'l3');
 
-  const visible = pushes.filter((push) => !push.message.silent);
+  const visible = pushes.filter((push) => !push.message.silent && push.message.data.type === 'new_order');
   assert.deepEqual(visible.map((push) => push.tokens), [['a-phone'], ['b-phone']]);
-  assert.equal(visible[0].message.data.type, 'new_order');
   const silent = pushes.filter((push) => push.message.silent);
   assert.deepEqual(silent.map((push) => push.tokens), [['c-phone']]);
   assert.deepEqual(silent[0].message.data, { type: 'orders_changed' });
+});
+
+// The visible pushes that reach the vendors' phones.
+const vendorPushes = () => pushes.filter(
+  (push) => !push.message.silent && push.tokens.some((token) => ['a-phone', 'b-phone'].includes(token))
+);
+
+test("the customer gets a receipt for each vendor they ordered from, unless it's switched off", async () => {
+  const first = order({ itemName: 'Nasi Lemak', quantity: 2 });
+  await notifications.orderPlaced([
+    first,
+    order({ itemName: 'Kuih Box', quantity: 1, listing: 'l2' }),
+    order({ vendor: vendorB, itemName: 'Teh Tarik', quantity: 1, listing: 'l3', stallName: 'Kafe Cendana' }),
+  ]);
+
+  const receipts = saved.filter((note) => note.type === 'order_placed');
+  assert.equal(receipts.length, 2);
+  assert.equal(String(receipts[0].user), String(customer));
+  assert.equal(receipts[0].title, '2 orders placed');
+  assert.match(
+    receipts[0].body,
+    /^2 x Nasi Lemak and 1 x Kuih Box at Warung Pak Din, pickup .+ 5:00–6:00 PM\. Waiting for the vendor to confirm\.$/
+  );
+  assert.equal(receipts[0].orderId, String(first._id));
+  assert.equal(receipts[1].title, 'Order placed');
+  assert.match(receipts[1].body, /^1 x Teh Tarik at Kafe Cendana/);
+  const customerPushes = pushes.filter((push) => !push.message.silent && push.tokens.includes('c-phone'));
+  assert.deepEqual(customerPushes.map((push) => push.message.data.type), ['order_placed', 'order_placed']);
+
+  saved = [];
+  pushes = [];
+  users[2].notificationPrefs = { orderPlaced: false };
+  await notifications.orderPlaced([order()]);
+  assert.equal(saved.filter((note) => note.type === 'order_placed').length, 1, 'still in the inbox');
+  assert.equal(pushes.filter((push) => !push.message.silent && push.tokens.includes('c-phone')).length, 0);
 });
 
 function stockLeft(left) {
@@ -107,9 +146,9 @@ test('stock news rides on the new order push; the inbox keeps its own entry', as
 
   await notifications.orderPlaced([order({ quantity: 3 })]);
 
-  const visible = pushes.filter((push) => !push.message.silent);
+  const visible = vendorPushes();
   assert.equal(visible.length, 1, 'one buzz for the vendor');
-  assert.equal(visible[0].message.title, 'New order received');
+  assert.equal(visible[0].message.title, 'New order from Aisyah');
   assert.match(visible[0].message.body, /\. Running low: 3 left\.$/);
   assert.equal(saved.filter((note) => note.type === 'stock_low').length, 1);
   assert.equal(saved.some((note) => 'stockNote' in note || 'pushUnlessOn' in note || 'pushNote' in note), false);
@@ -122,8 +161,7 @@ test('with order alerts off, the stock alert is pushed on its own', async () => 
 
   await notifications.orderPlaced([order({ quantity: 2 })]);
 
-  const visible = pushes.filter((push) => !push.message.silent);
-  assert.deepEqual(visible.map((push) => push.message.title), ['Out of stock: Item l1']);
+  assert.deepEqual(vendorPushes().map((push) => push.message.title), ['Out of stock: Item l1']);
 });
 
 test('with stock alerts off, the new order push has no stock note', async () => {
@@ -133,7 +171,7 @@ test('with stock alerts off, the new order push has no stock note', async () => 
 
   await notifications.orderPlaced([order({ quantity: 2 })]);
 
-  const visible = pushes.filter((push) => !push.message.silent);
+  const visible = vendorPushes();
   assert.equal(visible.length, 1);
   assert.doesNotMatch(visible[0].message.body, /stock/);
 });
@@ -192,7 +230,7 @@ test('more than two items are summed up as "and N more"', () => {
 
 test('orders with different pickup times leave the time out', async () => {
   await notifications.orderPlaced([order(), order({ pickupStart: END, pickupEnd: new Date(END.getTime() + 3600000) })]);
-  assert.equal(saved[0].body, '2 x Nasi Lemak and 2 x Nasi Lemak.');
+  assert.equal(saved[0].body, '2 x Nasi Lemak and 2 x Nasi Lemak. Tap to review and confirm.');
 });
 
 test('pickup days are named today and tomorrow in Malaysian time', () => {
@@ -209,8 +247,8 @@ test('a switched-off type is kept in the inbox but not pushed', async () => {
 
   await notifications.orderPlaced([order()]);
 
-  assert.equal(saved.length, 1);
-  assert.equal(pushes.filter((push) => !push.message.silent).length, 0);
+  assert.equal(saved.filter((note) => note.type === 'new_order').length, 1);
+  assert.equal(vendorPushes().length, 0);
 });
 
 test('tokens FCM rejects are removed from the account', async () => {
@@ -222,8 +260,10 @@ test('tokens FCM rejects are removed from the account', async () => {
 });
 
 test('a cancellation tells the vendor who cancelled', async () => {
-  await notifications.orderCancelled([order()]);
-  assert.equal(saved[0].title, 'Order cancelled by customer');
+  const cancelled = order();
+  await notifications.orderCancelled([cancelled]);
+  assert.equal(saved[0].title, 'Order cancelled by Aisyah');
+  assert.equal(saved[0].orderId, String(cancelled._id));
   assert.equal(saved[0].body, '2 x Nasi Lemak was cancelled and returned to your stock.');
 
   saved = [];
@@ -232,8 +272,62 @@ test('a cancellation tells the vendor who cancelled', async () => {
 
   saved = [];
   await notifications.orderCancelled([order(), order({ itemName: 'Kuih Box', quantity: 1 })]);
-  assert.equal(saved[0].title, '2 orders cancelled by customer');
+  assert.equal(saved[0].title, '2 orders cancelled by Aisyah');
   assert.equal(saved[0].body, '2 x Nasi Lemak and 1 x Kuih Box were cancelled and returned to your stock.');
+});
+
+test('a new order alert opens the first order and falls back when the name is missing', async () => {
+  users[2].name = '  ';
+  const first = order();
+  await notifications.orderPlaced([first, order({ itemName: 'Kuih Box', quantity: 1, listing: 'l2' })]);
+  assert.equal(saved[0].title, '2 new orders from A customer');
+  assert.equal(saved[0].orderId, String(first._id));
+  const visible = pushes.find((push) => !push.message.silent);
+  assert.equal(visible.message.data.orderId, String(first._id));
+});
+
+test('confirming tells each customer once per stall, with the pickup time', async () => {
+  const other = id();
+  users.push({ _id: other, name: 'Ben', deviceTokens: ['o-phone'], notificationPrefs: { itemChanges: false } });
+  const first = order({ status: 'confirmed' });
+  await notifications.orderConfirmed([
+    first,
+    order({ itemName: 'Kuih Box', quantity: 1, status: 'confirmed' }),
+    order({ customer: other, status: 'confirmed' }),
+  ]);
+
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].type, 'order_confirmed');
+  assert.equal(String(saved[0].user), String(customer));
+  assert.equal(saved[0].title, '2 orders confirmed');
+  assert.match(saved[0].body, /^Warung Pak Din confirmed 2 x Nasi Lemak and 1 x Kuih Box, pickup .+ 5:00–6:00 PM\.$/);
+  assert.equal(saved[0].orderId, String(first._id));
+  assert.equal(saved[1].title, 'Order confirmed');
+  const visible = pushes.filter((push) => !push.message.silent);
+  assert.deepEqual(visible.map((push) => push.tokens), [['c-phone'], ['o-phone']], 'no switch turns these off');
+  assert.equal(visible[0].message.data.type, 'order_confirmed');
+});
+
+test('a stall cancel tells the customer why and re-syncs their reminders', async () => {
+  await notifications.vendorCancelled([order({ status: 'cancelled', cancelReason: 'sold_out' })]);
+  assert.equal(saved[0].type, 'vendor_cancelled');
+  assert.equal(saved[0].title, 'Order cancelled by the vendor');
+  assert.equal(saved[0].body, 'Warung Pak Din cancelled 2 x Nasi Lemak: Sold out.');
+  assert.deepEqual(pushes.filter((push) => push.message.silent).map((push) => push.tokens), [['c-phone']]);
+
+  saved = [];
+  await notifications.vendorCancelled([
+    order({ cancelReason: 'closing_early' }),
+    order({ itemName: 'Kuih Box', quantity: 1, cancelReason: 'closing_early' }),
+  ]);
+  assert.equal(saved[0].title, '2 orders cancelled by the vendor');
+  assert.equal(saved[0].body, 'Warung Pak Din cancelled 2 x Nasi Lemak and 1 x Kuih Box: Vendor closing early.');
+
+  saved = [];
+  await notifications.vendorCancelled([order({ cancelReason: 'other' })]);
+  assert.equal(saved[0].body, 'Warung Pak Din cancelled 2 x Nasi Lemak.');
+  assert.deepEqual(await notifications.vendorCancelled([]), []);
+  assert.deepEqual(await notifications.orderConfirmed([]), []);
 });
 
 test('item changes name only what customers rely on', () => {
@@ -458,4 +552,38 @@ test('turning stock back on from zero alerts favourites; other changes do not', 
   const [, givenVendor, kind] = notifications.favouriteBack.mock.calls[0].arguments;
   assert.equal(givenVendor, vendor);
   assert.equal(kind, 'back_in_stock');
+});
+
+test('a stall change sends its phones a silent push with nothing saved', async () => {
+  Vendor.find.mock.mockImplementation((filter) => selectable(
+    [{ _id: vendorA, user: vendorUserA }, { _id: vendorB, user: vendorUserB }]
+      .filter((vendor) => filter._id.$in.map(String).includes(String(vendor._id)))
+  ));
+  await notifications.stallOrdersChanged([vendorA, vendorA]);
+  assert.equal(saved.length, 0);
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(pushes[0].tokens, ['a-phone']);
+  assert.deepEqual(pushes[0].message, { silent: true, data: { type: 'stall_orders_changed' } });
+});
+
+test("setting or clearing an arrival time tells the stall's phones", async () => {
+  const row = order({ status: 'pending', createdAt: NOW });
+  mock.method(Order, 'findOne', async () => row);
+  mock.method(Order, 'findOneAndUpdate', async (filter, update) => {
+    Object.assign(row, update.$set ?? {});
+    for (const key of Object.keys(update.$unset ?? {})) delete row[key];
+    row.arriveChanges = (row.arriveChanges ?? 0) + 1;
+    return { ...row };
+  });
+  const tasks = [];
+  mock.method(notifications, 'inBackground', (task) => tasks.push(task));
+  const changed = mock.method(notifications, 'stallOrdersChanged', async () => {});
+
+  const arrive = new Date(START.getTime() + 15 * 60 * 1000);
+  await orderService.setArrival({ customer, orderId: String(row._id), arriveAround: arrive, now: NOW });
+  await orderService.setArrival({ customer, orderId: String(row._id), arriveAround: null, now: NOW });
+  for (const task of tasks) await task();
+
+  assert.equal(changed.mock.callCount(), 2);
+  assert.deepEqual(changed.mock.calls[0].arguments, [[vendorA]]);
 });
