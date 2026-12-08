@@ -126,7 +126,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason';
+const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -237,7 +237,7 @@ function cancelUntil(order, now = new Date()) {
 function withCancelUntil(order, now = new Date()) {
   if (!order) return order;
   const plain = order.toObject ? order.toObject() : order;
-  return { ...plain, cancelUntil: cancelUntil(plain, now) };
+  return { ...plain, cancelUntil: cancelUntil(plain, now), arrivalSavesLeft: arrivalSavesLeft(plain) };
 }
 
 function cancelClosedProblem(order, now = new Date()) {
@@ -374,10 +374,125 @@ async function withCancelInfo(order, customer, now = new Date()) {
     cancelUntil: until,
     checkoutOrders,
     otherCancellable: checkoutOrders.filter((other) => other.canCancel).length,
+    arrivalSavesLeft: arrivalSavesLeft(order),
   };
 }
 
+const ARRIVAL_SAVES = 3;
+const ARRIVAL_LIMIT_CODE = 'ARRIVAL_LIMIT';
+const ARRIVAL_LIMIT_ERROR = "Your arrival time can't be changed again.";
+const MINUTE_MS = 60 * 1000;
+
+function arrivalSavesLeft(order) {
+  return Math.max(0, ARRIVAL_SAVES - (order.arriveChanges ?? 0));
+}
+
+const floorMinute = (date) => new Date(Math.floor(new Date(date).getTime() / MINUTE_MS) * MINUTE_MS);
+
+// The earliest and latest arrival a customer can choose: from now (or pickup start) to pickup end.
+function arrivalRange(order, now = new Date()) {
+  const start = new Date(order.pickupStart);
+  const earliest = floorMinute(now) > start ? floorMinute(now) : start;
+  return { earliest, latest: new Date(order.pickupEnd) };
+}
+
+function arrivalClosedProblem(order, now = new Date()) {
+  if (OPEN_STATUSES.includes(order.status) && new Date(order.pickupEnd) > now) return null;
+  return {
+    status: 409,
+    code: 'ARRIVAL_CLOSED',
+    error: "This order can't have an arrival time any more.",
+  };
+}
+
+// Setting, changing and clearing each count as one save, up to ARRIVAL_SAVES in all.
+async function setArrival({ customer, orderId, arriveAround, now = new Date() }) {
+  if (!mongoose.isValidObjectId(orderId)) return { problem: ORDER_NOT_FOUND_PROBLEM };
+  const order = await Order.findOne({ _id: orderId, customer });
+  if (!order) return { problem: ORDER_NOT_FOUND_PROBLEM };
+  const closed = arrivalClosedProblem(order, now);
+  if (closed) return { problem: closed };
+
+  const value = arriveAround === null ? null : floorMinute(arriveAround);
+  const current = order.arriveAround ? new Date(order.arriveAround).getTime() : null;
+  if ((value?.getTime() ?? null) === current) {
+    return { order: publicOrder(order), arrivalSavesLeft: arrivalSavesLeft(order) };
+  }
+
+  if (value) {
+    const { earliest, latest } = arrivalRange(order, now);
+    if (value < earliest || value > latest) {
+      return {
+        problem: {
+          status: 400,
+          code: 'ARRIVAL_OUTSIDE',
+          error: `Choose a time between ${notifications.timeLabel(earliest)} and ${notifications.timeLabel(latest)}.`,
+        },
+      };
+    }
+  }
+  if (arrivalSavesLeft(order) === 0) {
+    return { problem: { status: 409, code: ARRIVAL_LIMIT_CODE, error: ARRIVAL_LIMIT_ERROR } };
+  }
+
+  const changes = value ? { $set: { arriveAround: value } } : { $unset: { arriveAround: '' } };
+  const updated = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      customer,
+      status: { $in: OPEN_STATUSES },
+      pickupEnd: { $gt: now },
+      $or: [{ arriveChanges: { $exists: false } }, { arriveChanges: { $lt: ARRIVAL_SAVES } }],
+    },
+    { ...changes, $inc: { arriveChanges: 1 } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) {
+    const latest = (await Order.findOne({ _id: order._id, customer })) ?? order;
+    return {
+      problem: arrivalClosedProblem(latest, now)
+        ?? { status: 409, code: ARRIVAL_LIMIT_CODE, error: ARRIVAL_LIMIT_ERROR },
+    };
+  }
+  const alsoSet = await setCheckoutArrival(updated, value, now);
+  notifications.inBackground(() => notifications.stallOrdersChanged([updated.vendor]));
+  return { order: publicOrder(updated), arrivalSavesLeft: arrivalSavesLeft(updated), alsoSet };
+}
+
+// The vendor sees one checkout's orders as one card, so one arrival time covers
+// every open order from that vendor in the checkout. They share the save count;
+// an order whose pickup window doesn't include the time is left as it was.
+async function setCheckoutArrival(order, value, now = new Date()) {
+  if (!order.checkoutId) return [];
+  const others = await Order.find({
+    _id: { $ne: order._id },
+    customer: order.customer,
+    vendor: order.vendor,
+    checkoutId: order.checkoutId,
+    status: { $in: OPEN_STATUSES },
+    pickupEnd: { $gt: now },
+  });
+  const changed = [];
+  for (const other of others) {
+    if (value) {
+      const { earliest, latest } = arrivalRange(other, now);
+      if (value < earliest || value > latest) continue;
+    }
+    const changes = value ? { $set: { arriveAround: value } } : { $unset: { arriveAround: '' } };
+    changes.$max = { arriveChanges: order.arriveChanges };
+    await Order.updateOne({ _id: other._id }, changes);
+    changed.push(String(other._id));
+  }
+  return changed;
+}
+
 module.exports = {
+  ARRIVAL_SAVES,
+  ARRIVAL_LIMIT_CODE,
+  ARRIVAL_LIMIT_ERROR,
+  arrivalRange,
+  arrivalSavesLeft,
+  setArrival,
   CANCEL_GRACE_MS,
   CANCEL_LIMIT,
   CANCEL_LIMIT_CODE,
