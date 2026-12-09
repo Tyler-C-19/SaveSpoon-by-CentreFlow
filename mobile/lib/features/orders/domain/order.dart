@@ -69,6 +69,10 @@ class Order {
     this.pickupAddress,
     this.category,
     this.imageThumbUrl,
+    this.cancelledBy,
+    this.cancelReason,
+    this.arriveAround,
+    this.arrivalSavesLeft = 0,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
@@ -93,6 +97,10 @@ class Order {
       for (final item in json['checkoutOrders'] as List? ?? const [])
         CheckoutItem.fromJson(item as Map<String, dynamic>),
     ],
+    cancelledBy: json['cancelledBy'] as String?,
+    cancelReason: json['cancelReason'] as String?,
+    arriveAround: _date(json['arriveAround']),
+    arrivalSavesLeft: json['arrivalSavesLeft'] as int? ?? 0,
   );
 
   static DateTime? _date(Object? value) =>
@@ -117,8 +125,50 @@ class Order {
   final DateTime? cancelUntil;
   final int otherCancellable;
   final List<CheckoutItem> checkoutOrders;
+  final String? cancelledBy;
+  final String? cancelReason;
+  // When the customer said they'd arrive, inside the pickup window.
+  final DateTime? arriveAround;
+  // Sent with a single order only.
+  final int arrivalSavesLeft;
 
   bool get isOpen => status == 'pending' || status == 'confirmed';
+
+  bool get cancelledByStall => status == 'cancelled' && cancelledBy == 'vendor';
+
+  // "Sold out", "Vendor closing early", or null for no reason.
+  String? get stallReasonLabel => switch (cancelReason) {
+    'sold_out' => 'Sold out',
+    'closing_early' => 'Vendor closing early',
+    _ => null,
+  };
+
+  bool canSetArrivalAt(DateTime now) => isOpen && pickupEnd.isAfter(now);
+
+  Order withArrival(DateTime? time, int savesLeft) => Order(
+    id: id,
+    itemName: itemName,
+    stallName: stallName,
+    quantity: quantity,
+    totalPrice: totalPrice,
+    pickupStart: pickupStart,
+    pickupEnd: pickupEnd,
+    status: status,
+    unitPrice: unitPrice,
+    createdAt: createdAt,
+    checkoutId: checkoutId,
+    cancelledAt: cancelledAt,
+    cancelUntil: cancelUntil,
+    otherCancellable: otherCancellable,
+    checkoutOrders: checkoutOrders,
+    pickupAddress: pickupAddress,
+    category: category,
+    imageThumbUrl: imageThumbUrl,
+    cancelledBy: cancelledBy,
+    cancelReason: cancelReason,
+    arriveAround: time,
+    arrivalSavesLeft: savesLeft,
+  );
 
   bool canCancelAt(DateTime now) {
     final until = cancelUntil;

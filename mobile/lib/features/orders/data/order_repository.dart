@@ -16,6 +16,13 @@ class CancelResult {
   final List<Order> skipped;
 }
 
+class ArrivalResult {
+  const ArrivalResult({required this.arriveAround, required this.savesLeft});
+
+  final DateTime? arriveAround;
+  final int savesLeft;
+}
+
 class OrderRepository {
   OrderRepository(this.api);
 
@@ -72,6 +79,20 @@ class OrderRepository {
     return CancelResult(
       cancelled: read(data['cancelled']),
       skipped: read(data['skipped']),
+    );
+  }
+
+  // Sets the time the customer expects to arrive, or clears it with null.
+  Future<ArrivalResult> setArrival(String id, DateTime? time) async {
+    final data = await api.put(
+      '/api/orders/$id/arrival',
+      body: {'arriveAround': time?.toUtc().toIso8601String()},
+    );
+    final order = data['order'] as Map<String, dynamic>? ?? const {};
+    final saved = order['arriveAround'] as String?;
+    return ArrivalResult(
+      arriveAround: saved == null ? null : DateTime.parse(saved).toLocal(),
+      savesLeft: data['arrivalSavesLeft'] as int? ?? 0,
     );
   }
 
