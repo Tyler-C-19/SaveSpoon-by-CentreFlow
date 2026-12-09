@@ -1,0 +1,1057 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../../core/network/api_client.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/load_error.dart';
+import '../../../notifications/presentation/providers/notifications_controller.dart';
+import '../../../orders/presentation/widgets/order_card.dart';
+import '../../data/vendor_order_repository.dart';
+import '../../domain/order_group.dart';
+import '../../domain/vendor_order.dart';
+import '../widgets/today_summary.dart';
+import '../widgets/vendor_cancel_dialog.dart';
+import '../widgets/vendor_order_card.dart';
+
+// The stall's Orders tab: today's summary, then every order by pickup day.
+class VendorOrdersPage extends StatefulWidget {
+  const VendorOrdersPage({
+    super.key,
+    this.listingId,
+    this.listingName,
+    this.onOpenOrder,
+    this.onClearFilter,
+    this.onPickItem,
+  });
+
+  // Shows only this listing's orders.
+  final String? listingId;
+  final String? listingName;
+  final Future<void> Function(BuildContext context, String orderId)?
+  onOpenOrder;
+  final void Function(BuildContext context)? onClearFilter;
+  // Shows one item's orders, chosen from the All Items list.
+  final void Function(BuildContext context, String listingId, String name)?
+  onPickItem;
+
+  static const Map<VendorOrderTab, (String, String)> emptyText = {
+    VendorOrderTab.all: (
+      'No orders yet',
+      'Orders customers place will show here.',
+    ),
+    VendorOrderTab.upcoming: (
+      'No upcoming orders',
+      'Orders waiting for pickup will show here.',
+    ),
+    VendorOrderTab.history: (
+      'No past orders',
+      'Collected, cancelled and ended orders will show here.',
+    ),
+  };
+
+  static const Map<VendorOrderTab, String> subtitleText = {
+    VendorOrderTab.all: 'Every order, newest first.',
+    VendorOrderTab.upcoming: 'Orders still to collect, soonest pickup first.',
+    VendorOrderTab.history:
+        'Collected, cancelled and ended orders, newest first.',
+  };
+
+  @override
+  State<VendorOrdersPage> createState() => _VendorOrdersPageState();
+}
+
+class _VendorOrdersPageState extends State<VendorOrdersPage> {
+  static const double _loadMoreDistance = 400;
+  static const double _fade = 32;
+  // Cards an Older or Later bucket shows before the rest fold into a row.
+  static const int _collapsedShown = 3;
+
+  final ScrollController _scroll = ScrollController();
+  late final AppLifecycleListener _lifecycle;
+
+  VendorOrderTab _tab = VendorOrderTab.upcoming;
+  List<OrderGroup>? _groups;
+  TodaySummary? _summary;
+  String? _error;
+  String? _loadMoreError;
+  bool _hasMore = false;
+  bool _loadingMore = false;
+  int _page = 1;
+  int _requestId = 0;
+  bool? _visible;
+  int? _seenVersion;
+  bool _confirmingAll = false;
+  bool _cancellingAll = false;
+  // Whether the summary's latest change animates: only changes the vendor
+  // sees happen on this tab do. A change that arrives while the tab is
+  // hidden (Flutter pauses its animations until the vendor comes back, so
+  // they would play on arrival), on first load or on coming back shows
+  // straight away.
+  bool _animateSummary = false;
+  // The same for the order cards: a card whose layout changes (a bundle
+  // that a cancel turns into a single order) fades and glides to it only
+  // when the vendor watches it happen.
+  bool _animateCards = false;
+  // The summary's first fade and grow in, after which the card's own size
+  // animation is the only one, so two never chase each other.
+  bool _summaryIntro = false;
+  // Keeps the summary's state when the intro's size animation is dropped.
+  final GlobalKey _summaryKey = GlobalKey();
+  final Set<String> _busy = {};
+  // Cards and day headers new in the latest watched reload, which open and
+  // fade in rather than appear at once.
+  Set<String> _arriving = {};
+  final Set<String> _expandedGroups = {};
+
+  VendorOrderRepository get _repository => VendorOrderRepository.of(context);
+
+  // The latest summary, for the To Prepare sheet to follow while open.
+  final ValueNotifier<TodaySummary?> _liveSummary = ValueNotifier(null);
+  // How many of this page's own sheets are open. A sheet leaves the page in
+  // view, so changes still animate under it; a page pushed on
+  // top, such as an order's details, hides it.
+  int _sheetsOpen = 0;
+
+  bool get _showing =>
+      mounted &&
+      (_visible ?? true) &&
+      (_sheetsOpen > 0 || (ModalRoute.of(context)?.isCurrent ?? true));
+
+  Future<T> _inSheet<T>(Future<T> Function() open) async {
+    _sheetsOpen++;
+    try {
+      return await open();
+    } finally {
+      _sheetsOpen--;
+    }
+  }
+
+  void _showPrepare() =>
+      _inSheet(() => showToPrepareSheet(context, _liveSummary));
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_showing) _refresh();
+      },
+    );
+    _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final cameBack = _visible == false && visible;
+    _visible = visible;
+    if (cameBack) {
+      // Back from the tab's own Order Details: the vendor watches the card
+      // change, so this reload animates (see _open).
+      final animate = _opening;
+      _opening = false;
+      _refresh(animate: animate);
+    }
+  }
+
+  // Redraws the cards when the next "New" tag is due to go.
+  Timer? _newTagTimer;
+  DateTime? _newTagAt;
+
+  void _watchNewTags(List<OrderGroup> groups, DateTime now) {
+    DateTime? next;
+    for (final group in groups) {
+      final until = newTagUntil(group, now);
+      if (until != null && (next == null || until.isBefore(next))) next = until;
+    }
+    if (next == _newTagAt) return;
+    _newTagTimer?.cancel();
+    _newTagAt = next;
+    if (next == null) return;
+    _newTagTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {
+        _newTagAt = null;
+        _animateCards = _showing;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _newTagTimer?.cancel();
+    _liveSummary.dispose();
+    _lifecycle.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scroll.position.extentAfter < _loadMoreDistance &&
+        _loadMoreError == null) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _refresh({bool animate = false}) async {
+    if (_page == 1 && !_loadingMore) {
+      await _load(silent: true, animate: animate);
+    }
+  }
+
+  Future<void> _loadSummary({required bool animate}) async {
+    try {
+      final summary = await _repository.fetchSummary(
+        listingId: widget.listingId,
+      );
+      if (!mounted) return;
+      final first = _summary == null;
+      final showing = _showing;
+      setState(() {
+        _summary = summary;
+        _liveSummary.value = summary;
+        _animateSummary = animate && showing && !first;
+        _summaryIntro = first && showing;
+      });
+      if (first && showing) {
+        Future<void>.delayed(TodaySummaryCard.change, () {
+          if (mounted) setState(() => _summaryIntro = false);
+        });
+      }
+    } on ApiException {
+      return;
+    }
+  }
+
+  Future<void> _load({bool silent = false, bool animate = false}) async {
+    final request = ++_requestId;
+    final tab = _tab;
+    unawaited(_loadSummary(animate: animate));
+    try {
+      final first = await _repository.fetchGroups(
+        tab: tab,
+        listingId: widget.listingId,
+      );
+      if (!mounted || request != _requestId) return;
+      final before = _groups;
+      setState(() {
+        _animateCards = animate && _showing && before != null;
+        _arriving = _animateCards
+            ? _arrivals(before!, first.groups, DateTime.now())
+            : {};
+        _groups = first.groups;
+        _hasMore = first.hasMore;
+        _page = 1;
+        _error = null;
+        _loadMoreError = null;
+        _loadingMore = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted || request != _requestId) return;
+      if (_groups == null) {
+        setState(() => _error = e.message);
+      } else if (!silent) {
+        _say(e.message);
+      }
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (!_hasMore || _loadingMore) return;
+    final request = _requestId;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreError = null;
+    });
+    try {
+      final next = await _repository.fetchGroups(
+        tab: _tab,
+        page: _page + 1,
+        listingId: widget.listingId,
+      );
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _groups = [...?_groups, ...next.groups];
+        _hasMore = next.hasMore;
+        _page++;
+        _loadingMore = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _loadingMore = false;
+        _loadMoreError = e.message;
+      });
+    }
+  }
+
+  void _say(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showTab(VendorOrderTab tab) {
+    if (tab == _tab) return;
+    setState(() {
+      _tab = tab;
+      _groups = null;
+      _error = null;
+      _hasMore = false;
+      _loadingMore = false;
+      _expandedGroups.clear();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _load();
+  }
+
+  void _retry() {
+    setState(() {
+      _groups = null;
+      _error = null;
+    });
+    _load();
+  }
+
+  // An order's details are open, and the tab hasn't reloaded since. Flutter
+  // counts the tab as hidden until the page on top has finished sliding
+  // away, so a reload that landed during that slide would show the change at
+  // once: a bundle the vendor had just cancelled an item from would switch
+  // to a single order in one frame. So the reload waits until the tab is
+  // back in view (didChangeDependencies), then animates.
+  bool _opening = false;
+
+  Future<void> _open(OrderGroup group) async {
+    final open = widget.onOpenOrder;
+    if (open == null) return;
+    _opening = true;
+    await open(context, group.first.id);
+    if (!mounted || !_opening) return;
+    // Nothing covered the tab (it never went out of view), so reload now.
+    if (_visible ?? true) {
+      _opening = false;
+      _refresh(animate: true);
+    }
+  }
+
+  Future<void> _act(String key, Future<String?> Function() action) async {
+    setState(() => _busy.add(key));
+    try {
+      final message = await action();
+      if (!mounted) return;
+      if (message != null) _say(message);
+    } on ApiException catch (e) {
+      if (mounted) _say(e.message);
+    } finally {
+      if (mounted) setState(() => _busy.remove(key));
+    }
+    if (mounted) await _load(silent: true, animate: true);
+  }
+
+  Future<void> _confirm(OrderGroup group) {
+    final now = DateTime.now();
+    final target = group.confirmableAt(now).first;
+    return _act(group.key, () async {
+      final done = await _repository.confirm(
+        target.id,
+        wholeGroup: group.isGroup,
+      );
+      return done.length > 1
+          ? '${done.length} orders confirmed.'
+          : 'Order confirmed.';
+    });
+  }
+
+  // One order, or Cancel All for a checkout's orders still open.
+  Future<void> _cancel(OrderGroup group) async {
+    final open = group.isGroup
+        ? group.cancellableAt(DateTime.now())
+        : [group.first];
+    if (open.isEmpty) return;
+    final ids = {for (final order in open) order.id};
+    var others = 0;
+    try {
+      final fresh = await _repository.fetchGroup(open.first.id);
+      for (final item in fresh.orders) {
+        if (ids.contains(item.id)) others += item.otherOpenForItem;
+      }
+    } on ApiException {
+      others = 0;
+    }
+    if (!mounted) return;
+    final choice = await showVendorCancelDialog(
+      context,
+      orders: open,
+      customerName: group.customerName,
+      sameItemOthers: others,
+    );
+    if (choice == null || !mounted) return;
+    await _act(group.key, () async {
+      final done = await _repository.cancel(
+        open.first.id,
+        reason: choice.reason,
+        wholeGroup: group.isGroup,
+        alsoSameItem: choice.alsoSameItem,
+      );
+      return cancelledMessage(done);
+    });
+  }
+
+  // Cancel All: every open order to collect today, after the reason.
+  Future<void> _cancelAll() async {
+    final summary = _summary;
+    if (summary == null || summary.toCollect == 0) return;
+    final choice = await showCancelAllTodayDialog(
+      context,
+      count: summary.toCollect,
+      items: TodaySummaryCard.toPrepare(summary),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _cancellingAll = true);
+    try {
+      final done = await _repository.cancelAllToday(
+        reason: choice.reason,
+        listingId: widget.listingId,
+      );
+      if (!mounted) return;
+      _say(
+        done.isEmpty ? 'Nothing was left to cancel.' : cancelledMessage(done),
+      );
+    } on ApiException catch (e) {
+      if (mounted) _say(e.message);
+    } finally {
+      if (mounted) setState(() => _cancellingAll = false);
+    }
+    if (mounted) await _load(silent: true, animate: true);
+  }
+
+  Future<void> _confirmAll() async {
+    setState(() => _confirmingAll = true);
+    try {
+      final done = await _repository.confirmAll(listingId: widget.listingId);
+      if (!mounted) return;
+      _say(
+        done.isEmpty
+            ? 'Nothing was waiting to be confirmed.'
+            : done.length == 1
+            ? '1 order confirmed.'
+            : '${done.length} orders confirmed.',
+      );
+    } on ApiException catch (e) {
+      if (mounted) _say(e.message);
+    } finally {
+      if (mounted) setState(() => _confirmingAll = false);
+    }
+    if (mounted) await _load(silent: true, animate: true);
+  }
+
+  DateTime _bucketDate(OrderGroup group) => _tab == VendorOrderTab.upcoming
+      ? group.firstPickup
+      : (group.placedAt ?? group.firstPickup);
+
+  bool _headerNamesPlacedDay(String bucket, OrderGroup group) {
+    final placed = group.placedAt;
+    if (placed == null) return true;
+    final header = _bucketDate(group);
+    return const {'Today', 'Yesterday', 'Tomorrow'}.contains(bucket) &&
+        placed.year == header.year &&
+        placed.month == header.month &&
+        placed.day == header.day;
+  }
+
+  List<(String, List<OrderGroup>)> _dateRuns(
+    List<OrderGroup> groups,
+    DateTime now,
+  ) {
+    final runs = <(String, List<OrderGroup>)>[];
+    for (final group in groups) {
+      final bucket = dateBucketLabel(_bucketDate(group), now);
+      if (runs.isNotEmpty && runs.last.$1 == bucket) {
+        runs.last.$2.add(group);
+      } else {
+        runs.add((bucket, [group]));
+      }
+    }
+    return runs;
+  }
+
+  Set<String> _arrivals(
+    List<OrderGroup> before,
+    List<OrderGroup> after,
+    DateTime now,
+  ) {
+    final cards = {for (final group in before) group.key};
+    final days = {for (final (day, _) in _dateRuns(before, now)) day};
+    return {
+      for (final group in after)
+        if (!cards.contains(group.key)) 'card:${group.key}',
+      for (final (day, _) in _dateRuns(after, now))
+        if (!days.contains(day)) 'day:$day',
+    };
+  }
+
+  Widget _appear(String id, Widget child) => PresenceTransition(
+    key: ValueKey('appear-$id'),
+    visible: true,
+    enter: _arriving.contains(id),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : TodaySummaryCard.change,
+    onGone: () {},
+    child: child,
+  );
+
+  List<Widget> _cards(List<OrderGroup> groups, DateTime now) {
+    final widgets = <Widget>[];
+    for (final (bucket, run) in _dateRuns(groups, now)) {
+      final runKey = run.first.key;
+      widgets.add(
+        _appear(
+          'day:$bucket',
+          OrderDateHeader(key: ValueKey('vendor-date-$runKey'), label: bucket),
+        ),
+      );
+      final collapsed =
+          collapsibleDateBuckets.contains(bucket) &&
+          !_expandedGroups.contains(runKey) &&
+          run.length > _collapsedShown;
+      for (final group in collapsed ? run.take(_collapsedShown) : run) {
+        widgets.add(
+          _appear(
+            'card:${group.key}',
+            VendorOrderCard(
+              key: ValueKey('vendor-order-${group.key}'),
+              group: group,
+              now: now,
+              busy: _busy.contains(group.key),
+              showPlacedDate: !_headerNamesPlacedDay(bucket, group),
+              animate: _animateCards,
+              onOpen: () => _open(group),
+              onConfirm: () => _confirm(group),
+              onCancel: () => _cancel(group),
+            ),
+          ),
+        );
+      }
+      if (collapsed) {
+        widgets.add(
+          OrderGroupSummary(
+            key: ValueKey('vendor-bucket-$runKey'),
+            count: run.length - _collapsedShown,
+            more: true,
+            onTap: () => setState(() => _expandedGroups.add(runKey)),
+          ),
+        );
+      }
+    }
+    return widgets;
+  }
+
+  // Picking or clearing an item replaces this page (the router builds a new
+  // one for the new address). Doing that inside a chip's tap left the chip
+  // finishing its tap on a page already gone, which showed Flutter's red
+  // "deactivated widget's ancestor" screen, so the switch waits until the
+  // tap has finished.
+  void _afterTap(void Function(BuildContext context) go) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) go(context);
+    });
+  }
+
+  void _clearFilter() {
+    final clear = widget.onClearFilter;
+    if (clear != null) _afterTap(clear);
+  }
+
+  // Lists the stall's items; picking one shows only its orders.
+  Future<void> _pickItem() async {
+    final pick = widget.onPickItem;
+    if (pick == null) return;
+    // Read now: the list must not look this page up again while it closes.
+    final load = _repository.fetchItems;
+    final chosen = await _inSheet(
+      () => showModalBottomSheet<(String, String)>(
+        context: context,
+        // Above the nav bar, like every sheet opened from a tab.
+        useRootNavigator: true,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => _ItemPickerSheet(load: load),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    _afterTap((context) => pick(context, chosen.$1, chosen.$2));
+  }
+
+  // The View row. When opened for one item, that item leads the row as a
+  // removable chip; the row then scrolls sideways with faded edges.
+  Widget _tabChips() {
+    final loaded = _groups;
+    final name =
+        widget.listingName ??
+        (loaded != null && loaded.isNotEmpty
+            ? loaded.first.first.itemName
+            : null);
+    final clear = widget.onClearFilter;
+    return FadingChipRow(
+      key: const ValueKey('vendor-order-tabs'),
+      children: [
+        SizedBox(
+          width: 64,
+          child: Text(
+            'View:',
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: AppColors.textMuted),
+          ),
+        ),
+        if (widget.listingId == null && widget.onPickItem != null)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: ActionChip(
+              key: const ValueKey('vendor-order-items'),
+              avatar: const Icon(Icons.filter_list, size: 18),
+              label: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('All Items'),
+                  Icon(Icons.arrow_drop_down, size: 18),
+                ],
+              ),
+              onPressed: _pickItem,
+            ),
+          ),
+        if (widget.listingId != null)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: InputChip(
+                key: const ValueKey('vendor-order-filter'),
+                avatar: const Icon(Icons.filter_list, size: 18),
+                label: Text(
+                  name ?? 'One item',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                selected: true,
+                showCheckmark: false,
+                deleteButtonTooltipMessage: 'Show all items',
+                onDeleted: clear == null ? null : _clearFilter,
+                onPressed: clear == null ? null : _clearFilter,
+              ),
+            ),
+          ),
+        for (final tab in VendorOrderTab.values)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: ChoiceChip(
+              label: Text(tab.label),
+              selected: _tab == tab,
+              onSelected: (_) => _showTab(tab),
+            ),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _body(BuildContext context) {
+    final theme = Theme.of(context);
+    final groups = _groups;
+    if (groups == null) {
+      final error = _error;
+      return [
+        const SizedBox(height: 96),
+        Center(
+          child: error == null
+              ? const CircularProgressIndicator()
+              : LoadError(message: error, onRetry: _retry),
+        ),
+      ];
+    }
+    final now = DateTime.now();
+    _watchNewTags(groups, now);
+    final (title, caption) = VendorOrdersPage.emptyText[_tab]!;
+    final duration = _animateCards && !MediaQuery.disableAnimationsOf(context)
+        ? TodaySummaryCard.change
+        : Duration.zero;
+    return [
+      // The first order arriving fades the empty message out, then the list
+      // in, never both at once; the last one leaving does the reverse. The
+      // height glides meanwhile.
+      GlideSize(
+        duration: duration,
+        alignment: Alignment.topCenter,
+        // Each child keeps the duration it was created with, so this one
+        // never changes with what the vendor watched.
+        child: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : TodaySummaryCard.change,
+          switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+          switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previous, ?current],
+          ),
+          child: groups.isEmpty
+              ? Column(
+                  key: const ValueKey('vendor-orders-empty'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 64),
+                    Icon(
+                      Icons.receipt_long_outlined,
+                      size: 56,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      caption,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  key: const ValueKey('vendor-orders-list'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _cards(groups, now),
+                ),
+        ),
+      ),
+      if (_loadingMore)
+        const Padding(
+          padding: EdgeInsets.all(AppSpacing.md),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      if (_loadMoreError != null)
+        Column(
+          children: [
+            Text(
+              _loadMoreError!,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
+            ),
+            TextButton(onPressed: _loadMore, child: const Text('Try Again')),
+          ],
+        ),
+    ];
+  }
+
+  void _watchPushes() {
+    final version = context.select<NotificationsController?, int>(
+      (controller) => controller?.ordersVersion ?? 0,
+    );
+    final seen = _seenVersion;
+    _seenVersion = version;
+    if (seen != null && seen != version) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh(animate: true);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _watchPushes();
+    final theme = Theme.of(context);
+    final navBar = MediaQuery.paddingOf(context).bottom;
+    final summary = _summary;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final summaryCard = AnimatedOpacity(
+      key: _summaryKey,
+      opacity: summary == null ? 0 : 1,
+      duration: reduceMotion ? Duration.zero : TodaySummaryCard.change,
+      child: summary == null
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: TodaySummaryCard(
+                summary: summary,
+                animate: _animateSummary,
+                busy: _confirmingAll || _cancellingAll,
+                onConfirmAll: _confirmAll,
+                onCancelAll: _cancelAll,
+                onShowPrepare: _showPrepare,
+              ),
+            ),
+    );
+    // The summary fades and grows in once it first loads, rather than
+    // pushing the orders down in one jump. After that the card animates its
+    // own height and nothing here does: two size animations chasing each
+    // other made every change lag, then stop abruptly.
+    final summaryBox = (summary == null || _summaryIntro) && !reduceMotion
+        ? AnimatedSize(
+            duration: TodaySummaryCard.change,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: summaryCard,
+          )
+        : summaryCard;
+
+    return Stack(
+      children: [
+        RefreshIndicator(
+          onRefresh: () => _load(animate: true),
+          child: ListView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              MediaQuery.paddingOf(context).top + AppSpacing.md,
+              AppSpacing.md,
+              navBar + _fade + AppSpacing.md,
+            ),
+            children: [
+              Text(
+                'All Orders',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              AnimatedSwitcher(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [...previous, ?current],
+                ),
+                child: Text(
+                  VendorOrdersPage.subtitleText[_tab]!,
+                  key: ValueKey('vendor-order-subtitle-${_tab.name}'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _tabChips(),
+              const SizedBox(height: AppSpacing.sm),
+              summaryBox,
+              ..._body(context),
+            ],
+          ),
+        ),
+        // Hides what scrolls behind the nav bar, with a soft edge above it.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: navBar + _fade,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.page.withValues(alpha: 0),
+                    AppColors.page,
+                    AppColors.page,
+                  ],
+                  stops: [0, _fade / (navBar + _fade), 1],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// "Show Orders For": the stall's items to filter the Orders tab by.
+class _ItemPickerSheet extends StatefulWidget {
+  const _ItemPickerSheet({required this.load});
+
+  final Future<List<(String, String)>> Function() load;
+
+  @override
+  State<_ItemPickerSheet> createState() => _ItemPickerSheetState();
+}
+
+class _ItemPickerSheetState extends State<_ItemPickerSheet> {
+  List<(String, String)>? _items;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final items = await widget.load();
+      if (mounted) setState(() => _items = items);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final items = _items;
+    final error = _error;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: Column(
+          key: const ValueKey('vendor-order-item-picker'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
+              child: Text(
+                'Show Orders For',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: LoadError(message: error, onRetry: _load),
+              )
+            else if (items == null)
+              const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Text(
+                  'You have no items yet.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final (id, name) in items)
+                      ListTile(
+                        key: ValueKey('vendor-order-item-option-$id'),
+                        leading: const Icon(Icons.shopping_bag_outlined),
+                        title: Text(name),
+                        onTap: () => Navigator.pop(context, (id, name)),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// A sideways-scrolling row of chips whose edges fade only while chips are
+// hidden past them, like the Search filter row.
+class FadingChipRow extends StatefulWidget {
+  const FadingChipRow({super.key, required this.children});
+
+  static const double fadeWidth = 24;
+
+  final List<Widget> children;
+
+  @override
+  State<FadingChipRow> createState() => _FadingChipRowState();
+}
+
+class _FadingChipRowState extends State<FadingChipRow> {
+  final ScrollController _scroll = ScrollController();
+  bool _moreBefore = false;
+  bool _moreAfter = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateFades);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _updateFades() {
+    if (!_scroll.hasClients || !mounted) return;
+    final position = _scroll.position;
+    final before = position.pixels > 0;
+    final after = position.extentAfter > 0;
+    if (before != _moreBefore || after != _moreAfter) {
+      setState(() {
+        _moreBefore = before;
+        _moreAfter = after;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const fade = FadingChipRow.fadeWidth;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+        return false;
+      },
+      child: ShaderMask(
+        key: const ValueKey('fading-chip-row'),
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          colors: [
+            _moreBefore ? Colors.transparent : Colors.white,
+            Colors.white,
+            Colors.white,
+            _moreAfter ? Colors.transparent : Colors.white,
+          ],
+          stops: [
+            0,
+            (fade / bounds.width).clamp(0.0, 0.5),
+            (1 - fade / bounds.width).clamp(0.5, 1.0),
+            1,
+          ],
+        ).createShader(bounds),
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(children: widget.children),
+        ),
+      ),
+    );
+  }
+}

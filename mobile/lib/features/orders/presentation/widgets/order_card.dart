@@ -68,6 +68,9 @@ String orderPlacedTimeLabel(BuildContext context, DateTime placed) =>
     MaterialLocalizations.of(context)
         .formatTimeOfDay(TimeOfDay.fromDateTime(placed));
 
+// A long item name stops at this many lines with an ellipsis.
+const int orderTitleMaxLines = 3;
+
 // Buckets that collapse behind a summary card instead of listing every
 // order, so a long history doesn't crowd the screen.
 const Set<String> collapsibleDateBuckets = {'Older', 'Later'};
@@ -103,9 +106,6 @@ class OrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.textMuted,
-    );
     final placed = order.createdAt;
 
     return Container(
@@ -122,97 +122,181 @@ class OrderCard extends StatelessWidget {
           onTap: onInfo,
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FoodThumbnail(
-                      category: order.category,
-                      imageUrl: order.imageThumbUrl,
-                      size: 72,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+            // Measured outside IntrinsicHeight, which can't hold a
+            // LayoutBuilder.
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The photo is at least square and as tall as the text.
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FoodThumbnail.fill(
+                          category: order.category,
+                          imageUrl: order.imageThumbUrl,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
+                              OrderTitleRow(
+                                stage: order.stageAt(now),
+                                chipMaxWidth: orderChipMaxWidth(box.maxWidth),
+                                title: Text(
                                   order.itemName,
+                                  key: const ValueKey('order-card-title'),
+                                  maxLines: orderTitleMaxLines,
+                                  overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleMedium,
                                 ),
                               ),
-                              if (placed != null) ...[
-                                const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  showPlacedDate
-                                      ? orderPlacedLabel(
-                                          context,
-                                          placed,
-                                          now: now,
-                                        )
-                                      : orderPlacedTimeLabel(context, placed),
-                                  style: muted,
+                              const SizedBox(height: AppSpacing.xs),
+                              OrderLine(
+                                icon: Icons.storefront_outlined,
+                                text: order.stallName,
+                              ),
+                              OrderLine(
+                                icon: Icons.shopping_bag_outlined,
+                                text: 'Quantity: ${order.quantity}',
+                              ),
+                              OrderLine(
+                                icon: Icons.schedule,
+                                text: pickupRangeLabel(
+                                  context,
+                                  order.pickupStart,
+                                  order.pickupEnd,
                                 ),
-                              ],
+                              ),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.xs),
-                          OrderLine(
-                            icon: Icons.storefront_outlined,
-                            text: order.stallName,
-                          ),
-                          OrderLine(
-                            icon: Icons.shopping_bag_outlined,
-                            text: 'Quantity: ${order.quantity}',
-                          ),
-                          OrderLine(
-                            icon: Icons.schedule,
-                            text: pickupRangeLabel(
-                              context,
-                              order.pickupStart,
-                              order.pickupEnd,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Divider(height: 1, color: colors.outlineVariant),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  children: [
-                    OrderStatusChip(stage: order.stageAt(now)),
-                    const Spacer(),
-                    Text('Total', style: muted),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      moneyLabel(order.totalPrice),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Icon(
-                      Icons.chevron_right,
-                      size: 20,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Divider(height: 1, color: colors.outlineVariant),
+                  const SizedBox(height: AppSpacing.sm),
+                  OrderTotalRow(
+                    placedText: placed == null
+                        ? null
+                        : showPlacedDate
+                        ? orderPlacedLabel(context, placed, now: now)
+                        : orderPlacedTimeLabel(context, placed),
+                    total: order.totalPrice,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+// The widest the status chip beside a card's title may be, for a card
+// [cardWidth] wide inside its padding: 45% of the text column.
+double orderChipMaxWidth(double cardWidth) =>
+    (cardWidth - FoodThumbnail.fillSize - AppSpacing.sm) * 0.45;
+
+// An order card's title with its status chip on the right. The chip takes
+// only its own width, up to [chipMaxWidth], and shrinks its text past that,
+// so a long title wraps beside it instead of pushing it off the card.
+class OrderTitleRow extends StatelessWidget {
+  const OrderTitleRow({
+    super.key,
+    required this.title,
+    required this.stage,
+    required this.chipMaxWidth,
+  });
+
+  final Widget title;
+  final OrderStage stage;
+  final double chipMaxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: title),
+        const SizedBox(width: AppSpacing.xs),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: chipMaxWidth),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.topRight,
+            child: OrderStatusChip(stage: stage),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// An order card's bottom line: when it was placed on the left, the total on
+// the right.
+class OrderTotalRow extends StatelessWidget {
+  const OrderTotalRow({
+    super.key,
+    required this.placedText,
+    required this.total,
+  });
+
+  final String? placedText;
+  final double total;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: placedText == null
+              ? const SizedBox.shrink()
+              : Text(
+                  'Placed $placedText',
+                  key: const ValueKey('order-placed'),
+                  style: muted,
+                ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Flexible(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Flexible(child: Text('Total', style: muted)),
+              const SizedBox(width: AppSpacing.xs),
+              Flexible(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    moneyLabel(total),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              const Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -250,10 +334,13 @@ class OrderGroupSummary extends StatelessWidget {
     super.key,
     required this.count,
     required this.onTap,
+    this.more = false,
   });
 
   final int count;
   final VoidCallback onTap;
+  // Stands for the rest of a bucket whose first cards are already shown.
+  final bool more;
 
   @override
   Widget build(BuildContext context) {
@@ -282,7 +369,7 @@ class OrderGroupSummary extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    count == 1 ? '1 order' : '$count orders',
+                    '$count ${more ? 'more ' : ''}${count == 1 ? 'order' : 'orders'}',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: AppColors.textMuted,
                     ),
@@ -299,10 +386,17 @@ class OrderGroupSummary extends StatelessWidget {
 }
 
 class OrderLine extends StatelessWidget {
-  const OrderLine({super.key, required this.icon, required this.text});
+  const OrderLine({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.maxLines,
+  });
 
   final IconData icon;
   final String text;
+  // Ends the text with "…" past this many lines; null wraps freely.
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -316,6 +410,8 @@ class OrderLine extends StatelessWidget {
           Expanded(
             child: Text(
               text,
+              maxLines: maxLines,
+              overflow: maxLines == null ? null : TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: AppColors.textMuted),
             ),

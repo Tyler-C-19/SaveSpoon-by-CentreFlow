@@ -237,6 +237,29 @@ void main() {
         );
         expect(tester.takeException(), isNull, reason: size);
         expect(find.text('99+'), findsOneWidget);
+        // The count overlaps the bell's top right corner (the usual badge
+        // spot) and the bell sits in from the edge, so the count stays on the
+        // screen rather than running off the right.
+        void fits(String label) {
+          final pill = tester.getRect(
+            find.byKey(const ValueKey('notification-count')),
+          );
+          final icon = tester.getRect(
+            find.byIcon(Icons.notifications_outlined),
+          );
+          expect(find.text(label), findsOneWidget);
+          // Room for a phone's "99+" (about 27 px; the test font draws each
+          // character as a wide square, so the pill itself is wider here).
+          expect(width - pill.left, greaterThanOrEqualTo(32), reason: size);
+          expect(pill.left, lessThan(icon.right), reason: size);
+          expect(pill.left, greaterThan(icon.center.dx), reason: size);
+          expect(pill.top, lessThan(icon.top + 4), reason: size);
+        }
+
+        fits('99+');
+        controller.setUnreadCount(12);
+        await tester.pumpAndSettle();
+        fits('12');
         controller.dispose();
       });
     }
