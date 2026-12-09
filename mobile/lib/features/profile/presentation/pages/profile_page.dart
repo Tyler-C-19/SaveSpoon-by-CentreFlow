@@ -16,6 +16,7 @@ import '../../domain/user_profile.dart';
 import '../widgets/delete_account_flow.dart';
 import '../widgets/profile_avatar.dart';
 import '../widgets/profile_heading.dart';
+import '../../../seller_profile/presentation/widgets/stall_photo_thumbnails.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -291,6 +292,30 @@ class _ProfilePageState extends State<ProfilePage> {
                           ? 'None yet'
                           : profile.vendor!.description,
                     ),
+                  ],
+                ),
+                gap,
+                _Section(
+                  title: 'Stall Photos',
+                  onEdit: () => _open(AppRoutes.vendorStallPhotos),
+                  editLabel: 'Edit stall photos',
+                  children: [
+                    if (profile.vendor!.photos.isEmpty)
+                      const _Note(
+                        'None yet. Add up to 3 photos of your stall for '
+                        'customers to see.',
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          right: AppSpacing.sm,
+                          bottom: AppSpacing.sm,
+                        ),
+                        child: StallPhotoThumbnails(
+                          photos: profile.vendor!.photos,
+                          onTap: () => _open(AppRoutes.vendorStallPhotos),
+                        ),
+                      ),
                   ],
                 ),
               ],
