@@ -7,11 +7,13 @@ import '../domain/app_notification.dart';
 // Where a notification leads for this role, or null when it leads nowhere.
 String? notificationLocation(NotificationLink link, String role) {
   switch (link.type) {
-    // Vendors can't view orders until vendor order management exists, so
-    // these only mark the notification read for now.
+    // Stalls open the order; a customer's cancel by the stall opens theirs.
     case NotificationType.newOrder:
     case NotificationType.orderCancelled:
-      return null;
+      final orderId = link.orderId;
+      if (orderId == null) return null;
+      if (role == 'vendor') return AppRoutes.vendorOrderFor(orderId);
+      return role == 'customer' ? AppRoutes.orderDetailsFor(orderId) : null;
     case NotificationType.itemChanged:
     case NotificationType.pickupReminder:
       final orderId = link.orderId;
@@ -28,8 +30,12 @@ String? notificationLocation(NotificationLink link, String role) {
       return role == 'customer' && listingId != null
           ? AppRoutes.foodDetailsFor(listingId)
           : null;
+    // Newer order updates, such as a stall confirming, open the order.
     case NotificationType.other:
-      return null;
+      final orderId = link.orderId;
+      return role == 'customer' && orderId != null
+          ? AppRoutes.orderDetailsFor(orderId)
+          : null;
   }
 }
 

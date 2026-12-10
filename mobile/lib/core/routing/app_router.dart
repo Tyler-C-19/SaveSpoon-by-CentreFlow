@@ -14,7 +14,6 @@ import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/cart/presentation/pages/cart_page.dart';
 import '../../features/cart/presentation/providers/cart_provider.dart';
 import '../../features/home/presentation/pages/home_page.dart';
-import '../../features/home/presentation/pages/placeholder_page.dart';
 import '../../features/home/presentation/widgets/role_shell.dart';
 import '../../features/listings/domain/listing.dart';
 import '../../features/listings/presentation/pages/add_listing_page.dart';
@@ -37,6 +36,8 @@ import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/profile/presentation/widgets/location_change_dialog.dart';
 import '../../features/seller_profile/domain/vendor_profile.dart';
 import '../../features/seller_profile/presentation/pages/vendor_setup_page.dart';
+import '../../features/vendor_orders/presentation/pages/vendor_order_details_page.dart';
+import '../../features/vendor_orders/presentation/pages/vendor_orders_page.dart';
 import '../theme/app_theme.dart';
 
 abstract final class AppRoutes {
@@ -63,6 +64,7 @@ abstract final class AppRoutes {
   static const String vendorRelist = '/vendor/listings/:id/relist';
   static const String vendorEditListing = '/vendor/listings/:id/edit';
   static const String vendorOrders = '/vendor/orders';
+  static const String vendorOrder = '/vendor/orders/:id';
   static const String vendorProfile = '/vendor/profile';
   static const String vendorBusinessEdit = '/vendor/profile/business';
 
@@ -83,6 +85,14 @@ abstract final class AppRoutes {
   static String vendorRelistFor(String id) => '/vendor/listings/$id/relist';
 
   static String vendorEditListingFor(String id) => '/vendor/listings/$id/edit';
+
+  static String vendorOrderFor(String id) => '/vendor/orders/$id';
+
+  // The Orders tab showing one listing's orders.
+  static String vendorOrdersFor(String listingId, {String? name}) => Uri(
+    path: vendorOrders,
+    queryParameters: {'listing': listingId, 'name': ?name},
+  ).toString();
 
   static String homeFor(String? role) =>
       role == 'vendor' ? vendorHome : customerHome;
@@ -252,7 +262,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         state,
         AddListingPage(
           editing: state.extra as Listing,
-          onViewOrders: (context) => context.go(AppRoutes.vendorOrders),
+          onViewOrders: (context) => context.go(
+            AppRoutes.vendorOrdersFor(
+              state.pathParameters['id']!,
+              name: (state.extra as Listing).title,
+            ),
+          ),
           onOpenExisting: _openListing,
           onRelistExisting: _relist,
         ),
@@ -267,7 +282,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           initial: state.extra as Listing?,
           onRelist: _relist,
           onEdit: _editListing,
-          onViewOrders: (context) => context.go(AppRoutes.vendorOrders),
+          onViewOrders: (context) => context.go(
+            AppRoutes.vendorOrdersFor(
+              state.pathParameters['id']!,
+              name: (state.extra as Listing?)?.title,
+            ),
+          ),
         ),
       ),
     ),
@@ -327,6 +347,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ),
     ),
     GoRoute(
+      path: AppRoutes.vendorOrder,
+      pageBuilder: (context, state) => _slideInPage<void>(
+        state,
+        VendorOrderDetailsPage(orderId: state.pathParameters['id']!),
+      ),
+    ),
+    GoRoute(
       path: AppRoutes.orderDetails,
       pageBuilder: (context, state) => _slideInPage<void>(
         state,
@@ -360,7 +387,28 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       branches: [
         _tab(AppRoutes.vendorHome, const HomePage()),
         _tab(AppRoutes.vendorListings, const VendorListingsPage()),
-        _tab(AppRoutes.vendorOrders, const PlaceholderPage(title: 'Orders')),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: AppRoutes.vendorOrders,
+              builder: (context, state) {
+                final query = state.uri.queryParameters;
+                final listing = query['listing'];
+                return VendorOrdersPage(
+                  key: ValueKey('vendor-orders-$listing'),
+                  listingId: listing,
+                  listingName: query['name'],
+                  onOpenOrder: (context, id) =>
+                      context.push<void>(AppRoutes.vendorOrderFor(id)),
+                  onClearFilter: (context) =>
+                      context.go(AppRoutes.vendorOrders),
+                  onPickItem: (context, id, name) =>
+                      context.go(AppRoutes.vendorOrdersFor(id, name: name)),
+                );
+              },
+            ),
+          ],
+        ),
         _tab(AppRoutes.vendorProfile, const ProfilePage()),
       ],
     ),
