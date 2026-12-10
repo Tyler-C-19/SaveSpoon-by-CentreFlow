@@ -279,6 +279,16 @@ void main() {
       find.descendant(of: banner, matching: find.text('Pending')),
       findsOneWidget,
     );
+    // The status sits beside the item name, like the order cards,
+    // not on the Pickup Details heading.
+    final name = tester.getRect(
+      find.byKey(const ValueKey('order-details-name')),
+    );
+    final chip = tester.getRect(banner);
+    expect(chip.left, greaterThan(name.right));
+    expect(chip.center.dy, moreOrLessEquals(name.center.dy, epsilon: 4));
+    final pickup = tester.getRect(find.text('Pickup Details'));
+    expect(chip.bottom, lessThan(pickup.top));
     for (final text in [
       'Warung Pak Din',
       'Arked Meranti',

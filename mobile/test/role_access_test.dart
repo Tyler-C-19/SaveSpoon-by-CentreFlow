@@ -6,10 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/splash_page.dart';
 import 'package:savespoon/features/home/presentation/pages/home_page.dart';
+import 'package:savespoon/features/notifications/data/notification_repository.dart';
+import 'package:savespoon/features/notifications/data/push_platform.dart';
+import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
+import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/main.dart';
 
 import 'helpers.dart';
@@ -33,7 +38,99 @@ Future<void> startAs(
   }),
 );
 
+// A phone that keeps reporting the notification it was started from, as
+// Android can, and whose taps the test sends.
+class _LaunchedPush extends NoPush {
+  _LaunchedPush(this.launch);
+
+  final PushMessage? launch;
+  final taps = StreamController<PushMessage>.broadcast();
+
+  @override
+  Stream<PushMessage> get opened => taps.stream;
+
+  @override
+  Future<PushMessage?> launchMessage() async => launch;
+}
+
+NotificationsController _controller(PushPlatform platform) {
+  final api = ApiClient(
+    client: MockClient((_) async => jsonResponse({'count': 0})),
+  );
+  return NotificationsController(
+    platform: platform,
+    repository: NotificationRepository(api),
+    orders: OrderRepository(api),
+  );
+}
+
+const _newOrder = PushMessage(data: {'type': 'new_order', 'orderId': 'o1'});
+
 void main() {
+  group('notification links follow the account', () {
+    test('the notification that started the app opens once, not again '
+        'after signing in as someone else', () async {
+      final platform = _LaunchedPush(_newOrder);
+      addTearDown(platform.taps.close);
+      final controller = _controller(platform);
+      addTearDown(controller.dispose);
+
+      await controller.signedIn('vendor');
+      expect(controller.takePendingLink()?.orderId, 'o1');
+
+      await controller.beforeSignOut();
+      await controller.signedIn('customer');
+      expect(controller.pendingLink, isNull);
+      expect(controller.takePendingLink(), isNull);
+
+      await controller.beforeSignOut();
+      await controller.signedIn('vendor');
+      expect(controller.takePendingLink(), isNull);
+    });
+
+    test("a stall's notification never opens for a customer", () async {
+      final platform = _LaunchedPush(_newOrder);
+      addTearDown(platform.taps.close);
+      final controller = _controller(platform);
+      addTearDown(controller.dispose);
+
+      await controller.signedIn('customer');
+      expect(controller.takePendingLink(), isNull);
+
+      platform.taps.add(_newOrder);
+      await pumpEventQueue();
+      expect(controller.takePendingLink(), isNull);
+
+      platform.taps.add(
+        const PushMessage(data: {'type': 'vendor_cancelled', 'orderId': 'o2'}),
+      );
+      await pumpEventQueue();
+      expect(controller.takePendingLink()?.orderId, 'o2');
+    });
+
+    test(
+      'a link waiting at sign-out, or tapped while signed out, is dropped',
+      () async {
+        final platform = _LaunchedPush(null);
+        addTearDown(platform.taps.close);
+        final controller = _controller(platform);
+        addTearDown(controller.dispose);
+
+        await controller.signedIn('vendor');
+        platform.taps.add(_newOrder);
+        await pumpEventQueue();
+        expect(controller.pendingLink, isNotNull);
+        await controller.beforeSignOut();
+        expect(controller.pendingLink, isNull);
+
+        platform.taps.add(_newOrder);
+        await pumpEventQueue();
+        await controller.signedIn('vendor');
+        expect(controller.takePendingLink(), isNull);
+      },
+    );
+  });
+
   group('resolveRedirect', () {
     String? redirect(String location, {bool signedIn = true, String? role}) =>
         resolveRedirect(location: location, signedIn: signedIn, role: role);
@@ -318,13 +415,64 @@ void main() {
     }
   });
 
-  testWidgets('tabs open their placeholder pages', (tester) async {
+  // The vendor Orders tab is the real All Orders page, not a placeholder.
+  testWidgets('the vendor Orders tab opens All Orders', (tester) async {
     await startAs(tester, 'vendor');
 
     await tester.tap(find.text('Orders'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Coming soon'), findsOneWidget);
+    expect(find.text('All Orders'), findsOneWidget);
+    expect(find.text('Coming soon'), findsNothing);
+  });
+
+  // Picking an item from All Items must not show Flutter's red "deactivated
+  // widget's ancestor" screen. Uses the real router, which replaces the
+  // Orders page while the list closes.
+  testWidgets('picking an item in the vendor Orders tab shows no error', (
+    tester,
+  ) async {
+    final asked = <Uri>[];
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(token: 'saved'),
+      onRequest: (request) async {
+        asked.add(request.url);
+        switch (request.url.path) {
+          case '/api/orders/vendor':
+            return jsonResponse({'groups': [], 'hasMore': false});
+          case '/api/orders/vendor/summary':
+            return jsonResponse({'toCollect': 0, 'value': 0, 'pending': 0});
+          case '/api/listings/mine':
+            return jsonResponse({
+              'listings': [
+                {'_id': 'l1', 'title': 'Nasi Campur Set'},
+              ],
+            });
+        }
+        return jsonResponse({
+          'user': userWithRole('vendor'),
+          'vendor': {'description': 'Rice'},
+        });
+      },
+    );
+
+    await tester.tap(find.text('Orders'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('vendor-order-items')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nasi Campur Set'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('vendor-order-filter')), findsOneWidget);
+    expect(asked.any((url) => url.queryParameters['listing'] == 'l1'), isTrue);
+
+    // Removing the chip goes back to every item, also without an error.
+    await tester.tap(find.byTooltip('Show all items'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('vendor-order-items')), findsOneWidget);
   });
 
   testWidgets('a vendor opening a customer route returns to vendor home', (

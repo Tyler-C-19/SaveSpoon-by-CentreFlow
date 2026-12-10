@@ -24,10 +24,11 @@ const PREF_FOR = {
   pickup_reminder: 'pickupReminders',
   favourite_back: 'favourites',
   stock_low: 'stockAlerts',
+  order_placed: 'orderPlaced',
 };
 const PREFS_BY_ROLE = {
   vendor: ['orderAlerts', 'stockAlerts'],
-  customer: ['itemChanges', 'pickupReminders', 'favourites'],
+  customer: ['orderPlaced', 'itemChanges', 'pickupReminders', 'favourites'],
 };
 
 function isReady() {
@@ -170,12 +171,56 @@ async function resync(customerIds) {
   }
 }
 
+// A silent push that tells the stalls' phones their orders changed, so an open
+// Orders tab or order page reloads. Nothing is shown and nothing is saved.
+async function stallOrdersChanged(vendorIds) {
+  const ids = [...new Set(vendorIds.map(String))];
+  if (!ids.length) return;
+  const owners = await vendorUsers(ids);
+  const users = await User.find({ _id: { $in: [...owners.values()] } }).select('+deviceTokens');
+  for (const user of users) {
+    if (!user.deviceTokens?.length) continue;
+    const dead = await pushService.sendToTokens(user.deviceTokens, {
+      silent: true,
+      data: { type: 'stall_orders_changed' },
+    });
+    if (dead.length) await User.updateOne({ _id: user._id }, { $pull: { deviceTokens: { $in: dead } } });
+  }
+}
+
+function firstName(name) {
+  return String(name ?? '').trim().split(/\s+/)[0] || 'A customer';
+}
+
+async function customerFirstNames(orders) {
+  const ids = [...new Set(orders.map((order) => String(order.customer)))];
+  if (!ids.length) return new Map();
+  const users = await User.find({ _id: { $in: ids } }).select('name');
+  return new Map(users.map((user) => [String(user._id), firstName(user.name)]));
+}
+
+// "New order from Aisyah", "2 new orders from Aisyah"
+function newOrderTitle(list, names) {
+  const name = names.get(String(list[0].customer)) ?? 'A customer';
+  return list.length === 1 ? `New order from ${name}` : `${list.length} new orders from ${name}`;
+}
+
 async function vendorUsers(vendorIds) {
   const vendors = await Vendor.find({ _id: { $in: vendorIds } }).select('user');
   return new Map(vendors.map((vendor) => [String(vendor._id), vendor.user]));
 }
 
-// One alert per vendor for the orders a checkout (or Order Now) placed.
+// The customer's own receipt: one per stall in the checkout, opening the first order.
+function placedEntries(orders) {
+  return customerEntries(orders, (list) => ({
+    type: 'order_placed',
+    title: list.length === 1 ? 'Order placed' : `${list.length} orders placed`,
+    body: `${itemsLabel(list)} at ${list[0].stallName}${pickupLabel(list)}. Waiting for the vendor to confirm.`,
+  }));
+}
+
+// One alert per vendor for the orders a checkout (or Order Now) placed, and
+// the customer's receipt.
 async function orderPlaced(orders) {
   if (!orders.length) return [];
   const groups = groupBy(orders, (order) => String(order.vendor));
@@ -183,6 +228,7 @@ async function orderPlaced(orders) {
   // Stock news rides on the new order's push, so the vendor's phone buzzes once.
   // The inbox still gets its own stock entry.
   const stock = await stockRunningLow(orders, users);
+  const names = await customerFirstNames(orders);
   const entries = [];
   for (const [vendorId, list] of groups) {
     const user = users.get(vendorId);
@@ -191,8 +237,9 @@ async function orderPlaced(orders) {
     entries.push({
       user,
       type: 'new_order',
-      title: list.length === 1 ? 'New order received' : `${list.length} new orders received`,
-      body: `${itemsLabel(list)}${pickupLabel(list)}.`,
+      title: newOrderTitle(list, names),
+      body: `${itemsLabel(list)}${pickupLabel(list)}. Tap to review and confirm.`,
+      orderId: String(list[0]._id),
       listingId: onlyListing(list),
       stockNote: notes.length ? notes.join(' ') : undefined,
     });
@@ -200,6 +247,7 @@ async function orderPlaced(orders) {
   const saved = await deliver([
     ...entries,
     ...stock.map(({ pushNote, ...entry }) => ({ ...entry, pushUnlessOn: 'orderAlerts' })),
+    ...placedEntries(orders),
   ]);
   await resync(orders.map((order) => order.customer));
   return saved;
@@ -247,19 +295,61 @@ async function orderCancelled(orders) {
   if (!orders.length) return [];
   const groups = groupBy(orders, (order) => String(order.vendor));
   const users = await vendorUsers([...groups.keys()]);
+  const names = await customerFirstNames(orders);
   const entries = [];
   for (const [vendorId, list] of groups) {
     const user = users.get(vendorId);
     if (!user) continue;
+    const name = names.get(String(list[0].customer)) ?? 'a customer';
     entries.push({
       user,
       type: 'order_cancelled',
-      title: list.length === 1 ? 'Order cancelled by customer' : `${list.length} orders cancelled by customer`,
+      title: list.length === 1 ? `Order cancelled by ${name}` : `${list.length} orders cancelled by ${name}`,
       body: cancelledBody(list),
+      orderId: String(list[0]._id),
       listingId: onlyListing(list),
     });
   }
   const saved = await deliver(entries);
+  await resync(orders.map((order) => order.customer));
+  return saved;
+}
+
+// Shown after a colon, capitalised like the app's reason labels.
+const VENDOR_REASON_LABELS = {
+  sold_out: 'Sold out',
+  closing_early: 'Vendor closing early',
+};
+
+// One entry per customer and stall, opening the first of their orders.
+function customerEntries(orders, entryFor) {
+  const groups = groupBy(orders, (order) => `${order.customer}:${order.vendor}`);
+  return [...groups.values()].map((list) => ({
+    user: list[0].customer,
+    orderId: String(list[0]._id),
+    ...entryFor(list),
+  }));
+}
+
+async function orderConfirmed(orders) {
+  if (!orders.length) return [];
+  return deliver(customerEntries(orders, (list) => ({
+    type: 'order_confirmed',
+    title: list.length === 1 ? 'Order confirmed' : `${list.length} orders confirmed`,
+    body: `${list[0].stallName} confirmed ${itemsLabel(list)}${pickupLabel(list)}.`,
+  })));
+}
+
+async function vendorCancelled(orders) {
+  if (!orders.length) return [];
+  const saved = await deliver(customerEntries(orders, (list) => {
+    const reason = VENDOR_REASON_LABELS[list[0].cancelReason];
+    return {
+      type: 'vendor_cancelled',
+      title: list.length === 1 ? 'Order cancelled by the vendor' : `${list.length} orders cancelled by the vendor`,
+      body: `${list[0].stallName} cancelled ${itemsLabel(list)}${reason ? `: ${reason}` : ''}.`,
+    };
+  }));
   await resync(orders.map((order) => order.customer));
   return saved;
 }
@@ -401,8 +491,11 @@ module.exports = {
   inBackground,
   deliver,
   resync,
+  stallOrdersChanged,
   orderPlaced,
   orderCancelled,
+  orderConfirmed,
+  vendorCancelled,
   stockRunningLow,
   itemChanged,
   favouriteBack,

@@ -1,14 +1,21 @@
+const mongoose = require('mongoose');
+const Vendor = require('../models/Vendor');
 const orderService = require('../services/orderService');
+const vendorOrderService = require('../services/vendorOrderService');
 const notifications = require('../services/notificationService');
 const {
   isQuantity,
   isRequestId,
   isCancelReason,
   isOptionalFlag,
+  isVendorCancelReason,
+  isArrivalTime,
   QUANTITY_ERROR,
   REQUEST_ID_ERROR,
   CANCEL_REASON_ERROR,
   WHOLE_CHECKOUT_ERROR,
+  VENDOR_CANCEL_REASON_ERROR,
+  ARRIVAL_TIME_ERROR,
 } = require('../validators/orderValidators');
 
 const PLACE_FAILED = "We couldn't place your order. Please try again.";
@@ -101,6 +108,170 @@ async function getOrderAgain(req, res) {
   return res.json({ listings });
 }
 
+function sendProblem(res, problem) {
+  const { status, ...rest } = problem;
+  return res.status(status).json(rest);
+}
+
+const ARRIVAL_FAILED = "We couldn't save your arrival time. Please try again.";
+
+async function setArrival(req, res) {
+  const { arriveAround } = req.body ?? {};
+  if (!isArrivalTime(arriveAround)) return res.status(400).json({ error: ARRIVAL_TIME_ERROR });
+
+  let result;
+  try {
+    result = await orderService.setArrival({ customer: req.user._id, orderId: req.params.id, arriveAround });
+  } catch (err) {
+    console.error('Saving an arrival time failed:', err.message);
+    return res.status(500).json({ error: ARRIVAL_FAILED });
+  }
+  if (result.problem) return sendProblem(res, result.problem);
+  return res.json({ order: result.order, arrivalSavesLeft: result.arrivalSavesLeft, alsoSet: result.alsoSet ?? [] });
+}
+
+const NO_STALL = 'Set up your stall to see its orders.';
+const LISTING_FILTER_ERROR = 'This listing filter is not valid.';
+const VENDOR_ACTION_FAILED = "We couldn't update this order. Please try again.";
+
+async function ownStall(req, res) {
+  const vendor = await Vendor.findOne({ user: req.user._id });
+  if (!vendor) res.status(404).json({ code: 'NO_STALL', error: NO_STALL });
+  return vendor;
+}
+
+function listingParam(req, res) {
+  const { listing } = req.query;
+  if (listing === undefined) return { ok: true, value: null };
+  if (typeof listing !== 'string' || !mongoose.isValidObjectId(listing)) {
+    res.status(400).json({ error: LISTING_FILTER_ERROR });
+    return { ok: false };
+  }
+  return { ok: true, value: listing };
+}
+
+async function listVendorOrders(req, res) {
+  const { tab = 'all', page = '1' } = req.query;
+  if (typeof tab !== 'string' || !vendorOrderService.VENDOR_TABS.includes(tab)) {
+    return res.status(400).json({ error: 'Choose All, Upcoming or History.' });
+  }
+  if (typeof page !== 'string' || !PAGE_PATTERN.test(page)) {
+    return res.status(400).json({ error: 'Page must be a whole number.' });
+  }
+  const listing = listingParam(req, res);
+  if (!listing.ok) return undefined;
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+
+  const result = await vendorOrderService.listVendorOrders({
+    vendorId: vendor._id,
+    tab,
+    listingId: listing.value,
+    page: Number(page),
+    pageSize: PAGE_SIZE,
+  });
+  return res.json(result);
+}
+
+async function getVendorSummary(req, res) {
+  const listing = listingParam(req, res);
+  if (!listing.ok) return undefined;
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return res.json(await vendorOrderService.todaySummary({ vendorId: vendor._id, listingId: listing.value }));
+}
+
+async function getVendorOrder(req, res) {
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  const result = await vendorOrderService.vendorOrderDetails({ vendorId: vendor._id, orderId: req.params.id });
+  if (result.problem) return sendProblem(res, result.problem);
+  return res.json(result);
+}
+
+async function runVendorAction(res, label, action) {
+  let result;
+  try {
+    result = await action();
+  } catch (err) {
+    console.error(`${label} failed:`, err.message);
+    return res.status(500).json({ error: VENDOR_ACTION_FAILED });
+  }
+  if (result.problem) return sendProblem(res, result.problem);
+  return res.json(result);
+}
+
+async function confirmVendorOrder(req, res) {
+  const { wholeGroup } = req.body ?? {};
+  if (!isOptionalFlag(wholeGroup)) return res.status(400).json({ error: 'wholeGroup must be true or false.' });
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, 'Confirming an order', () => vendorOrderService.confirmOrder({
+    vendorId: vendor._id, orderId: req.params.id, wholeGroup: wholeGroup === true,
+  }));
+}
+
+async function confirmAllPending(req, res) {
+  const { listing } = req.body ?? {};
+  if (listing != null && (typeof listing !== 'string' || !mongoose.isValidObjectId(listing))) {
+    return res.status(400).json({ error: LISTING_FILTER_ERROR });
+  }
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, 'Confirming pending orders', () => vendorOrderService.confirmAllPending({
+    vendorId: vendor._id, listingId: listing ?? null,
+  }));
+}
+
+async function cancelAllToday(req, res) {
+  const { reason, listing } = req.body ?? {};
+  if (!isVendorCancelReason(reason)) return res.status(400).json({ error: VENDOR_CANCEL_REASON_ERROR });
+  if (listing != null && (typeof listing !== 'string' || !mongoose.isValidObjectId(listing))) {
+    return res.status(400).json({ error: LISTING_FILTER_ERROR });
+  }
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, "Cancelling today's orders", () => vendorOrderService.cancelAllToday({
+    vendorId: vendor._id, listingId: listing ?? null, reason,
+  }));
+}
+
+async function cancelVendorOrder(req, res) {
+  const { reason, wholeGroup, alsoSameItem } = req.body ?? {};
+  if (!isVendorCancelReason(reason)) return res.status(400).json({ error: VENDOR_CANCEL_REASON_ERROR });
+  if (!isOptionalFlag(wholeGroup) || !isOptionalFlag(alsoSameItem)) {
+    return res.status(400).json({ error: 'wholeGroup and alsoSameItem must be true or false.' });
+  }
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, 'Cancelling an order for a stall', () => vendorOrderService.cancelForVendor({
+    vendorId: vendor._id,
+    orderId: req.params.id,
+    reason,
+    wholeGroup: wholeGroup === true,
+    alsoSameItem: alsoSameItem === true,
+  }));
+}
+
 module.exports = {
-  createOrder, listOrders, getOrder, getOrderAgain, cancelOrder, PLACE_FAILED, CANCEL_FAILED, ORDER_NOT_FOUND, PAGE_SIZE,
+  createOrder,
+  listOrders,
+  getOrder,
+  getOrderAgain,
+  cancelOrder,
+  setArrival,
+  listVendorOrders,
+  getVendorSummary,
+  getVendorOrder,
+  confirmVendorOrder,
+  confirmAllPending,
+  cancelAllToday,
+  cancelVendorOrder,
+  PLACE_FAILED,
+  CANCEL_FAILED,
+  ARRIVAL_FAILED,
+  VENDOR_ACTION_FAILED,
+  NO_STALL,
+  ORDER_NOT_FOUND,
+  PAGE_SIZE,
 };

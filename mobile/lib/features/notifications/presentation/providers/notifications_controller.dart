@@ -11,6 +11,25 @@ import '../../domain/app_notification.dart';
 import '../../domain/pickup_reminders.dart';
 
 const _ordersChanged = 'orders_changed';
+// A silent push: something on a stall's orders changed that needs no alert,
+// such as a customer's arrival time.
+const _stallOrdersChanged = 'stall_orders_changed';
+// Pushes that change what a stall's Orders tab shows.
+const _stallOrderPushes = {'new_order', 'order_cancelled'};
+// The account type each notification type is sent to. A phone shared by a
+// stall and a customer must not open one's notification for the other.
+const _sentTo = {
+  'new_order': 'vendor',
+  'order_cancelled': 'vendor',
+  'stock_low': 'vendor',
+  'order_placed': 'customer',
+  'order_confirmed': 'customer',
+  'vendor_cancelled': 'customer',
+  'item_changed': 'customer',
+  'pickup_reminder': 'customer',
+  'pickup_verified': 'customer',
+  'favourite_back': 'customer',
+};
 // Logging out shouldn't wait long on a slow server.
 const _removeTimeout = Duration(seconds: 5);
 const _reminderPages = 3;
@@ -34,11 +53,20 @@ class NotificationsController extends ChangeNotifier
   String? _role;
   String? _token;
   int _unreadCount = 0;
+  int _ordersVersion = 0;
   bool _permitted = true;
   NotificationLink? _pending;
+  String? _pendingFor;
+  // The notification that started the app is opened once, at the first
+  // sign-in, never again on a later one.
+  bool _launchRead = false;
   bool _disposed = false;
 
   int get unreadCount => _unreadCount;
+
+  // Goes up each time a push says the stall's orders changed, so an open
+  // Orders tab can reload.
+  int get ordersVersion => _ordersVersion;
 
   // False when notifications are turned off for SaveSpoon on this phone.
   bool get permitted => _permitted;
@@ -51,7 +79,7 @@ class NotificationsController extends ChangeNotifier
   NotificationLink? takePendingLink() {
     final link = _pending;
     _pending = null;
-    return link;
+    return _pendingFor == null || _pendingFor == _role ? link : null;
   }
 
   Future<void> signedIn(String role) async {
@@ -63,8 +91,10 @@ class NotificationsController extends ChangeNotifier
     if (hasFirebase) await _registerToken();
     unawaited(refreshUnread());
     if (role == 'customer') unawaited(syncReminders());
+    if (_launchRead) return;
+    _launchRead = true;
     final launch = await platform.launchMessage();
-    if (launch != null) _queueOpen(launch);
+    if (launch != null && _role == role) _queueOpen(launch);
   }
 
   // Runs before the session is cleared, while the server still knows who
@@ -170,11 +200,27 @@ class NotificationsController extends ChangeNotifier
       await syncReminders();
       return;
     }
+    if (message.type == _stallOrdersChanged) {
+      if (_role == 'vendor') {
+        _ordersVersion++;
+        _notify();
+      }
+      return;
+    }
+    if (_role == 'vendor' && _stallOrderPushes.contains(message.type)) {
+      _ordersVersion++;
+      _notify();
+    }
     await platform.show(message);
     await refreshUnread();
   }
 
+  // A tapped notification opens only for a signed-in account of the type it
+  // was sent to; one tapped while signed out, or meant for the other kind
+  // of account, is dropped.
   void _queueOpen(PushMessage message) {
+    final sentTo = _sentTo[message.data['type']];
+    if (_role == null || (sentTo != null && sentTo != _role)) return;
     final id = message.data['notificationId'];
     if (id is String && id.isNotEmpty) {
       unawaited(
@@ -182,8 +228,9 @@ class NotificationsController extends ChangeNotifier
       );
     }
     final link = NotificationLink.fromData(message.data);
-    if (link.type == NotificationType.other) return;
+    if (link.type == NotificationType.other && link.orderId == null) return;
     _pending = link;
+    _pendingFor = sentTo;
     _notify();
   }
 

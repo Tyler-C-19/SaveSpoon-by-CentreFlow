@@ -34,6 +34,12 @@ const _vendorSwitches = [
 
 const _customerSwitches = [
   NotificationSwitch(
+    NotificationPrefs.orderPlaced,
+    'Order placed',
+    'A receipt each time you place an order',
+    Icons.receipt_long_outlined,
+  ),
+  NotificationSwitch(
     NotificationPrefs.pickupReminders,
     'Pickup reminders',
     '30 minutes before pickup opens and before it ends',

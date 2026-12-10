@@ -11,6 +11,7 @@ import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
+import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
 import '../widgets/order_card.dart';
 import '../widgets/order_status_chip.dart';
@@ -32,6 +33,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
   // The list's copy has no cancel time, so the button waits for this page's own load.
   bool _loaded = false;
   bool _cancelling = false;
+  bool _savingArrival = false;
 
   @override
   void initState() {
@@ -93,6 +95,38 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     }
   }
 
+  Future<void> _setArrival(Order order) async {
+    final choice = await showArrivalTimeSheet(context, order);
+    if (choice == null || !mounted) return;
+    setState(() => _savingArrival = true);
+    try {
+      final result = await context.read<OrderRepository>().setArrival(
+        order.id,
+        choice.time,
+      );
+      if (!mounted) return;
+      setState(() {
+        _order = _order?.withArrival(result.arriveAround, result.savesLeft);
+        _savingArrival = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.arriveAround == null
+                ? 'Arrival time cleared.'
+                : 'Arrival time saved.',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _savingArrival = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final order = _order;
@@ -102,6 +136,13 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       body: order != null
           ? _Details(
               order: order,
+              arrival: _loaded && order.canSetArrivalAt(DateTime.now())
+                  ? _ArrivalField(
+                      order: order,
+                      busy: _savingArrival,
+                      onChange: () => _setArrival(order),
+                    )
+                  : null,
               cancel: _loaded && _CancelSection.showsFor(order, DateTime.now())
                   ? _CancelSection(
                       order: order,
@@ -123,10 +164,11 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
 }
 
 class _Details extends StatelessWidget {
-  const _Details({required this.order, this.cancel});
+  const _Details({required this.order, this.cancel, this.arrival});
 
   final Order order;
   final Widget? cancel;
+  final Widget? arrival;
 
   @override
   Widget build(BuildContext context) {
@@ -135,9 +177,11 @@ class _Details extends StatelessWidget {
     final style = OrderStageStyle.of(context, order.stageAt(now));
     final unitPrice = order.unitPrice;
     final placed = order.createdAt;
-    final cancelledAt = order.status == 'cancelled' ? order.cancelledAt : null;
+    final cancelled = order.status == 'cancelled';
     final address = order.pickupAddress;
     final cancelSection = cancel;
+    final arrivalField = arrival;
+    final stallReason = order.stallReasonLabel;
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -150,12 +194,44 @@ class _Details extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        Text(
-          order.itemName,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
+        // The status sits beside the name, or centred under it when the
+        // name fills the line, like the order cards.
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            Text(
+              order.itemName,
+              key: const ValueKey('order-details-name'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Container(
+              key: const ValueKey('order-status-banner'),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: style.background,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: style.border == null
+                    ? null
+                    : Border.all(color: style.border!),
+              ),
+              child: Text(
+                style.label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: style.foreground,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
@@ -166,47 +242,32 @@ class _Details extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        _SectionCard(
-          title: 'Pickup Details',
-          trailing: Container(
-            key: const ValueKey('order-status-banner'),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: style.background,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: style.border == null
-                  ? null
-                  : Border.all(color: style.border!),
-            ),
-            child: Text(
-              style.label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: style.foreground,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          children: [
-            if (address != null)
+        // A cancelled order has nothing left to collect, so its own box says
+        // who cancelled and why in place of the pickup details.
+        if (cancelled)
+          _CancelledBox(order: order, stallReason: stallReason, now: now)
+        else
+          _SectionCard(
+            title: 'Pickup Details',
+            children: [
+              if (address != null)
+                _Field(
+                  icon: Icons.location_on_outlined,
+                  label: 'Address',
+                  value: address,
+                ),
               _Field(
-                icon: Icons.location_on_outlined,
-                label: 'Address',
-                value: address,
+                icon: Icons.schedule,
+                label: 'Pickup Time',
+                value: pickupRangeLabel(
+                  context,
+                  order.pickupStart,
+                  order.pickupEnd,
+                ),
               ),
-            _Field(
-              icon: Icons.schedule,
-              label: 'Pickup Time',
-              value: pickupRangeLabel(
-                context,
-                order.pickupStart,
-                order.pickupEnd,
-              ),
-            ),
-          ],
-        ),
+              ?arrivalField,
+            ],
+          ),
         const SizedBox(height: AppSpacing.md),
         _SectionCard(
           title: 'Order Summary',
@@ -233,13 +294,6 @@ class _Details extends StatelessWidget {
                 label: 'Ordered',
                 value: orderPlacedLabel(context, placed, now: now),
               ),
-            if (cancelledAt != null)
-              _Field(
-                key: const ValueKey('order-cancelled-on'),
-                icon: Icons.cancel_outlined,
-                label: 'Cancelled On',
-                value: orderPlacedLabel(context, cancelledAt, now: now),
-              ),
             const Divider(height: AppSpacing.lg),
             _Field(
               icon: Icons.receipt_long_outlined,
@@ -261,6 +315,112 @@ class _Details extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+// "Order Cancelled", who cancelled it, why and when, in one red box.
+class _CancelledBox extends StatelessWidget {
+  const _CancelledBox({
+    required this.order,
+    required this.stallReason,
+    required this.now,
+  });
+
+  final Order order;
+  final String? stallReason;
+  final DateTime now;
+
+  String? get _reason {
+    if (order.cancelledByStall) return stallReason;
+    for (final reason in CancelReason.values) {
+      if (reason.value == order.cancelReason) return reason.label;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final reason = _reason;
+    final at = order.cancelledAt;
+    final text = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onErrorContainer,
+    );
+
+    return Container(
+      key: const ValueKey('order-cancelled-box'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.cancel_outlined, size: 22, color: colors.error),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // The date sits on the right of the title.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Order Cancelled',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: colors.onErrorContainer,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (at != null) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      // Ends at the box's right edge. A loose Flexible
+                      // alone would leave it at the start of its half of
+                      // the row.
+                      Flexible(
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              orderPlacedLabel(context, at, now: now),
+                              key: const ValueKey('order-cancelled-on'),
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onErrorContainer,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  order.cancelledByStall
+                      ? 'Cancelled by the vendor'
+                      : 'You cancelled this order',
+                  key: const ValueKey('order-cancelled-by'),
+                  style: text,
+                ),
+                if (reason != null)
+                  Text(
+                    'Reason: $reason',
+                    key: const ValueKey('order-cancelled-reason'),
+                    style: text,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -299,6 +459,8 @@ class _CancelSection extends StatelessWidget {
           key: const ValueKey('cancel-note'),
         ),
         const SizedBox(height: AppSpacing.sm),
+        // Full width on the customer side; the vendor side uses the small
+        // right-hand button.
         OutlinedButton(
           key: const ValueKey('cancel-order-button'),
           style: OutlinedButton.styleFrom(
@@ -318,16 +480,100 @@ class _CancelSection extends StatelessWidget {
   }
 }
 
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.children,
-    this.trailing,
+// The customer's optional arrival time, inside the pickup window.
+class _ArrivalField extends StatelessWidget {
+  const _ArrivalField({
+    required this.order,
+    required this.busy,
+    required this.onChange,
   });
+
+  final Order order;
+  final bool busy;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final time = order.arriveAround;
+    final canChange = order.arrivalSavesLeft > 0;
+
+    return Padding(
+      key: const ValueKey('arrival-field'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.directions_walk, size: 20, color: colors.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Arrival Time', style: theme.textTheme.labelLarge),
+                Text(
+                  time == null
+                      ? 'Not set. Let the vendor know when to expect you.'
+                      : "I'll arrive around ${arrivalTimeLabel(context, time)}",
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                if (!canChange)
+                  Padding(
+                    key: const ValueKey('arrival-locked'),
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_outline,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Flexible(
+                          child: Text(
+                            "Can't be changed again",
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (canChange)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: const ValueKey('arrival-change'),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: busy ? null : onChange,
+                      child: Text(
+                        time == null
+                            ? 'Set Arrival Time'
+                            : 'Change Arrival Time',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -342,12 +588,7 @@ class _SectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-              ?trailing,
-            ],
-          ),
+          Text(title, style: theme.textTheme.titleSmall),
           const SizedBox(height: AppSpacing.sm),
           ...children,
         ],
@@ -358,7 +599,6 @@ class _SectionCard extends StatelessWidget {
 
 class _Field extends StatelessWidget {
   const _Field({
-    super.key,
     required this.icon,
     required this.label,
     required this.value,
