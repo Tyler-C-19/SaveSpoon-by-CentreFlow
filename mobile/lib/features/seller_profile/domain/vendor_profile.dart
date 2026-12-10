@@ -1,4 +1,5 @@
 import 'geo_point.dart';
+import 'stall_photo.dart';
 
 class VendorProfile {
   const VendorProfile({
@@ -8,6 +9,7 @@ class VendorProfile {
     required this.description,
     required this.pin,
     this.placeId,
+    this.photos = const [],
   });
 
   factory VendorProfile.fromJson(Map<String, dynamic> json) {
@@ -23,6 +25,7 @@ class VendorProfile {
         (coordinates[0] as num).toDouble(),
       ),
       placeId: json['placeId'] as String?,
+      photos: StallPhoto.listFrom(json['photos']),
     );
   }
 
@@ -32,4 +35,5 @@ class VendorProfile {
   final String description;
   final GeoPoint pin;
   final String? placeId;
+  final List<StallPhoto> photos;
 }

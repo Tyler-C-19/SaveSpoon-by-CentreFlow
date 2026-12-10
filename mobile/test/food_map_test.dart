@@ -321,6 +321,37 @@ void main() {
       expect(find.text(FoodMapPage.title), findsOneWidget);
     });
 
+    testWidgets('the keyboard stays down after searching and after a stall '
+        'pane closes, until the box is tapped again', (tester) async {
+      final server = _Server();
+      await _pumpMap(tester, server, _allowed());
+      final box = find.byKey(const ValueKey('map-search-box'));
+      bool focused() => tester
+          .widget<EditableText>(
+            find.descendant(of: box, matching: find.byType(EditableText)),
+          )
+          .focusNode
+          .hasFocus;
+
+      await tester.tap(box);
+      await tester.enterText(box, 'teh');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      // Typing again, then opening a stall without pressing Search.
+      await tester.tap(box);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(_key('marker-Warung Pak Din'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('On Sale at This Stall'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(focused(), isFalse);
+    });
+
     testWidgets('from a search, the pane shows what matched first', (
       tester,
     ) async {

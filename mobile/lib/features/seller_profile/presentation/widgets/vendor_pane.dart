@@ -13,6 +13,9 @@ import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../domain/vendor_info.dart';
 import 'pickup_info_row.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../domain/stall_photo.dart';
+import '../pages/stall_page.dart';
+import 'stall_photo_thumbnails.dart';
 
 const String vendorGone = 'This stall is no longer available.';
 const String vendorLoadFailed = "Unable to load this stall's information.";
@@ -150,6 +153,12 @@ class _VendorPaneState extends State<VendorPane> {
     if (mounted) _load();
   }
 
+  // The stall page opens on top of the pane, so Back returns to it.
+  Future<void> _openStall() async {
+    await openStallPage(context, widget.listing);
+    if (mounted) _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
@@ -188,6 +197,7 @@ class _VendorPaneState extends State<VendorPane> {
     final placeId = info?.placeId ?? listing.pickupPlaceId;
     final description = info?.description;
     final others = _firstItems(info?.otherListings ?? const <Listing>[]);
+    final photos = info?.photos ?? const <StallPhoto>[];
     final error = _error;
     final linkError = _linkError;
 
@@ -251,6 +261,14 @@ class _VendorPaneState extends State<VendorPane> {
           ),
         ],
       ),
+      if (photos.isNotEmpty)
+        _FadeIn(
+          key: const ValueKey('pane-photos'),
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.md),
+            child: StallPhotoThumbnails(photos: photos, onTap: _openStall),
+          ),
+        ),
       if (description != null && description.isNotEmpty)
         _FadeIn(
           key: const ValueKey('about'),
@@ -283,6 +301,15 @@ class _VendorPaneState extends State<VendorPane> {
             border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
           child: Column(children: rows),
+        ),
+      ],
+      if (!_gone) ...[
+        const SizedBox(height: AppSpacing.md),
+        OutlinedButton.icon(
+          key: const ValueKey('pane-view-stall'),
+          onPressed: _openStall,
+          icon: const Icon(Icons.storefront_outlined),
+          label: const Text('View Stall'),
         ),
       ],
       if (linkError != null) ...[
@@ -345,6 +372,11 @@ class _VendorPaneState extends State<VendorPane> {
                 text: widget.allItems
                     ? 'On Sale at This Stall'
                     : 'More From This Stall',
+                trailing: TextButton(
+                  key: const ValueKey('pane-view-all'),
+                  onPressed: _openStall,
+                  child: const Text('View All'),
+                ),
               ),
               const SizedBox(height: AppSpacing.sm),
               // The Running Out Soon card and size, without the stall line.
@@ -383,11 +415,13 @@ class _PaneHeading extends StatelessWidget {
     required this.icon,
     required this.text,
     this.large = false,
+    this.trailing,
   });
 
   final IconData icon;
   final String text;
   final bool large;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -406,6 +440,7 @@ class _PaneHeading extends StatelessWidget {
                     ?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
+        ?trailing,
       ],
     );
   }

@@ -5,6 +5,7 @@ import '../domain/listing.dart';
 import '../domain/search_filters.dart';
 import '../../map/domain/map_stall.dart';
 import '../../seller_profile/domain/geo_point.dart';
+import '../../seller_profile/domain/stall_details.dart';
 
 class AllergenSuggestion {
   const AllergenSuggestion({
@@ -185,6 +186,10 @@ class ListingRepository {
       _vendorInfoLoading.remove(key);
     }
   }
+
+  // The stall page for the stall selling [listingId].
+  Future<StallDetails> fetchStall(String listingId) async =>
+      StallDetails.fromJson(await api.get('/api/listings/$listingId/stall'));
 
   // Starts loading early, for example when a card is touched; the pane shows
   // any error itself.

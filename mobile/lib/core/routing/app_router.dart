@@ -38,6 +38,8 @@ import '../../features/profile/presentation/widgets/location_change_dialog.dart'
 import '../../features/seller_profile/domain/vendor_profile.dart';
 import '../../features/seller_profile/presentation/pages/vendor_setup_page.dart';
 import '../theme/app_theme.dart';
+import '../../features/seller_profile/presentation/pages/stall_page.dart';
+import '../../features/seller_profile/presentation/pages/stall_photos_page.dart';
 
 abstract final class AppRoutes {
   static const String splash = '/';
@@ -65,6 +67,8 @@ abstract final class AppRoutes {
   static const String vendorOrders = '/vendor/orders';
   static const String vendorProfile = '/vendor/profile';
   static const String vendorBusinessEdit = '/vendor/profile/business';
+  static const String vendorStallPhotos = '/vendor/profile/stall-photos';
+  static const String stall = '/customer/stall/:id';
 
   static String notificationsFor(String role) => '/$role/notifications';
 
@@ -77,6 +81,9 @@ abstract final class AppRoutes {
   static String orderDetailsFor(String id) => '/customer/orders/$id';
 
   static String foodDetailsFor(String id) => '/customer/food/$id';
+
+  // The stall page of the stall selling listing [id].
+  static String stallFor(String id) => '/customer/stall/$id';
 
   static String vendorListingFor(String id) => '/vendor/listings/$id';
 
@@ -302,6 +309,21 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         VendorSetupPage(
           initial: state.extra as VendorProfile,
           confirmLocationChange: confirmLocationChange,
+        ),
+      ),
+    ),
+    GoRoute(
+      path: AppRoutes.vendorStallPhotos,
+      pageBuilder: (context, state) =>
+          _slideInPage<String>(state, const StallPhotosPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.stall,
+      pageBuilder: (context, state) => _slideInPage<void>(
+        state,
+        StallPage(
+          listingId: state.pathParameters['id']!,
+          listing: state.extra as Listing?,
         ),
       ),
     ),

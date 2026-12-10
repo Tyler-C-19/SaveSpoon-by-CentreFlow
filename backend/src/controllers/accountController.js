@@ -8,6 +8,7 @@ const Notification = require('../models/Notification');
 const accountService = require('../services/accountService');
 const { removeQuietly } = require('./photoController');
 const listingPhotos = require('../services/listingPhotoService');
+const stallPhotos = require('../services/stallPhotoService');
 const { isText } = require('../validators/authValidators');
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -68,6 +69,7 @@ async function deleteMe(req, res) {
 
   // The user goes last, so a failure part-way leaves an account that can try again.
   let listingPhotoIds = [];
+  const stallPhotoIds = (summary.vendor?.photos ?? []).map((photo) => photo.imageId);
   if (summary.vendor) {
     listingPhotoIds = await Listing.distinct('imageId', { vendor: summary.vendor._id });
     const listingIds = await Listing.distinct('_id', { vendor: summary.vendor._id });
@@ -81,6 +83,7 @@ async function deleteMe(req, res) {
   await User.deleteOne({ _id: user._id });
   if (user.photoId) await removeQuietly(user.photoId);
   for (const id of listingPhotoIds) await listingPhotos.removeQuietly(id);
+  for (const id of stallPhotoIds) await stallPhotos.removeQuietly(id);
 
   return res.json({ message: 'Your account has been deleted.' });
 }

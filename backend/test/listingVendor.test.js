@@ -94,6 +94,7 @@ test('vendor info shows the public stall details only', async () => {
     photoUrl: 'https://cdn/face.jpg',
     location: [103.6385, 1.559],
     placeId: 'place-1',
+    photos: [],
   });
   const text = JSON.stringify(res.body);
   assert.equal(text.includes(String(vendor.user)), false);

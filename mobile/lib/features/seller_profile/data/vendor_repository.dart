@@ -1,5 +1,7 @@
 import '../../../core/network/api_client.dart';
+import '../../profile/domain/photo_crop.dart';
 import '../domain/geo_point.dart';
+import '../domain/stall_photo.dart';
 
 class PlaceSuggestion {
   const PlaceSuggestion({required this.placeId, required this.text});
@@ -62,6 +64,60 @@ class VendorRepository {
 
   Future<void> updateDescription(String description) =>
       api.patch('/api/vendors/me', body: {'description': description});
+
+  // Stall photos (up to 3). Each call saves at once and returns them all, in order.
+  static List<StallPhoto> _photos(dynamic data) =>
+      StallPhoto.listFrom(data['photos']);
+
+  Future<List<StallPhoto>> fetchStallPhotos() async =>
+      _photos(await api.get('/api/vendors/me/photos'));
+
+  Future<List<StallPhoto>> addStallPhoto({
+    required List<int> bytes,
+    required String filename,
+    required PhotoCrop crop,
+  }) async => _photos(
+    await api.putFile(
+      '/api/vendors/me/photos',
+      method: 'POST',
+      field: 'photo',
+      bytes: bytes,
+      filename: filename,
+      fields: crop.toFormFields(),
+    ),
+  );
+
+  // A new photo in place of [id], keeping its position.
+  Future<List<StallPhoto>> replaceStallPhoto(
+    String id, {
+    required List<int> bytes,
+    required String filename,
+    required PhotoCrop crop,
+  }) async => _photos(
+    await api.putFile(
+      '/api/vendors/me/photos/$id',
+      field: 'photo',
+      bytes: bytes,
+      filename: filename,
+      fields: crop.toFormFields(),
+    ),
+  );
+
+  Future<List<StallPhoto>> reframeStallPhoto(String id, PhotoCrop crop) async =>
+      _photos(
+        await api.patch(
+          '/api/vendors/me/photos/$id',
+          body: {'crop': crop.toJson()},
+        ),
+      );
+
+  Future<List<StallPhoto>> removeStallPhoto(String id) async =>
+      _photos(await api.delete('/api/vendors/me/photos/$id'));
+
+  Future<List<StallPhoto>> reorderStallPhotos(List<String> ids) async =>
+      _photos(
+        await api.put('/api/vendors/me/photos/order', body: {'ids': ids}),
+      );
 
   Future<List<PlaceSuggestion>> searchPlaces(
     String query,
