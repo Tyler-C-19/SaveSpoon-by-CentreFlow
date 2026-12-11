@@ -50,6 +50,17 @@ function upload(buffer, { folder = FOLDER, publicId } = {}) {
   });
 }
 
+// Stores a copy of a picture that is already online (e.g. a framed listing photo), so it stays
+// even if the original is replaced or removed. Resolves to { id, originalUrl, width, height }.
+async function copy(url, { folder }) {
+  configure();
+  try {
+    return asOriginal(await cloudinary.uploader.upload(url, { resource_type: 'image', folder }));
+  } catch (err) {
+    throw new PhotoError(err?.error?.message ?? err?.message ?? 'Copy failed');
+  }
+}
+
 // An already stored original, or null when there is none.
 async function findUploaded(id) {
   configure();
@@ -87,4 +98,4 @@ async function remove(id) {
   await cloudinary.uploader.destroy(id, { resource_type: 'image' });
 }
 
-module.exports = { upload, findUploaded, framedUrl, remove, isConfigured, PhotoError };
+module.exports = { upload, copy, findUploaded, framedUrl, remove, isConfigured, PhotoError };
