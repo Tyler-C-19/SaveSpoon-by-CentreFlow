@@ -28,6 +28,8 @@ const vendorSchema = new mongoose.Schema(
     verified: { type: Boolean, default: false },
     // Up to 3, in the order customers see them. Separate from the owner's profile picture.
     photos: { type: [stallPhotoSchema], default: [] },
+    // Every stall takes Pay at Pickup; card payments are the vendor's choice.
+    acceptsCard: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
