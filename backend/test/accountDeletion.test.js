@@ -11,6 +11,7 @@ const Order = require('../src/models/Order');
 const Cart = require('../src/models/Cart');
 const Favourite = require('../src/models/Favourite');
 const Notification = require('../src/models/Notification');
+const AdminAction = require('../src/models/AdminAction');
 const photoService = require('../src/services/photoService');
 const accountService = require('../src/services/accountService');
 const { signToken } = require('../src/services/tokenService');
@@ -39,6 +40,7 @@ beforeEach(() => {
   mock.method(Order, 'countDocuments', async () => counts.activeOrders);
   mock.method(Listing, 'distinct', async () => []);
   mock.method(Listing, 'deleteMany', async (filter) => deleted.push(['listings', filter]));
+  mock.method(AdminAction, 'updateMany', async (filter, update) => deleted.push(['history', filter, update]));
   mock.method(Vendor, 'deleteOne', async (filter) => deleted.push(['vendor', filter]));
   mock.method(Cart, 'deleteOne', async (filter) => deleted.push(['cart', filter]));
   mock.method(Favourite, 'deleteMany', async (filter) => deleted.push(['favourites', filter]));
@@ -58,9 +60,13 @@ test('a vendor deletion removes listings, profile, photo and user, and leaves or
   const res = await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } });
 
   assert.equal(res.status, 200);
+  // The history keeps the stall name, marked as deleted, and loses the details it changed.
+  const deletedAt = deleted[2][2].$set.vendorDeletedAt;
+  assert.ok(deletedAt instanceof Date);
   assert.deepEqual(deleted, [
     ['favourites', { listing: { $in: ['listing-1'] } }],
     ['listings', { vendor: 'vendor-1' }],
+    ['history', { vendor: 'vendor-1' }, { $set: { vendorDeletedAt: deletedAt }, $unset: { changes: 1 } }],
     ['vendor', { _id: 'vendor-1' }],
     ['cart', { customer: user._id }],
     ['favourites', { customer: user._id }],

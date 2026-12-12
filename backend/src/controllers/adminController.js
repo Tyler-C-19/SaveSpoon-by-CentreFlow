@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { signToken } = require('../services/tokenService');
 const adminStatsService = require('../services/adminStatsService');
 const adminSummaryService = require('../services/adminSummaryService');
+const adminAlertService = require('../services/adminAlertService');
 const { createUsageLimiter } = require('../services/usageLimiter');
 const { normaliseEmail, isText } = require('../validators/authValidators');
 
@@ -41,11 +42,13 @@ async function recordFailure(email, user, now) {
   }
   failedByEmail.set(email, entry);
 
-  if (user?.role !== 'admin') return;
+  if (user?.role !== 'admin') return false;
   const attempts = (user.passwordAttempts || 0) + 1;
   user.passwordAttempts = attempts >= MAX_FAILED ? 0 : attempts;
   if (attempts >= MAX_FAILED) user.passwordLockedUntil = new Date(now + LOCK_MS);
   await user.save();
+  // True when this try locked an admin account.
+  return attempts >= MAX_FAILED;
 }
 
 async function clearFailures(email, user) {
@@ -77,12 +80,13 @@ async function login(req, res) {
 
   const correct = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !user.passwordHash || !correct || user.role !== 'admin') {
-    await recordFailure(email, user, now);
+    if (await recordFailure(email, user, now)) adminAlertService.locked(user, req, user.passwordLockedUntil);
     const lockedNow = lockedMs(email, user, now);
     return lockedNow > 0 ? sendLocked(res, lockedNow) : res.status(401).json({ error: BAD_LOGIN });
   }
 
   await clearFailures(email, user);
+  adminAlertService.signedIn(user, req);
   return res.json({
     token: signToken(user.id, { lifetime: ADMIN_TOKEN_LIFETIME }),
     expiresIn: ADMIN_TOKEN_SECONDS,

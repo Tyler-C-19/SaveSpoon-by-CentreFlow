@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { VERIFICATION_STATUSES, REASON_CODES } = require('./verificationOptions');
 
 // A stall photo, framed 4:3 like listing photos. The original is kept so it can be framed again.
 const stallPhotoSchema = new mongoose.Schema({
@@ -25,7 +26,16 @@ const vendorSchema = new mongoose.Schema(
     },
     // Set when the pin came from a Google place. Empty when the vendor placed it.
     placeId: { type: String, trim: true },
-    verified: { type: Boolean, default: false },
+    // Seller verification. A vendor saved before it existed has no status, which counts as waiting.
+    verificationStatus: { type: String, enum: VERIFICATION_STATUSES, default: 'waiting' },
+    // The latest reject or badge-removal reason, shown to the vendor.
+    verificationReasonCode: { type: String, enum: REASON_CODES },
+    verificationReason: { type: String, trim: true },
+    // When the status last changed and which admin changed it. Empty means it hasn't changed since sign-up.
+    verificationChangedAt: { type: Date },
+    verificationChangedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // When the vendor last asked to be re-verified (once per rejection).
+    verificationRequestedAt: { type: Date },
     // Up to 3, in the order customers see them. Separate from the owner's profile picture.
     photos: { type: [stallPhotoSchema], default: [] },
   },
