@@ -9,6 +9,7 @@ const accountService = require('../services/accountService');
 const { removeQuietly } = require('./photoController');
 const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
+const payments = require('../services/paymentService');
 const { isText } = require('../validators/authValidators');
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -46,7 +47,7 @@ async function getSummary(req, res) {
 
 async function deleteMe(req, res) {
   const { password, confirm } = req.body ?? {};
-  const user = await User.findById(req.user._id).select(passwordGuard.GUARD_FIELDS);
+  const user = await User.findById(req.user._id).select(`${passwordGuard.GUARD_FIELDS} +stripeCustomerId`);
 
   if (user.passwordHash) {
     if (!isText(password) || !password) return res.status(400).json({ error: 'Enter your password.' });
@@ -84,6 +85,8 @@ async function deleteMe(req, res) {
   if (user.photoId) await removeQuietly(user.photoId);
   for (const id of listingPhotoIds) await listingPhotos.removeQuietly(id);
   for (const id of stallPhotoIds) await stallPhotos.removeQuietly(id);
+  // Also removes the saved cards kept at Stripe.
+  await payments.removeCustomerQuietly(user.stripeCustomerId);
 
   return res.json({ message: 'Your account has been deleted.' });
 }

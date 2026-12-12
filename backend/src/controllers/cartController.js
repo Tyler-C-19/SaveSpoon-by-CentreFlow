@@ -2,14 +2,17 @@ const Cart = require('../models/Cart');
 const Order = require('../models/Order');
 const Listing = require('../models/Listing');
 const orderService = require('../services/orderService');
+const payments = require('../services/paymentService');
 const notifications = require('../services/notificationService');
 const { viewCart, findOrCreateCart } = require('../services/cartService');
 const { PLACE_FAILED } = require('./orderController');
 const {
   isQuantity,
   isRequestId,
+  isPaymentMethod,
   QUANTITY_ERROR,
   REQUEST_ID_ERROR,
+  PAYMENT_METHOD_ERROR,
 } = require('../validators/orderValidators');
 
 const { MAX_CART_ITEMS } = Cart;
@@ -141,15 +144,22 @@ async function checkoutFailure({ item, listing }) {
 }
 
 async function checkout(req, res) {
-  const { requestId, expectedTotal } = req.body ?? {};
+  const { requestId, expectedTotal, paymentMethod } = req.body ?? {};
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });
   if (!Number.isFinite(expectedTotal)) {
     return res.status(400).json({ error: 'Your cart total is missing.' });
   }
+  if (!isPaymentMethod(paymentMethod)) return res.status(400).json({ error: PAYMENT_METHOD_ERROR });
+  const card = paymentMethod === 'card';
 
   const customer = req.user._id;
   const earlier = await Order.find({ customer, checkoutId: requestId });
-  if (earlier.length) return res.json({ orders: earlier.map((order) => orderService.withCancelUntil(order)) });
+  if (earlier.length) {
+    return res.json({
+      orders: earlier.map((order) => orderService.withCancelUntil(order)),
+      payment: await payments.resumePayment(earlier),
+    });
+  }
 
   const cart = await Cart.findOne({ customer });
   const { view, entries } = await viewCart(cart);
@@ -166,6 +176,12 @@ async function checkout(req, res) {
     });
   }
 
+  // One method for the whole checkout: card only when every stall takes it.
+  if (card) {
+    const problem = payments.cardProblem({ vendors: entries.map(({ vendor }) => vendor), total: view.total });
+    if (problem) return res.status(409).json({ code: payments.CARD_UNAVAILABLE, error: problem });
+  }
+
   const { reserved, failed } = await reserveAll(entries);
   if (failed) {
     await undoCheckout(customer, requestId, reserved);
@@ -179,13 +195,16 @@ async function checkout(req, res) {
   try {
     orders = await Order.insertMany(
       reserved.map(({ listing, vendor, quantity }) =>
-        orderService.orderFields({
-          customer,
-          listing,
-          vendor,
-          quantity,
-          checkoutId: requestId,
-          requestId: `${requestId}:${listing._id}`,
+        ({
+          ...orderService.orderFields({
+            customer,
+            listing,
+            vendor,
+            quantity,
+            checkoutId: requestId,
+            requestId: `${requestId}:${listing._id}`,
+          }),
+          ...payments.paymentFields(paymentMethod),
         })
       )
     );
@@ -193,6 +212,18 @@ async function checkout(req, res) {
     await undoCheckout(customer, requestId, reserved);
     console.error('Cart checkout failed:', err.message);
     return res.status(500).json({ error: PLACE_FAILED });
+  }
+
+  // A card checkout keeps the cart and sends no alerts until it is paid.
+  if (card) {
+    try {
+      const payment = await payments.startPayment({ customer, orders, requestId });
+      return res.status(201).json({ orders: orders.map((order) => orderService.withCancelUntil(order)), payment });
+    } catch (err) {
+      console.error('Starting a card payment failed:', err.message);
+      await undoCheckout(customer, requestId, reserved);
+      return res.status(502).json({ code: payments.CARD_FAILED, error: payments.CARD_START_ERROR });
+    }
   }
 
   try {
@@ -203,7 +234,7 @@ async function checkout(req, res) {
     console.error('Emptying the cart failed:', err.message);
   }
   notifications.inBackground(() => notifications.orderPlaced(orders));
-  return res.status(201).json({ orders: orders.map((order) => orderService.withCancelUntil(order)) });
+  return res.status(201).json({ orders: orders.map((order) => orderService.withCancelUntil(order)), payment: null });
 }
 
 module.exports = {
