@@ -1,0 +1,166 @@
+.server-pill-box {
+  position: relative;
+  min-width: 0;
+}
+
+.server-pill-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid var(--primary-soft);
+  border-radius: 999px;
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.35s var(--ease), color 0.35s var(--ease), border-color 0.35s var(--ease);
+  animation: fade-in 0.35s var(--ease) both;
+}
+
+button.server-pill {
+  cursor: pointer;
+}
+
+button.server-pill:hover {
+  border-color: var(--primary);
+}
+
+.server-pill.is-checking {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--text-muted);
+}
+
+.server-pill.is-waking {
+  border-color: #FAD98B;
+  background: var(--amber-pale);
+  color: var(--amber);
+}
+
+.server-pill.is-failed {
+  border-color: #FCC4BE;
+  background: var(--error-pale);
+  color: var(--error);
+}
+
+.pill-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.is-awake .pill-dot,
+.is-checking .pill-dot {
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.pill-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid rgba(181, 71, 8, 0.25);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.pill-seconds {
+  min-width: 2.8em;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pill-short {
+  display: none;
+}
+
+.pill-retry {
+  background: var(--error);
+  color: var(--on-brand);
+}
+
+.server-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  width: min(360px, calc(100vw - 32px));
+  padding: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+
+.status-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.status-panel .message-error {
+  margin-bottom: var(--space-md);
+}
+
+.status-list {
+  display: grid;
+  margin: 0;
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 10px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 14px;
+}
+
+.status-row dt {
+  color: var(--text-muted);
+}
+
+.status-row dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .pill-long {
+    display: none;
+  }
+
+  .pill-short {
+    display: inline;
+  }
+}
+
+/* Phones: the pill is not at the screen edge, so the panel spans the screen under the top bar. */
+@media (max-width: 600px) {
+  .server-popover {
+    position: fixed;
+    top: calc(var(--topbar) + 8px);
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-height: calc(100dvh - var(--topbar) - 24px);
+    overflow-y: auto;
+  }
+}

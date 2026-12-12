@@ -1,0 +1,78 @@
+/* Colours, radius, spacing and shadow follow the SaveSpoon site and app theme. */
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('/fonts/roboto-latin.woff2') format('woff2');
+}
+
+:root {
+  --primary: #1B8A3A;
+  --primary-strong: #167A32;
+  --primary-deep: #0F5A24;
+  --brand: #28A745;
+  --on-brand: #FFFFFF;
+  --primary-pale: #E8F5EA;
+  --primary-soft: #CDE8D3;
+  --splash: #EAF3DE;
+  --page: #FBF8F1;
+  --field: #F4EFE3;
+  --card: #FFFFFF;
+  --text: #16261C;
+  --text-soft: #4A5A50;
+  --text-muted: #5F6E64;
+  --border: #E6E0D2;
+  --btn-border: #C7CDD4;
+  --hairline: rgba(16, 24, 40, 0.08);
+  --ink: #0E2A1C;
+  --ink-2: #1B4A32;
+  --mint: #A6FFBB;
+  --lime: #84DB59;
+  --on-ink: #FFFFFF;
+  --on-ink-soft: #C9DACE;
+  --amber: #B54708;
+  --amber-pale: #FEF0C7;
+  --error: #B42318;
+  --error-pale: #FEE4E2;
+  --focus: var(--primary-deep);
+
+  --chart-1: var(--primary);
+  --chart-2: var(--lime);
+  --chart-3: var(--amber);
+  --chart-4: #7A2E8E;
+  --chart-5: #8A968E;
+  --chart-grid: #ECE7DB;
+
+  --page-bg:
+    radial-gradient(720px 480px at 8% 0%, rgba(132, 219, 89, 0.16), transparent 70%),
+    radial-gradient(820px 520px at 100% 10%, rgba(27, 138, 58, 0.08), transparent 70%),
+    linear-gradient(180deg, #FBF8F1 0%, #F1F6EA 100%);
+  --ink-bg:
+    radial-gradient(420px 300px at 100% 0%, rgba(132, 219, 89, 0.22), transparent 70%),
+    linear-gradient(160deg, var(--ink-2), var(--ink));
+  --glass: rgba(251, 248, 241, 0.78);
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --shadow-hover: 0 2px 4px rgba(16, 24, 40, 0.05), 0 16px 36px rgba(16, 24, 40, 0.10);
+  --shadow-lift: 0 24px 60px rgba(16, 24, 40, 0.16);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+
+  --font: 'Roboto', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --topbar: 68px;
+  --sidebar: 248px;
+  --content: 2000px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
