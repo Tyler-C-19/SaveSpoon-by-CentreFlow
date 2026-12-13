@@ -340,6 +340,15 @@ async function orderConfirmed(orders) {
   })));
 }
 
+// Card orders paid online are refunded when cancelled, so the customer is told how much.
+function refundLine(orders) {
+  const paid = orders.filter((order) => order.paymentMethod === 'card'
+    && ['paid', 'refund_pending', 'refunded'].includes(order.paymentStatus));
+  if (!paid.length) return '';
+  const amount = Math.round(paid.reduce((sum, order) => sum + order.totalPrice, 0) * 100) / 100;
+  return ` RM ${amount.toFixed(2)} will be refunded to your card.`;
+}
+
 async function vendorCancelled(orders) {
   if (!orders.length) return [];
   const saved = await deliver(customerEntries(orders, (list) => {
@@ -347,7 +356,7 @@ async function vendorCancelled(orders) {
     return {
       type: 'vendor_cancelled',
       title: list.length === 1 ? 'Order cancelled by the vendor' : `${list.length} orders cancelled by the vendor`,
-      body: `${list[0].stallName} cancelled ${itemsLabel(list)}${reason ? `: ${reason}` : ''}.`,
+      body: `${list[0].stallName} cancelled ${itemsLabel(list)}${reason ? `: ${reason}` : ''}.${refundLine(list)}`,
     };
   }));
   await resync(orders.map((order) => order.customer));

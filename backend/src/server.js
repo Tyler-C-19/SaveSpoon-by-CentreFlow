@@ -2,6 +2,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
 const app = require('./app');
+const payments = require('./services/paymentService');
 
 const PORT = process.env.PORT || 5000;
 
@@ -20,6 +21,9 @@ mongoose
   .then(() => {
     console.log('MongoDB connected');
     app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+    // Cancels card checkouts left unpaid for 15 minutes and retries refunds.
+    if (payments.isEnabled()) payments.startSweep();
+    else console.log('Card payments are off: add STRIPE_SECRET_KEY to backend/.env to turn them on.');
   })
   .catch((err) => {
     console.error('Could not connect to MongoDB:', err.message);
