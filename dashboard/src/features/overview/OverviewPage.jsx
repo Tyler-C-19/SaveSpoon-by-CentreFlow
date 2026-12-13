@@ -7,6 +7,7 @@ import RefreshIcon from '../../core/components/RefreshIcon'
 import LoadError from '../../core/components/LoadError'
 import useCountUp from '../../core/components/useCountUp'
 import useReloadWhenOnline from '../server/useReloadWhenOnline'
+import AdminTasksCard from '../tasks/AdminTasksCard'
 import AiSummaryCard from './AiSummaryCard'
 import CancellationBars from './CancellationBars'
 import ChangeNote from './ChangeNote'
@@ -212,6 +213,7 @@ export default function OverviewPage() {
                 trend={trendOf(data.orders.series)}
               />
             </div>
+            <AdminTasksCard />
             <OrderInsights insights={data.insights} range={data.range} />
           </div>
 

@@ -42,7 +42,7 @@ export default function AccountMenu() {
       </button>
 
       {open && (
-        <div className="account-menu fade-in" role="menu">
+        <div className="account-menu topbar-popover fade-in" role="menu">
           <div className="account-who">
             <p className="account-name">{admin?.name}</p>
             <p className="account-email">{admin?.email}</p>
