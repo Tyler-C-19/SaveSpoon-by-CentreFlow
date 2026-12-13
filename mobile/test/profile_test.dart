@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,11 @@ import 'package:savespoon/core/theme/app_theme.dart';
 import 'package:savespoon/features/auth/data/auth_repository.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
+import 'package:savespoon/features/notifications/data/notification_repository.dart';
+import 'package:savespoon/features/notifications/data/push_platform.dart';
+import 'package:savespoon/features/notifications/domain/app_notification.dart';
+import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
+import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/profile/data/photo_picker.dart';
 import 'package:savespoon/features/profile/data/profile_repository.dart';
 import 'package:savespoon/features/profile/domain/photo_crop.dart';
@@ -25,8 +31,16 @@ import 'package:savespoon/features/seller_profile/data/vendor_repository.dart';
 import 'package:savespoon/features/seller_profile/domain/geo_point.dart';
 import 'package:savespoon/features/seller_profile/domain/vendor_profile.dart';
 import 'package:savespoon/features/seller_profile/presentation/pages/vendor_setup_page.dart';
+import 'package:savespoon/features/seller_profile/presentation/widgets/verification_card.dart';
 
 import 'helpers.dart';
+
+class _TappedPush extends NoPush {
+  final taps = StreamController<PushMessage>.broadcast();
+
+  @override
+  Stream<PushMessage> get opened => taps.stream;
+}
 
 Future<void> tapButton(WidgetTester tester, String label) async {
   // Lets buttons pick up the latest typing first.
@@ -72,6 +86,8 @@ class FakeServer {
   final bool isGoogleLinked;
   bool photoUploads = true;
   bool profileDown = false;
+  // When set, reading the profile waits for it, to see the page while it loads.
+  Completer<void>? profileGate;
   String? lockedUntil;
   Map<String, dynamic> photo = {};
   Map<String, dynamic> summary;
@@ -104,6 +120,7 @@ class FakeServer {
     if (path == '/api/users/me/summary') return jsonResponse(summary);
     if (path == '/api/users/me' && request.method == 'GET') {
       if (profileDown) return http.Response('<html>Unavailable</html>', 503);
+      await profileGate?.future;
       return jsonResponse({'user': profile});
     }
     if (path == '/api/users/me' && request.method == 'PATCH') {
@@ -210,6 +227,17 @@ Future<FakeTokenStorage> openProfile(
   return storage;
 }
 
+// Discard is red, like other actions that throw work away.
+void expectDiscardIsRed(WidgetTester tester) {
+  final discard = tester.widget<TextButton>(
+    find.widgetWithText(TextButton, 'Discard'),
+  );
+  expect(
+    discard.style?.foregroundColor?.resolve({}),
+    Theme.of(tester.element(find.text('Discard'))).colorScheme.error,
+  );
+}
+
 const frameChoice = PhotoCrop(x: 0.1, y: 0, width: 0.75, height: 1);
 
 Future<Size?> fakeSize(BuildContext context, ImageProvider image) async =>
@@ -232,6 +260,14 @@ class FakePhotoPicker implements PhotoPicker {
     this.source = source;
     return photo;
   }
+}
+
+class HereLocation implements LocationService {
+  @override
+  Future<GeoPoint?> currentLocation() async => const GeoPoint(1.561, 103.641);
+
+  @override
+  Future<String?> addressAt(GeoPoint point) async => 'Arked Meranti, Skudai';
 }
 
 class NoLocation implements LocationService {
@@ -367,6 +403,53 @@ void main() {
       expect(find.text('Rice and noodles'), findsOneWidget);
     });
 
+    testWidgets('a vendor sees a placeholder where the verification loads', (
+      tester,
+    ) async {
+      final server = FakeServer(role: 'vendor')..profileGate = Completer();
+      final storage = FakeTokenStorage(
+        token: 'saved',
+        userJson: jsonEncode(server.user),
+      );
+      await startApp(tester, storage: storage, onRequest: server.handle);
+      await tester.tap(find.text('Profile'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final placeholder = find.byType(VerificationCardPlaceholder);
+      expect(placeholder, findsOneWidget);
+      expect(find.byType(VerificationCard), findsNothing);
+      final detailsTop = tester.getTopLeft(find.text('Account Details')).dy;
+
+      server.profileGate!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      // The card eases in over the placeholder, which stays until it's done.
+      expect(placeholder, findsOneWidget);
+      expect(find.byType(VerificationCard), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(placeholder, findsNothing);
+      expect(find.byType(VerificationCard), findsOneWidget);
+      // The details stay about where they were: no full card's height jump.
+      final moved = tester.getTopLeft(find.text('Account Details')).dy;
+      expect((moved - detailsTop).abs(), lessThan(30));
+    });
+
+    testWidgets('a customer gets no verification placeholder', (tester) async {
+      final server = FakeServer()..profileGate = Completer();
+      final storage = FakeTokenStorage(
+        token: 'saved',
+        userJson: jsonEncode(server.user),
+      );
+      await startApp(tester, storage: storage, onRequest: server.handle);
+      await tester.tap(find.text('Profile'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(VerificationCardPlaceholder), findsNothing);
+      server.profileGate!.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Log out returns to login', (tester) async {
       final storage = await openProfile(tester, FakeServer());
       await tapButton(tester, 'Log Out');
@@ -480,6 +563,7 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
+      expectDiscardIsRed(tester);
       await tapButton(tester, 'Keep Editing');
       expect(find.text('Edit Account Details'), findsOneWidget);
 
@@ -692,6 +776,7 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
+      expectDiscardIsRed(tester);
       await tapButton(tester, 'Discard');
       expect(find.text('open'), findsOneWidget);
       expect(server.last('PUT', '/api/users/me/photo'), isNull);
@@ -1032,10 +1117,69 @@ void main() {
       );
 
       await tester.enterText(field('Pickup address'), 'Arked Meranti');
+      expect(tester.testTextInput.isVisible, isTrue);
       await tapButton(tester, 'Save Changes');
       await tapButton(tester, 'Cancel');
 
       expect(server.last('PUT', '/api/vendors/me'), isNull);
+      // Closing the question doesn't bring the keyboard back.
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('leaving with a moved pin asks first', (tester) async {
+      final server = FakeServer(role: 'vendor');
+      final result = await pumpAloneForResult(
+        tester,
+        server,
+        VendorSetupPage(
+          initial: initial,
+          mapBuilder: fakeMap,
+          locationService: NoLocation(),
+          confirmLocationChange: confirmLocationChange,
+        ),
+      );
+
+      // Nothing changed yet: back leaves straight away.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Vendor Details'), findsNothing);
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('map'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      expectDiscardIsRed(tester);
+      await tapButton(tester, 'Keep Editing');
+      expect(find.text('Vendor Details'), findsOneWidget);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Discard');
+      expect(find.text('Vendor Details'), findsNothing);
+      expect(result.value, isNull);
+      expect(server.last('PUT', '/api/vendors/me'), isNull);
+    });
+
+    testWidgets('Use my current location hides the keyboard', (tester) async {
+      await pumpAlone(
+        tester,
+        FakeServer(role: 'vendor'),
+        VendorSetupPage(
+          initial: initial,
+          mapBuilder: fakeMap,
+          locationService: HereLocation(),
+          confirmLocationChange: confirmLocationChange,
+        ),
+      );
+      await tester.showKeyboard(field('Vendor name'));
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(find.text('Use my current location'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.text('Pin placed. Tap the map to move it.'), findsOneWidget);
     });
 
     testWidgets(
@@ -1329,5 +1473,31 @@ void main() {
     final profile = VendorProfile.fromJson(vendorJson);
     expect(profile.pin, const GeoPoint(1.559, 103.6385));
     expect(profile.placeId, 'place-1');
+  });
+
+  test('a verification notification opens only for a stall', () async {
+    final platform = _TappedPush();
+    addTearDown(platform.taps.close);
+    final api = ApiClient(
+      client: MockClient((_) async => jsonResponse({'count': 0})),
+    );
+    final controller = NotificationsController(
+      platform: platform,
+      repository: NotificationRepository(api),
+      orders: OrderRepository(api),
+    );
+    addTearDown(controller.dispose);
+    const verified = PushMessage(data: {'type': 'verification'});
+
+    await controller.signedIn('customer');
+    platform.taps.add(verified);
+    await pumpEventQueue();
+    expect(controller.takePendingLink(), isNull);
+
+    await controller.beforeSignOut();
+    await controller.signedIn('vendor');
+    platform.taps.add(verified);
+    await pumpEventQueue();
+    expect(controller.takePendingLink()?.type, NotificationType.verification);
   });
 }

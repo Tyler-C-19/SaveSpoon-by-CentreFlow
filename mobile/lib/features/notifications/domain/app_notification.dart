@@ -5,6 +5,7 @@ enum NotificationType {
   pickupReminder('pickup_reminder'),
   favouriteBack('favourite_back'),
   stockLow('stock_low'),
+  verification('verification'),
   other('');
 
   const NotificationType(this.value);
