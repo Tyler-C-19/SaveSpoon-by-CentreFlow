@@ -207,7 +207,8 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Please collect within the pickup time.',
+          'Please collect within the pickup time and show your pickup QR in '
+          'My Orders.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: AppColors.textMuted,
