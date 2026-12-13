@@ -7,6 +7,8 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../listings/domain/listing.dart';
+import '../../../reports/domain/report_options.dart';
+import '../../../reports/presentation/widgets/report_sheet.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../data/order_repository.dart';
@@ -132,7 +134,24 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     final order = _order;
     final error = _error;
     return Scaffold(
-      appBar: AppBar(title: const Text('Order Details')),
+      appBar: AppBar(
+        title: const Text('Order Details'),
+        actions: [
+          // Unsafe or spoiled food is often only found after collection.
+          if (order != null)
+            IconButton(
+              key: const ValueKey('order-report'),
+              tooltip: 'Report a Problem',
+              icon: const Icon(Icons.outlined_flag),
+              onPressed: () => showReportSheet(
+                context,
+                types: const [ReportType.listing, ReportType.vendor],
+                orderId: order.id,
+                subject: reportSubject(order.itemName, order.stallName),
+              ),
+            ),
+        ],
+      ),
       body: order != null
           ? _Details(
               order: order,

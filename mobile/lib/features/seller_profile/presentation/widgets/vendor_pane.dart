@@ -10,6 +10,7 @@ import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
+import '../../../reports/presentation/widgets/report_stall_line.dart';
 import '../../domain/vendor_info.dart';
 import 'pickup_info_row.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
@@ -41,13 +42,39 @@ Future<void> showVendorPane(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (sheetContext) => VendorPane(
-      listing: listing,
-      onOpenListing: onOpenListing ?? (other) => _openDetails(context, other),
-      allItems: allItems,
-      first: first,
+    builder: (sheetContext) => _PaneMessages(
+      child: VendorPane(
+        listing: listing,
+        onOpenListing: onOpenListing ?? (other) => _openDetails(context, other),
+        allItems: allItems,
+        first: first,
+      ),
     ),
   );
+}
+
+// Messages sent from inside the pane, such as a report's thank-you, show at
+// the bottom of the pane and close with it, not on the page underneath.
+class _PaneMessages extends StatelessWidget {
+  const _PaneMessages({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaffoldMessenger(
+      child: Stack(
+        children: [
+          child,
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: Scaffold(backgroundColor: Colors.transparent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 Future<void> _openDetails(BuildContext context, Listing listing) async {
@@ -403,6 +430,15 @@ class _VendorPaneState extends State<VendorPane> {
                 ),
               ),
             ],
+          ),
+        ),
+      if (info != null)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.md),
+          child: ReportStallLine(
+            listingId: listing.id,
+            stallName: name,
+            linkKey: const ValueKey('pane-report-stall'),
           ),
         ),
     ];
