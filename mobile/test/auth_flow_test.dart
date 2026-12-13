@@ -57,7 +57,7 @@ void main() {
     await tester.enterText(field('Phone number'), '012-3456789');
     await tester.enterText(field('Password'), 'Secret123');
     await tester.enterText(field('Confirm password'), 'Secret123');
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(Checkbox));
     await tester.pump();
     await tapButton(tester, 'Create Account');
 
@@ -130,7 +130,7 @@ void main() {
     await tester.enterText(field('Phone number'), '012-3456789');
     await tester.enterText(field('Password'), 'Secret123');
     await tester.enterText(field('Confirm password'), 'Secret123');
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(Checkbox));
     await tester.pump();
     await tapButton(tester, 'Create Account');
 
@@ -342,7 +342,7 @@ void main() {
 
     await tester.tap(find.text('Vendor'));
     await tester.pump();
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(Checkbox));
     await tester.pump();
     await tapButton(tester, 'Finish signing up');
 

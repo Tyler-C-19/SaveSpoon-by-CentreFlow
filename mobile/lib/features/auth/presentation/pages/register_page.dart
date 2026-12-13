@@ -12,6 +12,7 @@ import '../../domain/auth_validators.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/auth_page_layout.dart';
 import '../widgets/role_selector.dart';
+import '../widgets/terms_links.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -143,12 +144,9 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        CheckboxListTile(
+        TermsAgreementTick(
           value: _acceptedTerms,
-          onChanged: (value) => setState(() => _acceptedTerms = value ?? false),
-          controlAffinity: ListTileControlAffinity.leading,
-          contentPadding: EdgeInsets.zero,
-          title: const Text('I agree to the Terms and Privacy Policy'),
+          onChanged: (value) => setState(() => _acceptedTerms = value),
         ),
         const SizedBox(height: AppSpacing.sm),
         ErrorText(_error),
