@@ -2,10 +2,10 @@ const jwt = require('jsonwebtoken');
 
 const TOKEN_LIFETIME = '7d';
 
-function signToken(userId) {
+function signToken(userId, { lifetime = TOKEN_LIFETIME } = {}) {
   return jwt.sign({}, process.env.JWT_SECRET, {
     subject: String(userId),
-    expiresIn: TOKEN_LIFETIME,
+    expiresIn: lifetime,
     algorithm: 'HS256',
   });
 }

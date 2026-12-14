@@ -14,6 +14,8 @@ import '../../../seller_profile/domain/vendor_info.dart';
 import '../../../seller_profile/presentation/widgets/vendor_details_card.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../../reports/domain/report_options.dart';
+import '../../../reports/presentation/widgets/report_menu_button.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../widgets/category_picker.dart';
@@ -174,6 +176,15 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
               listingId: listing.id,
               size: 48,
               maxSize: kToolbarHeight,
+            ),
+          if (listing != null)
+            ReportMenuButton(
+              types: [
+                ReportType.listing,
+                if (listing.imageUrl != null) ReportType.listingPhoto,
+              ],
+              listingId: listing.id,
+              subject: reportSubject(listing.title, listing.stallName),
             ),
           const SizedBox(width: AppSpacing.xs),
         ],

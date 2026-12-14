@@ -52,7 +52,7 @@ async function createOrder(req, res) {
   }
   return res
     .status(result.repeated ? 200 : 201)
-    .json({ order: orderService.withCancelUntil(result.order), payment: result.payment ?? null });
+    .json({ order: (await orderService.placedOrders([result.order]))[0], payment: result.payment ?? null });
 }
 
 const PAGE_SIZE = 20;

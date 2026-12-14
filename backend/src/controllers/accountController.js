@@ -9,6 +9,7 @@ const accountService = require('../services/accountService');
 const { removeQuietly } = require('./photoController');
 const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
+const reports = require('../services/reportService');
 const payments = require('../services/paymentService');
 const { isText } = require('../validators/authValidators');
 
@@ -82,6 +83,7 @@ async function deleteMe(req, res) {
   await Favourite.deleteMany({ customer: user._id });
   await Notification.deleteMany({ user: user._id });
   await User.deleteOne({ _id: user._id });
+  await reports.markAccountDeleted({ userId: user._id, vendorId: summary.vendor?._id });
   if (user.photoId) await removeQuietly(user.photoId);
   for (const id of listingPhotoIds) await listingPhotos.removeQuietly(id);
   for (const id of stallPhotoIds) await stallPhotos.removeQuietly(id);

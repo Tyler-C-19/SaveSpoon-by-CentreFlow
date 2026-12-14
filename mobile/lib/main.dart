@@ -23,6 +23,7 @@ import 'features/notifications/data/push_platform.dart';
 import 'features/notifications/presentation/providers/notifications_controller.dart';
 import 'features/orders/data/order_repository.dart';
 import 'features/profile/data/profile_repository.dart';
+import 'features/reports/data/report_repository.dart';
 import 'features/seller_profile/data/vendor_repository.dart';
 import 'features/map/data/position_source.dart';
 import 'features/map/presentation/providers/user_location_provider.dart';
@@ -126,6 +127,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _auth),
         Provider<VendorRepository>(create: (_) => VendorRepository(_api)),
+        Provider<ReportRepository>(create: (_) => ReportRepository(_api)),
         Provider<ListingRepository>(create: (_) => ListingRepository(_api)),
         Provider<OrderRepository>(create: (_) => OrderRepository(_api)),
         Provider<ProfileRepository>(create: (_) => ProfileRepository(_api)),

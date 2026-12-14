@@ -187,9 +187,9 @@ test("another customer's order or a bad ID is not found", async () => {
 });
 
 test('order details say how many arrival saves are left', async () => {
-  const details = await withCancelInfo(orderRow({ arriveChanges: 2 }), customer, NOW);
+  const details = await withCancelInfo(orderRow({ arriveChanges: 2, pickupCode: 'KMQ4PA' }), customer, NOW);
   assert.equal(details.arrivalSavesLeft, 1);
-  assert.equal((await withCancelInfo(orderRow(), customer, NOW)).arrivalSavesLeft, 3);
+  assert.equal((await withCancelInfo(orderRow({ pickupCode: 'KMQ4PA' }), customer, NOW)).arrivalSavesLeft, 3);
 });
 
 function signedInAs(role) {

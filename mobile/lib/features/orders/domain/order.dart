@@ -59,6 +59,19 @@ class CheckoutItem {
   final bool canCancel;
 }
 
+// One item a pickup QR covers.
+class QrItem {
+  const QrItem({required this.itemName, required this.quantity});
+
+  factory QrItem.fromJson(Map<String, dynamic> json) => QrItem(
+    itemName: json['itemName'] as String,
+    quantity: json['quantity'] as int,
+  );
+
+  final String itemName;
+  final int quantity;
+}
+
 // What a cancel means for payment: "RM 9.00 will be refunded to your
 // card." for orders paid by card, otherwise that nothing was paid.
 String cancelPaymentNote(List<Order> orders) {
@@ -100,6 +113,8 @@ class Order {
     this.cancelReason,
     this.arriveAround,
     this.arrivalSavesLeft = 0,
+    this.pickupCode,
+    this.sameQrItems = const [],
     this.paymentMethod,
     this.paymentStatus,
     this.paymentFailure,
@@ -134,6 +149,11 @@ class Order {
     cancelReason: json['cancelReason'] as String?,
     arriveAround: _date(json['arriveAround']),
     arrivalSavesLeft: json['arrivalSavesLeft'] as int? ?? 0,
+    pickupCode: json['pickupCode'] as String?,
+    sameQrItems: [
+      for (final item in json['sameQrOrders'] as List? ?? const [])
+        QrItem.fromJson(item as Map<String, dynamic>),
+    ],
     paymentMethod: json['paymentMethod'] as String?,
     paymentStatus: json['paymentStatus'] as String?,
     paymentFailure: json['paymentFailure'] as String?,
@@ -170,6 +190,17 @@ class Order {
   final DateTime? arriveAround;
   // Sent with a single order only.
   final int arrivalSavesLeft;
+  // One code per checkout per stall; the server sends it only while the order is open.
+  final String? pickupCode;
+  // Sent with a single order only: the other open items the same QR covers.
+  final List<QrItem> sameQrItems;
+
+  // Every item the QR covers, this one first.
+  List<QrItem> get qrItems => [
+    QrItem(itemName: itemName, quantity: quantity),
+    ...sameQrItems,
+  ];
+
   // `pay_at_pickup` or `card`; null for older orders.
   final String? paymentMethod;
   final String? paymentStatus;
@@ -214,6 +245,9 @@ class Order {
 
   bool canSetArrivalAt(DateTime now) => isOpen && pickupEnd.isAfter(now);
 
+  bool showsPickupQrAt(DateTime now) =>
+      pickupCode != null && isOpen && pickupEnd.isAfter(now);
+
   Order withArrival(DateTime? time, int savesLeft) => Order(
     id: id,
     itemName: itemName,
@@ -237,6 +271,8 @@ class Order {
     cancelReason: cancelReason,
     arriveAround: time,
     arrivalSavesLeft: savesLeft,
+    pickupCode: pickupCode,
+    sameQrItems: sameQrItems,
     paymentMethod: paymentMethod,
     paymentStatus: paymentStatus,
     paymentFailure: paymentFailure,

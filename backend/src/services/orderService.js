@@ -3,6 +3,7 @@ const Listing = require('../models/Listing');
 const Vendor = require('../models/Vendor');
 const Order = require('../models/Order');
 const notifications = require('./notificationService');
+const { withPickupCodes } = require('./pickupCodeService');
 
 const LISTING_GONE = 'LISTING_GONE';
 const SOLD_OUT = 'SOLD_OUT';
@@ -146,7 +147,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
+const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -185,7 +186,7 @@ async function listOrders({ customer, tab, page, pageSize }) {
     limit: pageSize + 1,
     lean: true,
   });
-  return { orders: found.slice(0, pageSize), hasMore: found.length > pageSize };
+  return { orders: await withPickupCodes(found.slice(0, pageSize)), hasMore: found.length > pageSize };
 }
 
 function findOwnOrder(customer, orderId) {
@@ -265,6 +266,11 @@ function withCancelUntil(order, now = new Date()) {
   return { ...plain, cancelUntil: cancelUntil(plain, now), arrivalSavesLeft: arrivalSavesLeft(plain) };
 }
 
+// Newly placed orders for the Order Placed page, with their pickup codes.
+async function placedOrders(orders, now = new Date()) {
+  return (await withPickupCodes(orders, now)).map((order) => withCancelUntil(order, now));
+}
+
 function cancelClosedProblem(order, now = new Date()) {
   if (order.status === 'cancelled') {
     return { status: 409, code: 'ALREADY_CANCELLED', error: 'This order is already cancelled.' };
@@ -333,7 +339,7 @@ async function cancelOne({ customer, orderId, reason, now }) {
 }
 
 function publicOrder(order) {
-  const { customer, vendor, listing, requestId, ...rest } = order.toObject ? order.toObject() : order;
+  const { customer, vendor, listing, requestId, pickupCode, ...rest } = order.toObject ? order.toObject() : order;
   // refundOrder sets the new payment status on the document after it was read.
   if (order.paymentStatus !== undefined) rest.paymentStatus = order.paymentStatus;
   return rest;
@@ -377,7 +383,8 @@ async function cancelOrder({ customer, orderId, reason, wholeCheckout = false, n
 const CHECKOUT_ITEM_FIELDS = 'itemName quantity stallName status createdAt pickupStart pickupEnd';
 
 // Adds when the order can be cancelled until, and the other open orders from its checkout.
-async function withCancelInfo(order, customer, now = new Date()) {
+async function withCancelInfo(found, customer, now = new Date()) {
+  const [order] = await withPickupCodes([found], now);
   const until = cancelUntil(order, now);
   let checkoutOrders = [];
   if (until && order.checkoutId) {
@@ -400,10 +407,27 @@ async function withCancelInfo(order, customer, now = new Date()) {
       canCancel: Boolean(cancelUntil(other, now)),
     }));
   }
+  // The other open orders the same pickup QR covers (same checkout, same stall).
+  let sameQrOrders = [];
+  if (order.pickupCode && order.checkoutId) {
+    const sharing = await Order.find(
+      {
+        customer,
+        pickupCode: order.pickupCode,
+        _id: { $ne: order._id },
+        status: { $in: OPEN_STATUSES },
+        pickupEnd: { $gt: now },
+      },
+      'itemName quantity',
+      { sort: { createdAt: 1, _id: 1 }, lean: true }
+    );
+    sameQrOrders = sharing.map(({ _id, itemName, quantity }) => ({ _id, itemName, quantity }));
+  }
   return {
     ...order,
     cancelUntil: until,
     checkoutOrders,
+    sameQrOrders,
     otherCancellable: checkoutOrders.filter((other) => other.canCancel).length,
     arrivalSavesLeft: arrivalSavesLeft(order),
   };
@@ -530,6 +554,7 @@ module.exports = {
   cancellableFilter,
   cancelUntil,
   withCancelUntil,
+  placedOrders,
   cancelOrder,
   withCancelInfo,
   ORDER_TABS,

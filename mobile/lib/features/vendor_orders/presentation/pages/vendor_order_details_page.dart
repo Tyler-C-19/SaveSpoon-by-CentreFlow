@@ -10,6 +10,8 @@ import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
 import '../../../orders/presentation/widgets/order_status_chip.dart';
+import '../../../reports/domain/report_options.dart';
+import '../../../reports/presentation/widgets/report_sheet.dart';
 import '../../data/vendor_order_repository.dart';
 import '../../domain/order_group.dart';
 import '../../domain/vendor_order.dart';
@@ -191,7 +193,23 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
     final group = _group;
     final error = _error;
     return Scaffold(
-      appBar: AppBar(title: const Text('Order Details')),
+      appBar: AppBar(
+        title: const Text('Order Details'),
+        actions: [
+          if (group != null && group.orders.isNotEmpty)
+            IconButton(
+              key: const ValueKey('vendor-order-report'),
+              tooltip: 'Report Customer',
+              icon: const Icon(Icons.outlined_flag),
+              onPressed: () => showReportSheet(
+                context,
+                types: const [ReportType.user],
+                orderId: group.orders.first.id,
+                subject: reportSubject(group.customerName, null),
+              ),
+            ),
+        ],
+      ),
       // The page scrolls on under the buttons, fading into them.
       extendBody: true,
       body: group == null

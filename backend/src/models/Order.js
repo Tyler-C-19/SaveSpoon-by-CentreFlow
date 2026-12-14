@@ -49,6 +49,7 @@ const orderSchema = new mongoose.Schema(
     confirmedAt: { type: Date },
     arriveAround: { type: Date },
     arriveChanges: { type: Number, min: 0 },
+    pickupCode: { type: String },
     paymentMethod: { type: String, enum: PAYMENT_METHODS },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES },
     // One Stripe PaymentIntent covers every order of a card checkout.
@@ -73,6 +74,7 @@ orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ vendor: 1, createdAt: -1 });
 orderSchema.index({ customer: 1, cancelledAt: -1 });
 orderSchema.index({ vendor: 1, pickupStart: 1 });
+orderSchema.index({ vendor: 1, pickupCode: 1 }, { sparse: true });
 orderSchema.index({ paymentIntentId: 1 }, { sparse: true });
 orderSchema.index({ status: 1, paymentExpiresAt: 1 }, { sparse: true });
 
