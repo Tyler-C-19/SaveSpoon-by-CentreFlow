@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:savespoon/features/seller_profile/presentation/widgets/verified_badge.dart';
+import 'package:savespoon/core/widgets/auto_refresh.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
@@ -401,6 +403,36 @@ void main() {
     expect(find.byType(LoadError), findsNothing);
     expect(find.text('On Sale Now (3)'), findsOneWidget);
     expect(server.stallCalls, 2);
+  });
+
+  testWidgets('an open stall page picks up a new badge on its own', (
+    tester,
+  ) async {
+    var verified = false;
+    var down = false;
+    final server = await _pump(tester, (request) {
+      if (down) return jsonResponse({'error': 'Server asleep'}, 503);
+      final body = _stall();
+      (body['vendor'] as Map<String, dynamic>)['verified'] = verified;
+      return _stallResponse(request, body);
+    });
+    expect(find.byType(VerifiedBadge), findsNothing);
+    final calls = server.stallCalls;
+
+    // An admin verifies the stall while the customer has it open.
+    verified = true;
+    await tester.pump(AutoRefresh.interval);
+    await tester.pumpAndSettle();
+    expect(server.stallCalls, calls + 1);
+    expect(find.byType(VerifiedBadge), findsOneWidget);
+
+    // A failed background reload keeps the page as it was, with no error.
+    down = true;
+    await tester.pump(AutoRefresh.interval);
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifiedBadge), findsOneWidget);
+    expect(find.text('Server asleep'), findsNothing);
+    expect(find.byType(LoadError), findsNothing);
   });
 
   testWidgets('pull to refresh loads the stall again', (tester) async {
