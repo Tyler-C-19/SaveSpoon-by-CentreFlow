@@ -11,10 +11,12 @@ const Cart = require('../src/models/Cart');
 const SalesRecord = require('../src/models/SalesRecord');
 const Favourite = require('../src/models/Favourite');
 const Notification = require('../src/models/Notification');
+const Report = require('../src/models/Report');
 const { parseResetArgs, RESET_FLAG, CONFIRM_FLAG } = require('./resetGuard');
 const { sampleSalesRecords } = require('./sampleSalesRecords');
 const { sampleFavourites } = require('./sampleFavourites');
 const { sampleNotifications } = require('./sampleNotifications');
+const { sampleReports } = require('./sampleReports');
 const { sampleListings, STALL_NAMES } = require('./sampleListings');
 const { sampleOrders, sampleCart, SEED_REQUEST_PREFIX } = require('./sampleOrders');
 const { sampleSearchListings, sampleRefreshOps } = require('./sampleSearchListings');
@@ -29,6 +31,8 @@ const IMAGES_FLAG = '--images';
 const RESTORE_ACCOUNTS_FLAG = '--restore-accounts';
 const FAVOURITES_FLAG = '--favourites';
 const NOTIFICATIONS_FLAG = '--notifications';
+const REPORTS_FLAG = '--reports';
+const REMOVE_REPORTS_FLAG = '--remove-reports';
 const CUSTOMER_EMAILS = ['customer1@savespoon.test', 'customer2@savespoon.test'];
 const VENDOR_EMAILS = ['vendor1@savespoon.test', 'vendor2@savespoon.test', 'vendor3@savespoon.test'];
 
@@ -202,6 +206,38 @@ async function seedNotificationsOnly() {
   console.log(`Seeded: ${notes.length} notifications. Other data unchanged.`);
 }
 
+// Adds the sample reports (for the admin reports page) from the seeded accounts, once.
+async function seedReportsOnly() {
+  await mongoose.connect(process.env.MONGODB_URI);
+  await Report.init();
+
+  const accounts = await User.find({ email: { $in: CUSTOMER_EMAILS } });
+  const customers = CUSTOMER_EMAILS.map((email) => accounts.find((user) => user.email === email));
+  const stalls = await seededStalls();
+  if (customers.includes(undefined) || stalls.includes(undefined)) {
+    console.log('The seeded customers or vendors are missing, so nothing changed.');
+    return;
+  }
+  const reporters = [...customers.map((user) => user._id), ...stalls.map((stall) => stall.user)];
+  if ((await Report.countDocuments({ reporter: { $in: reporters } })) > 0) {
+    console.log('The seeded accounts already have reports, so nothing changed.');
+    return;
+  }
+  const listings = await Listing.find({ vendor: { $in: stalls.map((stall) => stall._id) } });
+  const orders = await Order.find({ requestId: { $regex: `^${SEED_REQUEST_PREFIX}` } });
+  const reports = await Report.insertMany(sampleReports(customers, listings, stalls, orders));
+  console.log(`Seeded: ${reports.length} open reports. Other data unchanged.`);
+}
+
+// Deletes every report sent by the seeded accounts (the samples and any test reports), which also
+// resets their 3-a-day report limit. Reports from other accounts stay.
+async function removeSampleReports() {
+  await mongoose.connect(process.env.MONGODB_URI);
+  const users = await User.find({ email: { $in: [...CUSTOMER_EMAILS, ...VENDOR_EMAILS] } });
+  const { deletedCount } = await Report.deleteMany({ reporter: { $in: users.map((user) => user._id) } });
+  console.log(`Removed ${deletedCount} reports sent by the seeded accounts. Other data unchanged.`);
+}
+
 // Re-creates only the sample accounts that are gone, and any sample vendor's
 // stall that is gone, with that stall's sample listings.
 async function restoreAccounts() {
@@ -255,6 +291,14 @@ async function seed() {
     await seedNotificationsOnly();
     return;
   }
+  if (process.argv.includes(REMOVE_REPORTS_FLAG)) {
+    await removeSampleReports();
+    return;
+  }
+  if (process.argv.includes(REPORTS_FLAG)) {
+    await seedReportsOnly();
+    return;
+  }
   if (process.argv.includes(IMAGES_FLAG)) {
     await seedImagesOnly();
     return;
@@ -280,7 +324,7 @@ async function seed() {
   }
 
   await mongoose.connect(process.env.MONGODB_URI);
-  await Promise.all([User.init(), Vendor.init(), Listing.init(), Order.init(), Cart.init(), SalesRecord.init(), Favourite.init(), Notification.init()]);
+  await Promise.all([User.init(), Vendor.init(), Listing.init(), Order.init(), Cart.init(), SalesRecord.init(), Favourite.init(), Notification.init(), Report.init()]);
 
   const seededUsers = { role: { $ne: 'admin' } };
   if ((await User.countDocuments(seededUsers)) > 0 && !reset) {
@@ -289,6 +333,7 @@ async function seed() {
     return;
   }
   if (reset) {
+    await Report.deleteMany({});
     await Notification.deleteMany({});
     await Favourite.deleteMany({});
     await Cart.deleteMany({});
@@ -297,7 +342,7 @@ async function seed() {
     await Listing.deleteMany({});
     await Vendor.deleteMany({});
     await User.deleteMany(seededUsers);
-    console.log('Old users, vendors, listings, orders, sales records, carts, Favourites and notifications cleared.');
+    console.log('Old users, vendors, listings, orders, sales records, carts, Favourites, notifications and reports cleared.');
   }
 
   const passwordHash = await bcrypt.hash('Password123', 10);

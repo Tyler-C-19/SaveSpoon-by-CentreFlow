@@ -14,6 +14,9 @@ import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
+import '../../../reports/domain/report_options.dart';
+import '../../../reports/presentation/widgets/report_menu_button.dart';
+import '../../../reports/presentation/widgets/report_stall_line.dart';
 import '../../domain/stall_details.dart';
 import '../../domain/stall_photo.dart';
 import '../../domain/vendor_info.dart';
@@ -113,7 +116,17 @@ class _StallPageState extends State<StallPage> {
     const sides = EdgeInsets.symmetric(horizontal: AppSpacing.md);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Vendor Details')),
+      appBar: AppBar(
+        title: const Text('Vendor Details'),
+        actions: [
+          if (!_gone)
+            ReportMenuButton(
+              types: const [ReportType.vendor],
+              listingId: widget.listingId,
+              subject: reportSubject(null, name),
+            ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
@@ -167,6 +180,17 @@ class _StallPageState extends State<StallPage> {
                       showBadges: true,
                       inStallPane: true,
                       onTap: () => _openListing(items[index]),
+                    ),
+                  ),
+                ),
+              if (!_gone && info != null)
+                SliverPadding(
+                  padding: sides.copyWith(top: AppSpacing.md),
+                  sliver: SliverToBoxAdapter(
+                    child: ReportStallLine(
+                      listingId: widget.listingId,
+                      stallName: name,
+                      linkKey: const ValueKey('stall-report-stall'),
                     ),
                   ),
                 ),
