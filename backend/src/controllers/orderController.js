@@ -45,7 +45,7 @@ async function createOrder(req, res) {
   if (!result.repeated) notifications.inBackground(() => notifications.orderPlaced([result.order]));
   return res
     .status(result.repeated ? 200 : 201)
-    .json({ order: orderService.withCancelUntil(result.order) });
+    .json({ order: (await orderService.placedOrders([result.order]))[0] });
 }
 
 const PAGE_SIZE = 20;

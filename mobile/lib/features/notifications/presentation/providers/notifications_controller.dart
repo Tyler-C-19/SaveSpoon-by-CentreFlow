@@ -64,8 +64,9 @@ class NotificationsController extends ChangeNotifier
 
   int get unreadCount => _unreadCount;
 
-  // Goes up each time a push says the stall's orders changed, so an open
-  // Orders tab can reload.
+  // Goes up each time a push says the stall's orders (or, for a customer,
+  // their own orders) changed, so an open Orders tab or Order Details can
+  // reload.
   int get ordersVersion => _ordersVersion;
 
   // False when notifications are turned off for SaveSpoon on this phone.
@@ -197,6 +198,10 @@ class NotificationsController extends ChangeNotifier
 
   Future<void> _onReceived(PushMessage message) async {
     if (message.type == _ordersChanged) {
+      // An open Order Details page reloads too (its pickup QR goes
+      // away as soon as the order is cancelled).
+      _ordersVersion++;
+      _notify();
       await syncReminders();
       return;
     }

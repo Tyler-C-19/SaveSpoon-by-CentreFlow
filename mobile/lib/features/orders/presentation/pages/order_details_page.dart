@@ -5,18 +5,22 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/auto_refresh.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../reports/domain/report_options.dart';
 import '../../../reports/presentation/widgets/report_sheet.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
+import '../widgets/fold_switcher.dart';
 import '../widgets/order_card.dart';
 import '../widgets/order_status_chip.dart';
+import '../widgets/pickup_qr.dart';
 import 'order_cancelled_page.dart';
 
 class OrderDetailsPage extends StatefulWidget {
@@ -29,18 +33,30 @@ class OrderDetailsPage extends StatefulWidget {
   State<OrderDetailsPage> createState() => _OrderDetailsPageState();
 }
 
-class _OrderDetailsPageState extends State<OrderDetailsPage> {
+class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
   late Order? _order = widget.initial;
   String? _error;
   // The list's copy has no cancel time, so the button waits for this page's own load.
   bool _loaded = false;
   bool _cancelling = false;
   bool _savingArrival = false;
+  // The last orders push seen, so a new one reloads the page at once.
+  int? _seenVersion;
+
+  final ScrollController _scroll = ScrollController();
+  // Where the QR sits, to tell whether it's on screen.
+  final GlobalKey _qrKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -49,14 +65,75 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         widget.orderId,
       );
       if (!mounted) return;
+      final now = DateTime.now();
+      final closed =
+          (_order?.showsPickupQrAt(now) ?? false) &&
+          !order.showsPickupQrAt(now);
+      // With the QR scrolled out of view, glide up to it first and only
+      // then fold it, so the glide isn't pulled about by the page getting
+      // shorter.
+      if (closed && !_qrInView()) {
+        await _showTop();
+        if (!mounted) return;
+      }
       setState(() {
         _order = order;
         _error = null;
         _loaded = true;
       });
+      if (closed) _showTop();
     } on ApiException catch (e) {
       if (!mounted) return;
       if (_order == null) setState(() => _error = e.message);
+    }
+  }
+
+  // Follows changes made elsewhere (a vendor confirms or cancels, the order
+  // is collected), so the pickup QR goes away when the order closes.
+  @override
+  Future<void> autoRefresh() async {
+    if (!_cancelling && !_savingArrival) await _load();
+  }
+
+  // The order closed while open: glide back to the top while the QR folds,
+  // so the change (and the Order Cancelled box) is in view and the page
+  // doesn't jump when it gets shorter.
+  bool _qrInView() {
+    final qr = _qrKey.currentContext;
+    final box = qr?.findRenderObject();
+    final viewport = qr == null
+        ? null
+        : Scrollable.maybeOf(qr)?.context.findRenderObject();
+    if (box is! RenderBox || viewport is! RenderBox || !box.attached) {
+      return false;
+    }
+    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    return bottom > viewport.localToGlobal(Offset.zero).dy;
+  }
+
+  Future<void> _showTop() async {
+    if (!_scroll.hasClients || _scroll.offset <= 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+      return;
+    }
+    await _scroll.animateTo(
+      0,
+      duration: FoldSwitcher.duration,
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _watchPushes() {
+    final version = context.select<NotificationsController?, int>(
+      (controller) => controller?.ordersVersion ?? 0,
+    );
+    final seen = _seenVersion;
+    _seenVersion = version;
+    if (seen != null && seen != version) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) autoRefresh();
+      });
     }
   }
 
@@ -131,6 +208,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
 
   @override
   Widget build(BuildContext context) {
+    _watchPushes();
     final order = _order;
     final error = _error;
     return Scaffold(
@@ -155,6 +233,8 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       body: order != null
           ? _Details(
               order: order,
+              scroll: _scroll,
+              qrKey: _qrKey,
               arrival: _loaded && order.canSetArrivalAt(DateTime.now())
                   ? _ArrivalField(
                       order: order,
@@ -183,7 +263,16 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
 }
 
 class _Details extends StatelessWidget {
-  const _Details({required this.order, this.cancel, this.arrival});
+  const _Details({
+    required this.order,
+    required this.scroll,
+    required this.qrKey,
+    this.cancel,
+    this.arrival,
+  });
+
+  final ScrollController scroll;
+  final GlobalKey qrKey;
 
   final Order order;
   final Widget? cancel;
@@ -203,6 +292,7 @@ class _Details extends StatelessWidget {
     final stallReason = order.stallReasonLabel;
 
     return ListView(
+      controller: scroll,
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         Center(
@@ -229,24 +319,31 @@ class _Details extends StatelessWidget {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            Container(
-              key: const ValueKey('order-status-banner'),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: style.background,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: style.border == null
-                    ? null
-                    : Border.all(color: style.border!),
-              ),
-              child: Text(
-                style.label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: style.foreground,
-                  fontWeight: FontWeight.w700,
+            // The status cross-fades when it changes while the page is open.
+            AnimatedSwitcher(
+              duration: FoldSwitcher.duration,
+              child: KeyedSubtree(
+                key: ValueKey('order-status-${style.label}'),
+                child: Container(
+                  key: const ValueKey('order-status-banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: style.background,
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: style.border == null
+                        ? null
+                        : Border.all(color: style.border!),
+                  ),
+                  child: Text(
+                    style.label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: style.foreground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -260,33 +357,56 @@ class _Details extends StatelessWidget {
             color: AppColors.textMuted,
           ),
         ),
+        // The QR fades and folds away when the order closes while open.
+        FoldSwitcher(
+          key: qrKey,
+          child: order.showsPickupQrAt(now)
+              ? Padding(
+                  key: ValueKey('pickup-qr-shown-${order.pickupCode}'),
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: PickupQrCard(
+                    code: order.pickupCode!,
+                    stallName: order.stallName,
+                    items: order.qrItems,
+                  ),
+                )
+              : const SizedBox(
+                  key: ValueKey('pickup-qr-none'),
+                  width: double.infinity,
+                ),
+        ),
         const SizedBox(height: AppSpacing.lg),
         // A cancelled order has nothing left to collect, so its own box says
-        // who cancelled and why in place of the pickup details.
-        if (cancelled)
-          _CancelledBox(order: order, stallReason: stallReason, now: now)
-        else
-          _SectionCard(
-            title: 'Pickup Details',
-            children: [
-              if (address != null)
-                _Field(
-                  icon: Icons.location_on_outlined,
-                  label: 'Address',
-                  value: address,
+        // who cancelled and why in place of the pickup details. It fades in
+        // if the order is cancelled while this page is open.
+        FoldSwitcher(
+          child: cancelled
+              ? _CancelledBox(order: order, stallReason: stallReason, now: now)
+              : KeyedSubtree(
+                  key: const ValueKey('pickup-details'),
+                  child: _SectionCard(
+                    title: 'Pickup Details',
+                    children: [
+                      if (address != null)
+                        _Field(
+                          icon: Icons.location_on_outlined,
+                          label: 'Address',
+                          value: address,
+                        ),
+                      _Field(
+                        icon: Icons.schedule,
+                        label: 'Pickup Time',
+                        value: pickupRangeLabel(
+                          context,
+                          order.pickupStart,
+                          order.pickupEnd,
+                        ),
+                      ),
+                      ?arrivalField,
+                    ],
+                  ),
                 ),
-              _Field(
-                icon: Icons.schedule,
-                label: 'Pickup Time',
-                value: pickupRangeLabel(
-                  context,
-                  order.pickupStart,
-                  order.pickupEnd,
-                ),
-              ),
-              ?arrivalField,
-            ],
-          ),
+        ),
         const SizedBox(height: AppSpacing.md),
         _SectionCard(
           title: 'Order Summary',

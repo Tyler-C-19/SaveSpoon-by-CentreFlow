@@ -95,12 +95,18 @@ class OrderCard extends StatelessWidget {
     required this.now,
     required this.onInfo,
     this.showPlacedDate = false,
+    this.onShowQr,
+    this.qrNote,
   });
 
   final Order order;
   final DateTime now;
   final VoidCallback onInfo;
   final bool showPlacedDate;
+  // Shown as a Pickup QR button while the order has a code.
+  final VoidCallback? onShowQr;
+  // Says which other cards share this card's QR, e.g. "Same QR as Teh Tarik".
+  final String? qrNote;
 
   @override
   Widget build(BuildContext context) {
@@ -143,6 +149,7 @@ class OrderCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               OrderTitleRow(
+                                animateChange: true,
                                 stage: order.stageAt(now),
                                 chipMaxWidth: orderChipMaxWidth(box.maxWidth),
                                 title: Text(
@@ -187,12 +194,52 @@ class OrderCard extends StatelessWidget {
                         : orderPlacedTimeLabel(context, placed),
                     total: order.totalPrice,
                   ),
+                  // The QR button folds away when the order closes.
+                  _QrFold(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (onShowQr != null) ...[
+                          if (qrNote case final note?) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            OrderLine(icon: Icons.qr_code_2, text: note),
+                          ],
+                          const SizedBox(height: AppSpacing.sm),
+                          FilledButton.tonalIcon(
+                            key: ValueKey('order-card-qr-${order.id}'),
+                            onPressed: onShowQr,
+                            icon: const Icon(Icons.qr_code_2),
+                            label: const Text('Show Pickup QR'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+// Folds [child] to its new height over 300 ms. With reduced motion it just
+// shows the child: a zero-length AnimatedSize throws when its size changes.
+class _QrFold extends StatelessWidget {
+  const _QrFold({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      alignment: Alignment.topCenter,
+      child: child,
     );
   }
 }
@@ -211,11 +258,14 @@ class OrderTitleRow extends StatelessWidget {
     required this.title,
     required this.stage,
     required this.chipMaxWidth,
+    this.animateChange = false,
   });
 
   final Widget title;
   final OrderStage stage;
   final double chipMaxWidth;
+  // Cross-fades the chip when the status changes (customer cards).
+  final bool animateChange;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +279,14 @@ class OrderTitleRow extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.topRight,
-            child: OrderStatusChip(stage: stage),
+            child: animateChange
+                ? AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 300),
+                    child: OrderStatusChip(key: ValueKey(stage), stage: stage),
+                  )
+                : OrderStatusChip(stage: stage),
           ),
         ),
       ],

@@ -149,7 +149,7 @@ async function checkout(req, res) {
 
   const customer = req.user._id;
   const earlier = await Order.find({ customer, checkoutId: requestId });
-  if (earlier.length) return res.json({ orders: earlier.map((order) => orderService.withCancelUntil(order)) });
+  if (earlier.length) return res.json({ orders: await orderService.placedOrders(earlier) });
 
   const cart = await Cart.findOne({ customer });
   const { view, entries } = await viewCart(cart);
@@ -203,7 +203,7 @@ async function checkout(req, res) {
     console.error('Emptying the cart failed:', err.message);
   }
   notifications.inBackground(() => notifications.orderPlaced(orders));
-  return res.status(201).json({ orders: orders.map((order) => orderService.withCancelUntil(order)) });
+  return res.status(201).json({ orders: await orderService.placedOrders(orders) });
 }
 
 module.exports = {

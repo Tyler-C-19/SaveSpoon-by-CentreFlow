@@ -31,6 +31,7 @@ const orderSchema = new mongoose.Schema(
     confirmedAt: { type: Date },
     arriveAround: { type: Date },
     arriveChanges: { type: Number, min: 0 },
+    pickupCode: { type: String },
   },
   { timestamps: true }
 );
@@ -41,6 +42,7 @@ orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ vendor: 1, createdAt: -1 });
 orderSchema.index({ customer: 1, cancelledAt: -1 });
 orderSchema.index({ vendor: 1, pickupStart: 1 });
+orderSchema.index({ vendor: 1, pickupCode: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Order', orderSchema);
 module.exports.CANCEL_REASONS = CANCEL_REASONS;
