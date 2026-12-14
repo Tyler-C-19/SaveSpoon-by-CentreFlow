@@ -67,6 +67,7 @@ class Listing {
     this.pickupLocation,
     this.pickupPlaceId,
     this.vendorPhone,
+    this.acceptsCard = false,
   });
 
   // Listing photos are framed 4:3.
@@ -105,6 +106,7 @@ class Listing {
     pickupLocation: geoPointFrom(json['pickupLocation'] ?? json['location']),
     pickupPlaceId: json['pickupPlaceId'] as String?,
     vendorPhone: json['vendorPhone'] as String?,
+    acceptsCard: json['acceptsCard'] == true,
   );
 
   final String id;
@@ -136,6 +138,8 @@ class Listing {
   final GeoPoint? pickupLocation;
   final String? pickupPlaceId;
   final String? vendorPhone;
+  // The stall takes card payments in the app; sent on Food Details.
+  final bool acceptsCard;
 
   String? get cardImageUrl => imageThumbUrl ?? imageUrl;
 

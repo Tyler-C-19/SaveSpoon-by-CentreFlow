@@ -46,6 +46,33 @@ class OrderGroup {
     return latest;
   }
 
+  // One payment method per checkout: "Pay at Pickup", or for card
+  // "Paid" while any item is still to collect, then "Refund Pending" or
+  // "Refunded" once every item was cancelled.
+  String get paymentLabelText {
+    if (!orders.any((order) => order.paymentMethod == 'card')) {
+      return first.paymentLabelText;
+    }
+    final statuses = {for (final order in orders) order.paymentStatus};
+    if (statuses.contains('paid')) return 'Paid';
+    if (statuses.contains('refund_pending')) return 'Refund Pending';
+    return 'Refunded';
+  }
+
+  bool get paidByCard => orders.any((order) => order.paidByCard);
+
+  // "Pay at Pickup" or "Paid · Card Payment", for the card's
+  // payment line and the Payment Method row.
+  String get paymentMethodText => first.paymentMethod == 'card'
+      ? '$paymentLabelText · Card Payment'
+      : paymentLabelText;
+
+  // The shorter "Paid · Card" for the Order Details' Payment Method half,
+  // which is only half the width.
+  String get paymentMethodShortText => first.paymentMethod == 'card'
+      ? '$paymentLabelText · Card'
+      : paymentLabelText;
+
   bool get sharesPickup => orders.every(
     (order) =>
         order.pickupStart == first.pickupStart &&
@@ -118,6 +145,7 @@ class TodaySummary {
     required this.value,
     required this.pending,
     this.toPrepare = const [],
+    this.paidByCard = false,
   });
 
   factory TodaySummary.fromJson(Map<String, dynamic> json) => TodaySummary(
@@ -142,6 +170,7 @@ class TodaySummary {
             ],
           ),
     ],
+    paidByCard: json['paidByCard'] == true,
   );
 
   final int toCollect;
@@ -149,4 +178,7 @@ class TodaySummary {
   final int pending;
   // Today's open orders added up per item, most first.
   final List<PrepareItem> toPrepare;
+  // Some of today's orders were paid by card. `value` ("To collect")
+  // is Pay at Pickup money only.
+  final bool paidByCard;
 }

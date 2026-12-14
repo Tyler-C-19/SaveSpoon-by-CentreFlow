@@ -53,6 +53,7 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
   GeoPoint _mapTarget = GeoPoint.utmSkudai;
   GeoPoint? _pin;
   String? _placeId;
+  bool _acceptsCard = false;
   bool _isLoading = false;
   bool _isLocating = false;
   String? _locationError;
@@ -75,6 +76,7 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
       _mapTarget = initial.pin;
       _pin = initial.pin;
       _placeId = initial.placeId;
+      _acceptsCard = initial.acceptsCard;
       for (final field in [_businessName, _phone, _description, _address]) {
         field.addListener(_onEdited);
       }
@@ -92,7 +94,8 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
         _description.text.trim() != initial.description ||
         _address.text.trim() != initial.address ||
         _pin != initial.pin ||
-        _placeId != initial.placeId;
+        _placeId != initial.placeId ||
+        _acceptsCard != initial.acceptsCard;
   }
 
   @override
@@ -197,6 +200,7 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
         description: _description.text.trim(),
         pin: _pin!,
         placeId: _placeId,
+        acceptsCard: _acceptsCard,
       );
       navigator.pop(
         !locationChanged
@@ -316,6 +320,14 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
                   ),
                 ),
               ),
+              if (_isEditing) ...[
+                const SizedBox(height: AppSpacing.lg),
+                _PaymentMethods(
+                  acceptsCard: _acceptsCard,
+                  onCardChanged: (value) =>
+                      setState(() => _acceptsCard = value),
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               ErrorText(_error),
               AppButton(
@@ -334,6 +346,61 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// Business Profile's payment methods: Pay at Pickup is always on, and
+// card payments in the app are the vendor's choice.
+class _PaymentMethods extends StatelessWidget {
+  const _PaymentMethods({
+    required this.acceptsCard,
+    required this.onCardChanged,
+  });
+
+  final bool acceptsCard;
+  final ValueChanged<bool> onCardChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
+    );
+    return Column(
+      key: const ValueKey('vendor-payment-methods'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Payment Methods', style: theme.textTheme.titleMedium),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          // Says it doesn't touch verification.
+          'Turning Card Payment on or off does not affect your verification '
+          'status. Payment methods on orders already placed do not change.',
+          style: muted,
+        ),
+        SwitchListTile(
+          key: const ValueKey('vendor-pay-at-pickup'),
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.payments_outlined),
+          title: const Text('Pay at Pickup'),
+          subtitle: const Text('Always on. Customers pay at your stall.'),
+          value: true,
+          onChanged: null,
+        ),
+        SwitchListTile(
+          key: const ValueKey('vendor-accepts-card'),
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.credit_card),
+          title: const Text('Card Payment'),
+          subtitle: const Text(
+            'Customers pay in the app. Cancelled orders are refunded '
+            'automatically.',
+          ),
+          value: acceptsCard,
+          onChanged: onCardChanged,
+        ),
+      ],
     );
   }
 }

@@ -10,6 +10,7 @@ class VendorProfile {
     required this.pin,
     this.placeId,
     this.photos = const [],
+    this.acceptsCard = false,
   });
 
   factory VendorProfile.fromJson(Map<String, dynamic> json) {
@@ -26,6 +27,7 @@ class VendorProfile {
       ),
       placeId: json['placeId'] as String?,
       photos: StallPhoto.listFrom(json['photos']),
+      acceptsCard: json['acceptsCard'] == true,
     );
   }
 
@@ -36,4 +38,6 @@ class VendorProfile {
   final GeoPoint pin;
   final String? placeId;
   final List<StallPhoto> photos;
+  // Card payments in the app. Pay at Pickup is always accepted.
+  final bool acceptsCard;
 }

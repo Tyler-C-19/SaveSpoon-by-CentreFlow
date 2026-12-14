@@ -1,4 +1,5 @@
 import '../../orders/domain/order.dart';
+import '../../payments/domain/payment.dart';
 
 enum VendorOrderTab {
   all('All'),
@@ -60,6 +61,8 @@ class VendorOrder {
     this.canConfirm = false,
     this.canCancel = false,
     this.otherOpenForItem = 0,
+    this.paymentMethod,
+    this.paymentStatus,
   });
 
   factory VendorOrder.fromJson(Map<String, dynamic> json) => VendorOrder(
@@ -85,6 +88,8 @@ class VendorOrder {
     canConfirm: json['canConfirm'] as bool? ?? false,
     canCancel: json['canCancel'] as bool? ?? false,
     otherOpenForItem: json['otherOpenForItem'] as int? ?? 0,
+    paymentMethod: json['paymentMethod'] as String?,
+    paymentStatus: json['paymentStatus'] as String?,
   );
 
   static DateTime? _date(Object? value) =>
@@ -113,6 +118,13 @@ class VendorOrder {
   final bool canCancel;
   // Other open orders for this item in the same pickup round.
   final int otherOpenForItem;
+  // `pay_at_pickup` or `card`; null for older orders.
+  final String? paymentMethod;
+  final String? paymentStatus;
+
+  String get paymentLabelText => paymentLabel(paymentMethod, paymentStatus);
+
+  bool get paidByCard => wasPaidByCard(paymentMethod, paymentStatus);
 
   bool get isOpen => status == 'pending' || status == 'confirmed';
 
