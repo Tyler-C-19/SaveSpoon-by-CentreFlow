@@ -1,5 +1,7 @@
 import '../../../core/network/api_client.dart';
+import '../../orders/data/order_repository.dart';
 import '../../orders/domain/order.dart';
+import '../../payments/domain/payment.dart';
 import '../domain/cart.dart';
 
 class CartUpdate {
@@ -42,17 +44,24 @@ class CartRepository {
 
   Future<Cart> clear() async => _parseCart(await api.delete('/api/cart'));
 
-  Future<List<Order>> checkout({
+  // A card checkout comes back with its payment to show.
+  Future<PlacedOrders> checkout({
     required String requestId,
     required double expectedTotal,
+    PaymentMethod paymentMethod = PaymentMethod.payAtPickup,
   }) async {
     final data = await api.post(
       '/api/cart/checkout',
-      body: {'requestId': requestId, 'expectedTotal': expectedTotal},
+      body: {
+        'requestId': requestId,
+        'expectedTotal': expectedTotal,
+        // Left out for Pay at Pickup, which the server assumes.
+        if (paymentMethod == PaymentMethod.card) 'paymentMethod': 'card',
+      },
     );
-    return [
+    return PlacedOrders.fromJson(data, [
       for (final item in data['orders'] as List)
         Order.fromJson(item as Map<String, dynamic>),
-    ];
+    ]);
   }
 }

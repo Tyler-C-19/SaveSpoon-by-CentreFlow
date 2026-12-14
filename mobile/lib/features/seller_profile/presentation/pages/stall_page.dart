@@ -13,6 +13,7 @@ import '../../../listings/presentation/pages/photo_view_page.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../../payments/data/card_payments.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../../reports/domain/report_options.dart';
 import '../../../reports/presentation/widgets/report_menu_button.dart';
@@ -21,7 +22,7 @@ import '../../domain/stall_details.dart';
 import '../../domain/stall_photo.dart';
 import '../../domain/vendor_info.dart';
 import '../widgets/pickup_info_row.dart';
-import '../widgets/vendor_pane.dart' show vendorGone;
+import '../widgets/vendor_pane.dart' show paymentMethodsText, vendorGone;
 
 typedef OpenStallListing = Future<void> Function(
   BuildContext context,
@@ -58,6 +59,7 @@ class _StallPageState extends State<StallPage> {
   String? _error;
   bool _gone = false;
   String? _linkError;
+  late bool? _acceptsCard = widget.listing?.acceptsCard;
 
   @override
   void initState() {
@@ -70,6 +72,7 @@ class _StallPageState extends State<StallPage> {
   }
 
   Future<void> _load() async {
+    if (context.read<CardPayments?>() != null) _checkCard();
     try {
       final details = await _repository.fetchStall(widget.listingId);
       if (mounted) {
@@ -85,6 +88,19 @@ class _StallPageState extends State<StallPage> {
         _gone = e.statusCode == 404;
         _error = _gone ? vendorGone : e.message;
       });
+    }
+  }
+
+  // The vendor can turn card payments on or off at any time, so the row is
+  // read again from the server each time the page loads.
+  Future<void> _checkCard() async {
+    try {
+      final now = await _repository.fetchDetails(widget.listingId);
+      if (mounted && now.acceptsCard != _acceptsCard) {
+        setState(() => _acceptsCard = now.acceptsCard);
+      }
+    } catch (_) {
+      // The listing's own value stays.
     }
   }
 
@@ -217,6 +233,7 @@ class _StallPageState extends State<StallPage> {
     final description = info?.description;
     final error = _error;
     final linkError = _linkError;
+    final acceptsCard = _gone ? null : _acceptsCard;
 
     final rows = [
       if (address != null)
@@ -249,6 +266,13 @@ class _StallPageState extends State<StallPage> {
           actionIcon: Icons.call_outlined,
           actionKey: const ValueKey('stall-call'),
           onAction: () => _openLink(() => callPhone(phone), phoneFailed),
+        ),
+      if (acceptsCard != null && context.read<CardPayments?>() != null)
+        PickupInfoRow(
+          key: const ValueKey('stall-payment-methods'),
+          icon: Icons.payments_outlined,
+          label: 'Payment methods',
+          value: paymentMethodsText(acceptsCard: acceptsCard),
         ),
     ];
 

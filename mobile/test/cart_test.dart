@@ -313,7 +313,7 @@ void main() {
     await tester.tap(find.text('Place Order'));
     await tester.pumpAndSettle();
     expect(find.text('Pay at Pickup'), findsOneWidget);
-    await tester.tap(find.text('Confirm'));
+    await tester.tap(find.byKey(const ValueKey('confirm-order')));
     await tester.pumpAndSettle();
   }
 
@@ -514,7 +514,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Order Now'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm'));
+      await tester.tap(find.byKey(const ValueKey('confirm-order')));
       await tester.pumpAndSettle();
 
       expect(find.byType(OrderConfirmationPage), findsOneWidget);

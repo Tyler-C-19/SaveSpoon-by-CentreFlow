@@ -17,6 +17,8 @@ import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../domain/stall_photo.dart';
 import '../pages/stall_page.dart';
 import 'stall_photo_thumbnails.dart';
+import '../../../payments/data/card_payments.dart';
+import '../../../payments/domain/payment.dart';
 
 const String vendorGone = 'This stall is no longer available.';
 const String vendorLoadFailed = "Unable to load this stall's information.";
@@ -87,6 +89,11 @@ Future<void> _openDetails(BuildContext context, Listing listing) async {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
+// How a stall can be paid: always Pay at Pickup, and Card when it takes cards.
+String paymentMethodsText({required bool acceptsCard}) => acceptsCard
+    ? '${PaymentMethod.payAtPickup.label}, ${PaymentMethod.card.label}'
+    : PaymentMethod.payAtPickup.label;
+
 class VendorPane extends StatefulWidget {
   const VendorPane({
     super.key,
@@ -112,6 +119,7 @@ class _VendorPaneState extends State<VendorPane> {
   String? _error;
   bool _gone = false;
   String? _linkError;
+  late bool _acceptsCard = widget.listing.acceptsCard;
 
   String get _listingId => widget.listing.id;
 
@@ -120,6 +128,7 @@ class _VendorPaneState extends State<VendorPane> {
     super.initState();
     _repository = context.read<ListingRepository>();
     _info = _repository.cachedVendorInfo(_listingId, all: widget.allItems);
+    if (context.read<CardPayments?>() != null) _checkCard();
     if (!_repository.isVendorInfoFresh(_listingId, all: widget.allItems)) {
       _loading = true;
       _fetch();
@@ -153,6 +162,19 @@ class _VendorPaneState extends State<VendorPane> {
       });
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // The vendor can turn card payments on or off at any time, so the row is
+  // read again from the server each time the pane opens.
+  Future<void> _checkCard() async {
+    try {
+      final now = await _repository.fetchDetails(_listingId);
+      if (mounted && now.acceptsCard != _acceptsCard) {
+        setState(() => _acceptsCard = now.acceptsCard);
+      }
+    } catch (_) {
+      // The listing's own value stays.
     }
   }
 
@@ -260,6 +282,14 @@ class _VendorPaneState extends State<VendorPane> {
           actionKey: const ValueKey('pane-call'),
           onAction: () => _openLink(() => callPhone(phone), phoneFailed),
         ),
+      // How the stall can be paid, once the app takes cards.
+      if (!_gone && context.read<CardPayments?>() != null)
+        PickupInfoRow(
+          key: const ValueKey('pane-payment-methods'),
+          icon: Icons.payments_outlined,
+          label: 'Payment methods',
+          value: paymentMethodsText(acceptsCard: _acceptsCard),
+        ),
     ];
 
     return [
@@ -279,11 +309,16 @@ class _VendorPaneState extends State<VendorPane> {
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
-              name,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

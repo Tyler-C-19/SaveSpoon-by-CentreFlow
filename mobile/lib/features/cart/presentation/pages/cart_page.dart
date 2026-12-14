@@ -3,16 +3,20 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../orders/domain/order.dart';
 import '../../../orders/domain/request_id.dart';
 import '../../../orders/presentation/widgets/confirm_order_dialog.dart';
+import '../../../payments/data/card_payments.dart';
+import '../../../payments/domain/payment.dart';
+import '../../../payments/presentation/card_checkout.dart';
+import '../../../payments/presentation/pages/payment_processing_page.dart';
+import '../../../payments/presentation/widgets/payment_method_picker.dart';
 import '../../domain/cart.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/cart_item_tile.dart';
 import '../widgets/cart_stall_heading.dart';
+import '../widgets/checkout_bar.dart';
 
 const String _placeFailed = "We couldn't place your order. Please try again.";
 
@@ -29,6 +33,20 @@ class _CartPageState extends State<CartPage> {
   bool _busy = false;
   bool _placing = false;
   String? _requestId;
+  // Picked in the bottom bar; until then, the method used last.
+  PaymentMethod? _chosen;
+
+  CardChoice? _cardChoice(Cart cart) => context.read<CardPayments?>() == null
+      ? null
+      : CardChoice(available: cart.cardAvailable, note: cart.cardNote);
+
+  // Card only while every stall takes it; otherwise Pay at Pickup.
+  PaymentMethod _method(Cart cart) {
+    final wanted = _chosen ?? context.read<CardPayments?>()?.startMethod;
+    return wanted == PaymentMethod.card && cart.cardAvailable
+        ? PaymentMethod.card
+        : PaymentMethod.payAtPickup;
+  }
 
   @override
   void initState() {
@@ -38,10 +56,31 @@ class _CartPageState extends State<CartPage> {
     });
   }
 
-  void _showMessage(String message) {
+  final GlobalKey _barKey = GlobalKey();
+
+  // Messages float just above the bottom bar, so they never cover Place Order.
+  void _showMessage(
+    String message, {
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    final bar = _barKey.currentContext?.size?.height ?? 0;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: duration,
+          behavior: bar > 0 ? SnackBarBehavior.floating : null,
+          margin: bar > 0
+              ? EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  0,
+                  AppSpacing.md,
+                  bar + AppSpacing.sm,
+                )
+              : null,
+        ),
+      );
   }
 
   Future<void> _change(Future<void> Function(CartProvider cart) action) async {
@@ -105,7 +144,9 @@ class _CartPageState extends State<CartPage> {
 
   Future<void> _placeOrder(Cart cart) async {
     final available = cart.availableItems;
-    final confirmed = await showConfirmOrderDialog(
+    final cardPayments = context.read<CardPayments?>();
+    final barMethod = _method(cart);
+    final method = await showConfirmOrderDialog(
       context,
       lines: [
         for (final item in available)
@@ -123,8 +164,11 @@ class _CartPageState extends State<CartPage> {
           ),
       ],
       total: cart.total,
+      // Chosen in the bottom bar; the dialog only shows it.
+      card: _cardChoice(cart),
+      fixedMethod: cardPayments == null ? null : barMethod,
     );
-    if (!confirmed || !mounted) return;
+    if (method == null || !mounted) return;
 
     setState(() {
       _busy = true;
@@ -132,18 +176,60 @@ class _CartPageState extends State<CartPage> {
     });
     final provider = context.read<CartProvider>();
     final requestId = _requestId ??= newRequestId();
+    // Card: the processing screen opens at once, before the orders are made
+    // and the sheet opens, so nothing looks frozen.
+    final processing = method == PaymentMethod.card && cardPayments != null
+        ? ProcessingOverlay.show(context)
+        : null;
+    var tryAgain = false;
     try {
-      final orders = await provider.checkout(
+      final placed = await provider.checkout(
         requestId: requestId,
         expectedTotal: cart.total,
+        paymentMethod: method,
       );
       _requestId = null;
+      await cardPayments?.remember(method);
+      final payment = placed.payment;
+      if (payment == null || cardPayments == null) {
+        await processing?.close();
+        await provider.refresh();
+        if (mounted) widget.onOrdered(context, placed.orders);
+        return;
+      }
+      // The cart stays as it is until the payment goes through.
+      if (!mounted) {
+        await processing?.close();
+        return;
+      }
+      final paid = await payByCard(
+        context,
+        cardPayments,
+        payment,
+        processing: processing,
+        fromCart: true,
+        onPaid: (orders) => widget.onOrdered(context, orders),
+      );
+      tryAgain = paid.tryAgain;
       await provider.refresh();
-      if (mounted) widget.onOrdered(context, orders);
+      if (!mounted) return;
+      if (paid.outcome == CardPaymentOutcome.stillConfirming) {
+        // Payment Failed has already said why for the other outcomes.
+        _showMessage(
+          paid.message ?? paymentStillConfirming,
+          duration: const Duration(seconds: 8),
+        );
+      }
     } on ApiException catch (e) {
+      await processing?.close();
       if (!mounted) return;
       final status = e.statusCode;
-      if (status == null || status >= 500) {
+      if (e.code == 'CARD_FAILED') {
+        // Stripe couldn't start the payment: say so; the
+        // cart is as it was, and Pay at Pickup still works.
+        _requestId = null;
+        _showMessage(e.message);
+      } else if (status == null || status >= 500) {
         _showMessage(_placeFailed);
       } else {
         _requestId = null;
@@ -151,12 +237,19 @@ class _CartPageState extends State<CartPage> {
         await provider.refresh();
       }
     } finally {
+      // Never left over a page, whatever went wrong.
+      processing?.close();
       if (mounted) {
         setState(() {
           _busy = false;
           _placing = false;
         });
       }
+    }
+    // Try Again on Payment Failed opens the order dialog again.
+    final again = context.mounted ? provider.cart : null;
+    if (tryAgain && again != null && again.availableItems.isNotEmpty) {
+      await _placeOrder(again);
     }
   }
 
@@ -168,7 +261,45 @@ class _CartPageState extends State<CartPage> {
 
     return SafeArea(
       child: cart != null
-          ? RefreshIndicator(onRefresh: provider.refresh, child: _content(cart))
+          ? Column(
+              children: [
+                Expanded(
+                  // Items fade out just above the floating bar instead of
+                  // being cut off.
+                  child: ShaderMask(
+                    key: const ValueKey('cart-list-fade'),
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white,
+                        Colors.white,
+                        cart.items.isEmpty ? Colors.white : Colors.transparent,
+                      ],
+                      stops: [0, (1 - 24 / bounds.height).clamp(0.0, 1.0), 1],
+                    ).createShader(bounds),
+                    child: RefreshIndicator(
+                      onRefresh: provider.refresh,
+                      child: _content(cart),
+                    ),
+                  ),
+                ),
+                if (cart.items.isNotEmpty)
+                  CheckoutBar(
+                    key: _barKey,
+                    total: cart.total,
+                    method: _method(cart),
+                    card: _cardChoice(cart),
+                    onMethodChanged: (method) =>
+                        setState(() => _chosen = method),
+                    placing: _placing,
+                    onPlaceOrder: _busy || cart.availableItems.isEmpty
+                        ? null
+                        : () => _placeOrder(cart),
+                  ),
+              ],
+            )
           : error != null
           ? Center(
               child: Padding(
@@ -224,7 +355,13 @@ class _CartPageState extends State<CartPage> {
     }
 
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      // Extra room at the end so the last item clears the fade.
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md + 24,
+      ),
       children: [
         Row(
           children: [
@@ -267,27 +404,7 @@ class _CartPageState extends State<CartPage> {
               child: const Text('Remove unavailable items'),
             ),
           ),
-        Row(
-          children: [
-            Expanded(child: Text('Total', style: theme.textTheme.titleMedium)),
-            Text(
-              moneyLabel(cart.total),
-              key: const ValueKey('cart-total'),
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: colors.primary,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        AppButton(
-          label: 'Place Order',
-          isLoading: _placing,
-          onPressed: _busy || cart.availableItems.isEmpty
-              ? null
-              : () => _placeOrder(cart),
-        ),
+        // The total and Place Order sit in the bottom bar.
       ],
     );
   }
