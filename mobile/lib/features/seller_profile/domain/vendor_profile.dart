@@ -1,5 +1,6 @@
 import 'geo_point.dart';
 import 'stall_photo.dart';
+import 'verification.dart';
 
 class VendorProfile {
   const VendorProfile({
@@ -10,6 +11,10 @@ class VendorProfile {
     required this.pin,
     this.placeId,
     this.photos = const [],
+    this.verification = VerificationStatus.waiting,
+    this.verificationReason,
+    this.verificationReasonCode,
+    this.verificationChangedAt,
     this.acceptsCard = false,
   });
 
@@ -27,6 +32,10 @@ class VendorProfile {
       ),
       placeId: json['placeId'] as String?,
       photos: StallPhoto.listFrom(json['photos']),
+      verification: VerificationStatus.from(json['verificationStatus']),
+      verificationReason: json['verificationReason'] as String?,
+      verificationReasonCode: json['verificationReasonCode'] as String?,
+      verificationChangedAt: json['verificationChangedAt'] as String?,
       acceptsCard: json['acceptsCard'] == true,
     );
   }
@@ -38,6 +47,14 @@ class VendorProfile {
   final GeoPoint pin;
   final String? placeId;
   final List<StallPhoto> photos;
+  final VerificationStatus verification;
+  // The reason shown when the stall isn't verified.
+  final String? verificationReason;
+  // Which reason it was, so the app knows whether editing can fix it.
+  final String? verificationReasonCode;
+  // When the status last changed, as the server sent it. Tells one
+  // verification apart from a later one.
+  final String? verificationChangedAt;
   // Card payments in the app. Pay at Pickup is always accepted.
   final bool acceptsCard;
 }

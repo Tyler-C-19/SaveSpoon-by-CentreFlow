@@ -1,0 +1,207 @@
+.bell {
+  position: relative;
+}
+
+.bell-btn {
+  position: relative;
+}
+
+.bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--error);
+  box-shadow: 0 0 0 2px var(--card);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Count badges grow in, swap numbers with a quick fade and shrink away at 0. */
+.count-badge {
+  display: inline-block;
+  animation: count-badge-in 0.3s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: opacity 0.3s cubic-bezier(0.65, 0, 0.35, 1), transform 0.3s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.count-badge.is-leaving {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.count-badge-number {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: count-number-in 0.15s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: opacity 0.15s cubic-bezier(0.65, 0, 0.35, 1), transform 0.15s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.count-badge-number.is-out {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@keyframes count-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes count-number-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.bell-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  padding: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+
+.bell-title {
+  padding: 8px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.bell-list,
+.tasks-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bell-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.bell-item:hover {
+  background: var(--primary-pale);
+}
+
+.bell-item span {
+  flex: 1;
+}
+
+.bell-item svg,
+.bell-empty svg,
+.tasks-empty svg,
+.tasks-go svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.bell-empty,
+.tasks-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.bell-empty {
+  min-height: 48px;
+  padding: 8px 12px;
+}
+
+.bell-empty svg,
+.tasks-empty svg {
+  color: var(--primary);
+}
+
+/* Overview's tile column stretches its cards; this one keeps its own height. */
+.tiles-column > .card.tasks-card {
+  flex: none;
+}
+
+.tasks-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px var(--space-lg);
+}
+
+.tasks-head .eyebrow {
+  margin: 0;
+}
+
+.tasks-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 8px 12px 8px 8px;
+  border-radius: var(--radius-md);
+  background: var(--amber-pale);
+  color: var(--text);
+  text-decoration: none;
+  transition: box-shadow 0.2s var(--ease);
+}
+
+.tasks-item:hover {
+  box-shadow: var(--shadow-card);
+}
+
+.tasks-count {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #FFFFFF;
+  font-weight: 800;
+}
+
+.tasks-text {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.tasks-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--amber);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .tasks-go {
+    font-size: 0;
+  }
+}

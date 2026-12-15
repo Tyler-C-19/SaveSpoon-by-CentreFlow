@@ -6,6 +6,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../core/widgets/auto_refresh.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
@@ -23,6 +24,7 @@ import '../../domain/stall_photo.dart';
 import '../../domain/vendor_info.dart';
 import '../widgets/pickup_info_row.dart';
 import '../widgets/vendor_pane.dart' show paymentMethodsText, vendorGone;
+import '../widgets/verified_badge.dart';
 
 typedef OpenStallListing = Future<void> Function(
   BuildContext context,
@@ -52,7 +54,7 @@ class StallPage extends StatefulWidget {
   State<StallPage> createState() => _StallPageState();
 }
 
-class _StallPageState extends State<StallPage> {
+class _StallPageState extends State<StallPage> with AutoRefresh {
   late final ListingRepository _repository;
   VendorInfo? _cached;
   StallDetails? _details;
@@ -71,7 +73,14 @@ class _StallPageState extends State<StallPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  // While the page shows, it reloads every 30 s and when shown again, so a
+  // badge an admin just gave or removed appears without reopening the stall.
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  // A background reload that fails keeps what is shown, unless the stall is
+  // gone.
+  Future<void> _load({bool silent = false}) async {
     if (context.read<CardPayments?>() != null) _checkCard();
     try {
       final details = await _repository.fetchStall(widget.listingId);
@@ -84,6 +93,7 @@ class _StallPageState extends State<StallPage> {
       }
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (silent && e.statusCode != 404 && _details != null) return;
       setState(() {
         _gone = e.statusCode == 404;
         _error = _gone ? vendorGone : e.message;
@@ -117,8 +127,8 @@ class _StallPageState extends State<StallPage> {
     } else {
       await context.push<String>(AppRoutes.foodDetailsFor(listing.id));
     }
-    // Stock may have changed while the item was open.
-    if (mounted) await _load();
+    // Stock may have changed while the item was open: coming back reloads the
+    // stall (AutoRefresh), so it isn't loaded twice here.
   }
 
   @override
@@ -287,9 +297,10 @@ class _StallPageState extends State<StallPage> {
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
+            child: StallNameText(
               name,
-              key: const ValueKey('stall-name'),
+              textKey: const ValueKey('stall-name'),
+              verified: info?.verified ?? false,
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
               ),

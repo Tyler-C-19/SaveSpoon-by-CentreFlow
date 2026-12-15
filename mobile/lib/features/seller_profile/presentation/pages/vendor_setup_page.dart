@@ -13,8 +13,10 @@ import '../../data/vendor_repository.dart';
 import '../../domain/geo_point.dart';
 import '../../domain/vendor_profile.dart';
 import '../../domain/vendor_validators.dart';
+import '../../domain/verification.dart';
 import '../widgets/pickup_map.dart';
 import '../widgets/place_search_field.dart';
+import '../widgets/verification_card.dart';
 
 class VendorSetupPage extends StatefulWidget {
   const VendorSetupPage({
@@ -110,7 +112,12 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
   static const String _noAddressMessage =
       "Couldn't find the address here. Type it in the box above.";
 
+  // The keyboard only comes back when a box is tapped again (as on the map
+  // page): placing the pin, a question or a finished search doesn't reopen it.
+  void _hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
   Future<void> _onMapTap(GeoPoint point) async {
+    _hideKeyboard();
     final request = ++_addressRequest;
     setState(() {
       _pin = point;
@@ -127,6 +134,7 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
   }
 
   Future<void> _useCurrentLocation() async {
+    _hideKeyboard();
     _addressRequest++;
     setState(() {
       _isLocating = true;
@@ -182,8 +190,22 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
     }
   }
 
+  // The Verified badge vouches for these, so changing one sends the stall
+  // back to be checked.
+  bool _checkedDetailsChanged(VendorProfile initial) =>
+      _businessName.text.trim() != initial.businessName ||
+      _phone.text.trim() != initial.phone ||
+      _address.text.trim() != initial.address.trim() ||
+      _pin != initial.pin;
+
   Future<void> _saveChanges() async {
+    _hideKeyboard();
     final initial = widget.initial!;
+    final losesBadge =
+        initial.verification == VerificationStatus.verified &&
+        _checkedDetailsChanged(initial);
+    if (losesBadge && !await confirmBadgeChange(context)) return;
+    if (!mounted) return;
     final locationChanged =
         _pin != initial.pin || _address.text.trim() != initial.address.trim();
     final confirm = widget.confirmLocationChange;
@@ -203,7 +225,9 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
         acceptsCard: _acceptsCard,
       );
       navigator.pop(
-        !locationChanged
+        losesBadge
+            ? 'Vendor details updated. Your stall is waiting to be re-verified.'
+            : !locationChanged
             ? 'Vendor details updated.'
             : moved == 0
             ? 'Pickup location updated.'
@@ -217,132 +241,173 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
     }
   }
 
+  // Leaving Vendor Details with unsaved edits asks first, like Edit Account
+  // Details. Setting up a new stall has no back step, so it never asks.
+  Future<void> _leave() async {
+    _hideKeyboard();
+    final navigator = Navigator.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text("Your changes haven't been saved."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep Editing'),
+          ),
+          // Red like other actions that throw work away (Delete listing).
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) navigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     const gap = SizedBox(height: AppSpacing.md);
 
-    return Scaffold(
-      appBar: _isEditing ? AppBar() : null,
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              Text(
-                _isEditing ? 'Vendor Details' : 'Set up your business',
-                style: _isEditing
-                    ? textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      )
-                    : textTheme.headlineMedium,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              const Text('Customers will see these details when ordering.'),
-              const SizedBox(height: AppSpacing.lg),
-              AppTextField(
-                label: _isEditing ? 'Vendor name' : 'Business name',
-                icon: Icons.storefront_outlined,
-                controller: _businessName,
-                validator: _isEditing
-                    ? (value) => VendorValidators.businessName(value) == null
-                          ? null
-                          : 'Vendor name must be 2 to 80 characters.'
-                    : VendorValidators.businessName,
-              ),
-              gap,
-              AppTextField(
-                label: 'Contact number',
-                icon: Icons.phone_outlined,
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                validator: AuthValidators.phone,
-              ),
-              gap,
-              AppTextField(
-                label: 'Description (optional)',
-                icon: Icons.notes_outlined,
-                controller: _description,
-                maxLines: 3,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                validator: VendorValidators.description,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Text('Pickup location', style: textTheme.titleMedium),
-              gap,
-              PlaceSearchField(
-                key: _addressField,
-                controller: _address,
-                repository: context.read<VendorRepository>(),
-                onPlaceChosen: (location, placeId) => setState(() {
-                  _mapTarget = location;
-                  _pin = location;
-                  _placeId = placeId;
-                }),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              OutlinedButton.icon(
-                onPressed: _isLocating ? null : _useCurrentLocation,
-                icon: _isLocating
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location),
-                label: Text(
-                  _isLocating
-                      ? 'Finding your location…'
-                      : 'Use my current location',
+    return PopScope<String>(
+      canPop: !_isEditing || !_hasChanges || _isLoading,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        appBar: _isEditing ? AppBar() : null,
+        body: SafeArea(
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                Text(
+                  _isEditing ? 'Vendor Details' : 'Set up your business',
+                  style: _isEditing
+                      ? textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        )
+                      : textTheme.headlineMedium,
                 ),
-              ),
-              if (_locationError != null) ...[
                 const SizedBox(height: AppSpacing.sm),
-                ErrorText(_locationError),
-              ],
-              gap,
-              Text(
-                _pin == null
-                    ? 'Type a pickup address or tap the map to set your pickup location.'
-                    : 'Pin placed. Tap the map to move it.',
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                child: SizedBox(
-                  height: _mapHeight,
-                  child: widget.mapBuilder(
-                    context,
-                    _mapTarget,
-                    _pin,
-                    _onMapTap,
+                const Text('Customers will see these details when ordering.'),
+                // Said before any edit, so the Confirm Change step is no surprise.
+                if (widget.initial?.verification ==
+                    VerificationStatus.verified) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  const BadgeReviewNote(),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                AppTextField(
+                  label: _isEditing ? 'Vendor name' : 'Business name',
+                  icon: Icons.storefront_outlined,
+                  controller: _businessName,
+                  validator: _isEditing
+                      ? (value) => VendorValidators.businessName(value) == null
+                            ? null
+                            : 'Vendor name must be 2 to 80 characters.'
+                      : VendorValidators.businessName,
+                ),
+                gap,
+                AppTextField(
+                  label: 'Contact number',
+                  icon: Icons.phone_outlined,
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  validator: AuthValidators.phone,
+                ),
+                gap,
+                AppTextField(
+                  label: 'Description (optional)',
+                  icon: Icons.notes_outlined,
+                  controller: _description,
+                  maxLines: 3,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  validator: VendorValidators.description,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Text('Pickup location', style: textTheme.titleMedium),
+                gap,
+                PlaceSearchField(
+                  key: _addressField,
+                  controller: _address,
+                  repository: context.read<VendorRepository>(),
+                  onPlaceChosen: (location, placeId) => setState(() {
+                    _mapTarget = location;
+                    _pin = location;
+                    _placeId = placeId;
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                OutlinedButton.icon(
+                  onPressed: _isLocating ? null : _useCurrentLocation,
+                  icon: _isLocating
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location),
+                  label: Text(
+                    _isLocating
+                        ? 'Finding your location…'
+                        : 'Use my current location',
                   ),
                 ),
-              ),
-              if (_isEditing) ...[
-                const SizedBox(height: AppSpacing.lg),
-                _PaymentMethods(
-                  acceptsCard: _acceptsCard,
-                  onCardChanged: (value) =>
-                      setState(() => _acceptsCard = value),
+                if (_locationError != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  ErrorText(_locationError),
+                ],
+                gap,
+                Text(
+                  _pin == null
+                      ? 'Type a pickup address or tap the map to set your pickup location.'
+                      : 'Pin placed. Tap the map to move it.',
                 ),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              ErrorText(_error),
-              AppButton(
-                label: _isEditing ? 'Save Changes' : 'Save and continue',
-                isLoading: _isLoading,
-                onPressed: _hasChanges ? _submit : null,
-              ),
-              if (!_isEditing) ...[
                 const SizedBox(height: AppSpacing.sm),
-                TextButton(
-                  onPressed: context.read<AuthProvider>().logout,
-                  child: const Text('Log out'),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  child: SizedBox(
+                    height: _mapHeight,
+                    child: widget.mapBuilder(
+                      context,
+                      _mapTarget,
+                      _pin,
+                      _onMapTap,
+                    ),
+                  ),
                 ),
+                if (_isEditing) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  _PaymentMethods(
+                    acceptsCard: _acceptsCard,
+                    onCardChanged: (value) =>
+                        setState(() => _acceptsCard = value),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                ErrorText(_error),
+                AppButton(
+                  label: _isEditing ? 'Save Changes' : 'Save and continue',
+                  isLoading: _isLoading,
+                  onPressed: _hasChanges ? _submit : null,
+                ),
+                if (!_isEditing) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  TextButton(
+                    onPressed: context.read<AuthProvider>().logout,
+                    child: const Text('Log out'),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

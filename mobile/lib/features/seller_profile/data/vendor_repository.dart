@@ -121,6 +121,11 @@ class VendorRepository {
         await api.put('/api/vendors/me/photos/order', body: {'ids': ids}),
       );
 
+  // Re-verify: a rejected stall goes back into the queue for checking, once
+  // per rejection. Sends {}: the server refuses a body of null.
+  Future<void> requestReverify() =>
+      api.post('/api/vendors/me/reverify', body: const {});
+
   Future<List<PlaceSuggestion>> searchPlaces(
     String query,
     String sessionToken,

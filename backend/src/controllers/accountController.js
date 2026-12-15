@@ -5,6 +5,7 @@ const Listing = require('../models/Listing');
 const Cart = require('../models/Cart');
 const Favourite = require('../models/Favourite');
 const Notification = require('../models/Notification');
+const AdminAction = require('../models/AdminAction');
 const accountService = require('../services/accountService');
 const { removeQuietly } = require('./photoController');
 const listingPhotos = require('../services/listingPhotoService');
@@ -77,6 +78,12 @@ async function deleteMe(req, res) {
     const listingIds = await Listing.distinct('_id', { vendor: summary.vendor._id });
     await Favourite.deleteMany({ listing: { $in: listingIds } });
     await Listing.deleteMany({ vendor: summary.vendor._id });
+    // The verification history stays for the audit log with the stall's name, marked as a deleted
+    // account, but without the details it changed.
+    await AdminAction.updateMany(
+      { vendor: summary.vendor._id },
+      { $set: { vendorDeletedAt: new Date() }, $unset: { changes: 1 } }
+    );
     await Vendor.deleteOne({ _id: summary.vendor._id });
   }
   await Cart.deleteOne({ customer: user._id });

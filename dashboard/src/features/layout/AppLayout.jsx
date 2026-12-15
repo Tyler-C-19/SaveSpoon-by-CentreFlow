@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../core/auth/authContext'
+import TasksProvider from '../tasks/TasksProvider'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
 import './layout.css'
@@ -28,12 +29,14 @@ export default function AppLayout() {
   if (!token) return <Navigate to="/login" replace />
 
   return (
-    <div className="shell">
-      <TopBar menuOpen={menuOpen} onMenu={() => setMenuOpen((open) => !open)} />
-      <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <main className="content" id="main">
-        <Outlet />
-      </main>
-    </div>
+    <TasksProvider>
+      <div className="shell">
+        <TopBar menuOpen={menuOpen} onMenu={() => setMenuOpen((open) => !open)} />
+        <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
+        <main className="content" id="main">
+          <Outlet />
+        </main>
+      </div>
+    </TasksProvider>
   )
 }

@@ -375,9 +375,11 @@ async function getVendorInfo(req, res) {
   return res.json({ vendor: publicStall(vendor, owner), otherListings });
 }
 
-// What customers see about a stall: never a user ID, vendor ID, email, name or `verified`.
+// What customers see about a stall: never a user ID, vendor ID, email or name. Of verification
+// only whether the stall is verified, for the badge: no status, reason, admin or dates.
 const publicStall = (vendor, owner) => ({
   stallName: vendor.stallName,
+  verified: vendor.verificationStatus === 'verified',
   description: vendor.description,
   address: vendor.address,
   phone: vendor.phone,

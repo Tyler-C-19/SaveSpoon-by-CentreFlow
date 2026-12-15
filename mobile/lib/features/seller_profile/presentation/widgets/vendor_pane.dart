@@ -17,6 +17,7 @@ import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../domain/stall_photo.dart';
 import '../pages/stall_page.dart';
 import 'stall_photo_thumbnails.dart';
+import 'verified_badge.dart';
 import '../../../payments/data/card_payments.dart';
 import '../../../payments/domain/payment.dart';
 
@@ -312,8 +313,9 @@ class _VendorPaneState extends State<VendorPane> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                StallNameText(
                   name,
+                  verified: info?.verified ?? false,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
