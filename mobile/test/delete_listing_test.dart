@@ -165,7 +165,10 @@ void main() {
 
     await _tapDelete(tester);
     expect(find.text('Delete this listing?'), findsOneWidget);
-    expect(find.text('Sales figures for this item are kept.'), findsOneWidget);
+    expect(
+      find.textContaining('Its sales stay in your Sales History.'),
+      findsOneWidget,
+    );
     expect(
       find.text("Deletion is permanent and can't be undone."),
       findsOneWidget,
