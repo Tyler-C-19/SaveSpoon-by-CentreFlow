@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../listings/presentation/pages/customer_home_page.dart';
-import '../../../seller_profile/presentation/widgets/profile_banner.dart';
+import 'vendor_home_page.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key, this.showBrowse = false});
@@ -15,10 +15,11 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     if (showBrowse) return CustomerHomePage(name: auth.user?.name ?? '');
+    // The vendor's own Home, with their sales figures.
+    if (auth.user?.role == 'vendor') return const VendorHomePage();
     return SafeArea(
       child: Column(
         children: [
-          if (auth.user?.role == 'vendor') const ProfileBanner(),
           Expanded(
             child: Center(
               child: Padding(
