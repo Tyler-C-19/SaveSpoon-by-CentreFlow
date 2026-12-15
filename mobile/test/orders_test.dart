@@ -296,7 +296,8 @@ void main() {
       'RM 9.00',
       'Pay at Pickup',
       'Price Per Item',
-      'Payment Method',
+      // Beside the total.
+      'Payment',
       '2',
     ]) {
       expect(find.text(text), findsOneWidget, reason: text);

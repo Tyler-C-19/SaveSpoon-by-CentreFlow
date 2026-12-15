@@ -14,9 +14,11 @@ import '../../domain/order.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
-import '../widgets/order_card.dart'
-    show OrderNote, cancelUntilLabel, payAtPickupLabel;
+import '../widgets/order_card.dart' show OrderNote, cancelUntilLabel;
 import 'order_cancelled_page.dart';
+import '../../../payments/presentation/pages/payment_processing_page.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 class OrderConfirmationPage extends StatefulWidget {
   const OrderConfirmationPage({
@@ -39,7 +41,10 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: OrderConfirmationPage.animationTime,
-  )..forward();
+  );
+
+  // Opened from the processing screen: its circle is already there.
+  bool _circleShown = false;
 
   late final Animation<double> _circle = CurvedAnimation(
     parent: _controller,
@@ -105,6 +110,18 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   void initState() {
     super.initState();
     _controller.addStatusListener(_scheduleReminders);
+    // After a card payment the tick waits for the processing screen to go,
+    // so it plays in view.
+    if (ProcessingOverlay.showing.value == 0) {
+      _controller.forward();
+    } else {
+      // The processing screen ends on this same green circle, so the circle
+      // is already in place and only the tick draws in.
+      _circleShown = true;
+      ProcessingOverlay.whenGone().then((_) {
+        if (mounted) _controller.forward();
+      });
+    }
   }
 
   @override
@@ -279,8 +296,11 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
               Flexible(
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: Text(
-                    payAtPickupLabel,
+                  child: PaymentMethodText(
+                    method: orders.first.paymentMethod,
+                    status: orders.first.paymentStatus,
+                    cardBrand: orders.first.cardBrand,
+                    cardLast4: orders.first.cardLast4,
                     textAlign: TextAlign.right,
                     style: theme.textTheme.bodyMedium,
                   ),
@@ -304,41 +324,47 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
       body: SafeArea(
         child: Column(
           children: [
+            // Fades above the buttons while there is more.
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                children: [
-                  const SizedBox(height: AppSpacing.lg),
-                  Center(
-                    child: ScaleTransition(
-                      scale: _circle,
-                      child: SizedBox.square(
-                        dimension: 80,
-                        child: AnimatedBuilder(
-                          animation: _tick,
-                          builder: (context, _) => CustomPaint(
-                            key: const ValueKey('order-placed-tick'),
-                            painter: _TickPainter(
-                              progress: _tick.value,
-                              circleColor: colors.primary,
-                              tickColor: colors.onPrimary,
+              child: ScrollEdgeFade(
+                maskKey: const ValueKey('order-placed-fade'),
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    const SizedBox(height: AppSpacing.lg),
+                    Center(
+                      child: ScaleTransition(
+                        scale: _circleShown
+                            ? kAlwaysCompleteAnimation
+                            : _circle,
+                        child: SizedBox.square(
+                          dimension: 80,
+                          child: AnimatedBuilder(
+                            animation: _tick,
+                            builder: (context, _) => CustomPaint(
+                              key: const ValueKey('order-placed-tick'),
+                              painter: _TickPainter(
+                                progress: _tick.value,
+                                circleColor: colors.primary,
+                                tickColor: colors.onPrimary,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _afterAnimation(
-                    SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.05),
-                        end: Offset.zero,
-                      ).animate(_content),
-                      child: details,
+                    const SizedBox(height: AppSpacing.md),
+                    _afterAnimation(
+                      SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.05),
+                          end: Offset.zero,
+                        ).animate(_content),
+                        child: details,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             _afterAnimation(

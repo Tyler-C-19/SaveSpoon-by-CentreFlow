@@ -215,6 +215,8 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
                   value: summaryMoney(summary.value),
                   label: 'To collect',
                   duration: duration,
+                  // Card orders are already paid.
+                  info: toCollectInfo,
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -397,12 +399,15 @@ class _Figure extends StatelessWidget {
     required this.label,
     required this.duration,
     this.color,
+    this.info,
   });
 
   final String value;
   final String label;
   final Duration duration;
   final Color? color;
+  // Shown when the (i) beside the label is tapped.
+  final String? info;
 
   @override
   Widget build(BuildContext context) {
@@ -425,18 +430,59 @@ class _Figure extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textMuted,
-            ),
-          ),
+          child: info == null
+              ? Text(
+                  label,
+                  maxLines: 1,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                )
+              : Tooltip(
+                  key: const ValueKey('to-collect-info'),
+                  message: info,
+                  triggerMode: TooltipTriggerMode.tap,
+                  showDuration: const Duration(seconds: 4),
+                  // A small bubble by the (i), not a strip across the screen.
+                  constraints: const BoxConstraints(
+                    maxWidth: toCollectInfoWidth,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs + 2,
+                  ),
+                  textAlign: TextAlign.center,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.info_outline,
+                        size: 13,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
         ),
       ],
     );
   }
 }
+
+// The (i) beside "To collect".
+const String toCollectInfo =
+    "Card payments are already paid, so they aren't included.";
+
+// The bubble's widest, so the sentence wraps onto a few short lines.
+const double toCollectInfoWidth = 200;
 
 // Everything to prepare today, item by item, in the summary's order. It
 // follows [summary] while open, so a new or cancelled order shows at once,
