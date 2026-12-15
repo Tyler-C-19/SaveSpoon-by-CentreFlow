@@ -195,6 +195,20 @@
   color: var(--ink);
 }
 
+.nav-badge {
+  min-width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 22px;
+  text-align: center;
+}
+
 .sidebar-backdrop {
   display: none;
 }
@@ -268,5 +282,60 @@
 
   .topbar-end {
     gap: 8px;
+  }
+}
+
+/* Phones and small tablets (measured: the full row needs about 640 px): with the bell there is
+   no room for "Not responding" and Try Again side by side. While the server isn't awake the
+   SaveSpoon mark makes way for the pill, and the pill itself opens Server Status, whose Refresh
+   tries again. */
+@media (max-width: 640px) {
+  .topbar:has(.server-pill:not(.is-awake)) .topbar-brand {
+    display: none;
+  }
+
+  .topbar-end .pill-retry {
+    display: none;
+  }
+
+  .topbar-end .server-pill {
+    gap: 8px;
+    padding: 0 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar {
+    gap: 8px;
+  }
+
+  .topbar-end .pill-seconds {
+    display: none;
+  }
+
+  .topbar-end .server-pill {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
+/* Every pop-up that opens from the top bar (bell, account) uses this, so none can run off a
+   phone's screen: below 600 px it spans the screen 16 px from each side, under the top bar. */
+.topbar-end .topbar-popover {
+  max-width: calc(100vw - 32px);
+}
+
+@media (max-width: 600px) {
+  .topbar-end .topbar-popover {
+    position: fixed;
+    top: calc(var(--topbar) + 8px);
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - var(--topbar) - 24px);
+    overflow-y: auto;
   }
 }
