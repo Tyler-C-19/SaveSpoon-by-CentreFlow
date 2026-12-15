@@ -7,9 +7,12 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
+import '../widgets/list_change.dart';
 import '../widgets/order_card.dart';
+import '../widgets/pickup_qr.dart';
 
 class OrdersPage extends StatefulWidget {
   const OrdersPage({super.key});
@@ -48,6 +51,13 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   bool _loadingMore = false;
   int _page = 1;
   int _requestId = 0;
+  // The last orders push seen, so a new one (an order cancelled or
+  // confirmed elsewhere) reloads the list at once.
+  int? _seenVersion;
+  // Cards that just arrived (they grow in) and cards that just left (they
+  // fold away before going), so a refresh doesn't jump.
+  Set<String> _arriving = {};
+  final Map<String, (int, Order)> _leaving = {};
   // Older/Later buckets a customer has chosen to expand, keyed by the
   // first order in that run.
   final Set<String> _expandedGroups = {};
@@ -77,13 +87,28 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     if (_page == 1 && !_loadingMore) await _load(silent: true);
   }
 
+  void _watchPushes() {
+    final version = context.select<NotificationsController?, int>(
+      (controller) => controller?.ordersVersion ?? 0,
+    );
+    final seen = _seenVersion;
+    _seenVersion = version;
+    if (seen != null && seen != version) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) autoRefresh();
+      });
+    }
+  }
+
   Future<void> _load({bool silent = false}) async {
     final request = ++_requestId;
     final tab = _tab;
     try {
       final first = await context.read<OrderRepository>().fetchOrders(tab: tab);
       if (!mounted || request != _requestId) return;
+      final before = _orders;
       setState(() {
+        if (before != null) _noteChanges(before, first.orders);
         _orders = first.orders;
         _hasMore = first.hasMore;
         _page = 1;
@@ -131,9 +156,37 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     }
   }
 
+  void _noteChanges(List<Order> before, List<Order> after) {
+    final had = {for (final order in before) order.id};
+    final has = {for (final order in after) order.id};
+    _arriving = has.difference(had);
+    for (final (index, order) in before.indexed) {
+      if (!has.contains(order.id)) _leaving[order.id] = (index, order);
+    }
+    _leaving.removeWhere((id, _) => has.contains(id));
+  }
+
+  // The list with the leaving cards back where they were.
+  List<Order> _withLeaving(List<Order> orders) {
+    if (_leaving.isEmpty) return orders;
+    final shown = [...orders];
+    final leaving = _leaving.values.toList()
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+    for (final (index, order) in leaving) {
+      shown.insert(index.clamp(0, shown.length), order);
+    }
+    return shown;
+  }
+
+  void _forgetChanges() {
+    _arriving = {};
+    _leaving.clear();
+  }
+
   void _showTab(OrderTab tab) {
     if (tab == _tab) return;
     setState(() {
+      _forgetChanges();
       _tab = tab;
       _orders = null;
       _error = null;
@@ -147,6 +200,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
 
   void _retry() {
     setState(() {
+      _forgetChanges();
       _orders = null;
       _error = null;
     });
@@ -190,6 +244,23 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     return runs;
   }
 
+  // "Same QR as Teh Tarik (and 2 more)" for cards in the list that share
+  // one pickup QR (a checkout's items from one stall).
+  static String? _qrNote(Order order, List<Order> orders, DateTime now) {
+    final code = order.pickupCode;
+    if (code == null) return null;
+    final others = [
+      for (final other in orders)
+        if (other.id != order.id &&
+            other.pickupCode == code &&
+            other.showsPickupQrAt(now))
+          other.itemName,
+    ];
+    if (others.isEmpty) return null;
+    final more = others.length - 1;
+    return 'Same QR as ${others.first}${more > 0 ? ' and $more more' : ''}';
+  }
+
   List<Widget> _orderCards(List<Order> orders, DateTime now) {
     final widgets = <Widget>[];
     for (final (bucket, run) in _dateRuns(orders, now)) {
@@ -209,13 +280,32 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
         continue;
       }
       for (final order in run) {
+        final leaving = _leaving.containsKey(order.id);
         widgets.add(
-          OrderCard(
-            key: ValueKey('order-card-${order.id}'),
-            order: order,
-            now: now,
-            onInfo: () => _openInfo(order),
-            showPlacedDate: !_headerNamesPlacedDay(bucket, order),
+          ListChange(
+            key: ValueKey('order-change-${order.id}'),
+            arriving: _arriving.contains(order.id),
+            leaving: leaving,
+            onGone: () {
+              if (mounted) setState(() => _leaving.remove(order.id));
+            },
+            child: OrderCard(
+              key: ValueKey('order-card-${order.id}'),
+              order: order,
+              now: now,
+              onInfo: () => _openInfo(order),
+              showPlacedDate: !_headerNamesPlacedDay(bucket, order),
+              onShowQr: order.showsPickupQrAt(now)
+                  ? () => showPickupQrSheet(
+                      context,
+                      order,
+                      shared: _qrNote(order, orders, now) != null,
+                    )
+                  : null,
+              qrNote: order.showsPickupQrAt(now)
+                  ? _qrNote(order, orders, now)
+                  : null,
+            ),
           ),
         );
       }
@@ -297,7 +387,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
 
     final now = DateTime.now();
     return [
-      ..._orderCards(orders, now),
+      ..._orderCards(_withLeaving(orders), now),
       if (_loadingMore)
         const Padding(
           padding: EdgeInsets.all(AppSpacing.md),
@@ -321,6 +411,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
 
   @override
   Widget build(BuildContext context) {
+    _watchPushes();
     final theme = Theme.of(context);
     // The floating nav bar's height, given to the body by the tab shell.
     final navBar = MediaQuery.paddingOf(context).bottom;

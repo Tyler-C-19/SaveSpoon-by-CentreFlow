@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const NOTIFICATION_TYPES = [
   'new_order', 'order_cancelled', 'item_changed', 'pickup_reminder', 'favourite_back', 'stock_low',
-  'order_confirmed', 'vendor_cancelled', 'order_placed',
+  'order_confirmed', 'vendor_cancelled', 'order_placed', 'verification',
 ];
 const KEEP_DAYS = 30;
 

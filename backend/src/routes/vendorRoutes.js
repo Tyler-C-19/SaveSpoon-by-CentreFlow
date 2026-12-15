@@ -17,5 +17,6 @@ router.put('/me/photos/order', stallPhotos.reorderPhotos);
 router.put('/me/photos/:photoId', listingPhotoUpload, stallPhotos.replacePhoto);
 router.patch('/me/photos/:photoId', stallPhotos.reframePhoto);
 router.delete('/me/photos/:photoId', stallPhotos.removePhoto);
+router.post('/me/reverify', vendors.requestReverify);
 
 module.exports = router;

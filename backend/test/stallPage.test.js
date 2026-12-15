@@ -21,7 +21,8 @@ const vendorDoc = (fields = {}) => new Vendor({
   phone: '012-3456782',
   location: { type: 'Point', coordinates: [103.6385, 1.559] },
   placeId: 'place-2',
-  verified: true,
+  verificationStatus: 'verified',
+  verificationChangedBy: new mongoose.Types.ObjectId(),
   photos: [{
     url: 'https://cdn/full.jpg', thumbUrl: 'https://cdn/thumb.jpg', imageId: 'savespoon/stall-photos/a',
     originalUrl: 'https://cdn/original.jpg', width: 1200, height: 900, crop: { x: 0, y: 0, width: 1, height: 1 },
@@ -92,9 +93,11 @@ test('the stall page shows public stall details and framed photos only', async (
     location: [103.6385, 1.559],
     placeId: 'place-2',
     photos: [{ url: 'https://cdn/full.jpg', thumbUrl: 'https://cdn/thumb.jpg' }],
+    verified: true,
   });
   const text = JSON.stringify(res.body);
-  for (const hidden of [String(vendor.user), String(vendor._id), 'verified', 'savespoon/stall-photos/a', 'original.jpg', '@']) {
+  // Only the badge's yes or no: no status, reason, deciding admin or dates.
+  for (const hidden of [String(vendor.user), String(vendor._id), String(vendor.verificationChangedBy), 'verification', 'savespoon/stall-photos/a', 'original.jpg', '@']) {
     assert.equal(text.includes(hidden), false, hidden);
   }
 });

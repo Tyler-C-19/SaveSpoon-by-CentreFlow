@@ -17,6 +17,7 @@ import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../domain/stall_photo.dart';
 import '../pages/stall_page.dart';
 import 'stall_photo_thumbnails.dart';
+import 'verified_badge.dart';
 
 const String vendorGone = 'This stall is no longer available.';
 const String vendorLoadFailed = "Unable to load this stall's information.";
@@ -279,8 +280,9 @@ class _VendorPaneState extends State<VendorPane> {
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
+            child: StallNameText(
               name,
+              verified: info?.verified ?? false,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),

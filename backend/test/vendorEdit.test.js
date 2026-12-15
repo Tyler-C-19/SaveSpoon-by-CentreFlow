@@ -7,6 +7,7 @@ const User = require('../src/models/User');
 const Vendor = require('../src/models/Vendor');
 const Listing = require('../src/models/Listing');
 const Order = require('../src/models/Order');
+const AdminAction = require('../src/models/AdminAction');
 const { signToken } = require('../src/services/tokenService');
 
 const OLD = {
@@ -44,6 +45,8 @@ beforeEach(() => {
   update = mock.method(Vendor, 'findOneAndUpdate', async (filter, change) => ({ ...OLD, ...change.$set }));
   listingUpdate = mock.method(Listing, 'updateMany', async () => ({ modifiedCount: 4 }));
   mock.method(Order, 'countDocuments', async () => activeOrders);
+  // Edits to checked details add a verification history entry.
+  mock.method(AdminAction, 'create', async (entry) => entry);
 });
 
 const put = (change, token = signedInAs()) =>

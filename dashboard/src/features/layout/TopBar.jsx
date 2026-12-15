@@ -1,5 +1,6 @@
 import Icon from '../../core/components/Icon'
 import ServerPill from '../server/ServerPill'
+import NotificationBell from '../tasks/NotificationBell'
 import AccountMenu from './AccountMenu'
 
 export default function TopBar({ menuOpen, onMenu }) {
@@ -24,6 +25,7 @@ export default function TopBar({ menuOpen, onMenu }) {
 
       <div className="topbar-end">
         <ServerPill withDetails />
+        <NotificationBell />
         <AccountMenu />
       </div>
     </header>

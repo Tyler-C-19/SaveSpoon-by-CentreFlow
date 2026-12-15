@@ -173,7 +173,11 @@ class _EditPicturePageState extends State<EditPicturePage> {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Keep Editing'),
             ),
+            // Red like other actions that throw work away (Delete listing).
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Discard'),
             ),

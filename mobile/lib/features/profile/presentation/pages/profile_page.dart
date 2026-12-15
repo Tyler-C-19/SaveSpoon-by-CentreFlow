@@ -10,7 +10,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../notifications/data/notification_repository.dart';
+import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../notifications/presentation/widgets/notification_settings_section.dart';
+import '../../../seller_profile/data/vendor_repository.dart';
+import '../../../seller_profile/domain/verification.dart';
+import '../../../seller_profile/presentation/widgets/verification_card.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
 import '../widgets/delete_account_flow.dart';
@@ -31,9 +35,19 @@ class _ProfilePageState extends State<ProfilePage> {
   String? _error;
   String? _banner;
   int _reloads = 0;
+  StreamSubscription<void>? _verification;
+  // Whether the verification placeholder was on screen, so the card fades in
+  // over it rather than from nothing.
+  bool _placeholderShown = false;
+
+  Widget _verificationPlaceholder() {
+    _placeholderShown = true;
+    return const VerificationCardPlaceholder();
+  }
 
   @override
   void dispose() {
+    _verification?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -48,6 +62,11 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _load();
+    // A verification decision arriving while the app is open shows at once.
+    _verification = context
+        .read<NotificationsController?>()
+        ?.verificationChanges
+        .listen((_) => _load());
   }
 
   // The tab shell turns tickers off for tabs that aren't showing, so this
@@ -126,6 +145,40 @@ class _ProfilePageState extends State<ProfilePage> {
     await _load();
   }
 
+  // Re-verify: a rejected stall asks to be checked again without changing
+  // anything. The result shows in the banner.
+  Future<void> _reverify() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(VerificationText.reverifyTitle),
+        content: const Text(VerificationText.reverifyBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(VerificationText.reverifyLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final vendors = context.read<VendorRepository>();
+    String message;
+    try {
+      await vendors.requestReverify();
+      message = VerificationText.reverifyDone;
+    } on ApiException catch (e) {
+      message = e.message;
+    }
+    if (!mounted) return;
+    setState(() => _banner = message);
+    await _load();
+  }
+
   // Updating the user refreshes the router, which must wait until the
   // closing page has gone. The tab sits inside the shell, so this watches
   // the shell's own page.
@@ -178,13 +231,25 @@ class _ProfilePageState extends State<ProfilePage> {
                 caption: 'Manage your profile details here',
               ),
               const SizedBox(height: AppSpacing.md),
-              if (_banner != null) ...[
-                _ChangeBanner(
-                  message: _banner!,
-                  onClose: () => setState(() => _banner = null),
-                ),
-                gap,
-              ],
+              // The banner opens and closes smoothly rather than pushing the
+              // page down in one frame.
+              AnimatedSize(
+                duration: CardEntrance.duration,
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _banner == null
+                    ? const SizedBox(width: double.infinity)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _ChangeBanner(
+                            message: _banner!,
+                            onClose: () => setState(() => _banner = null),
+                          ),
+                          gap,
+                        ],
+                      ),
+              ),
               Center(
                 child: ProfileAvatar(
                   isLoading: profile == null && _error == null,
@@ -201,6 +266,37 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
+              // A vendor's verification sits under their name, before the details.
+              // Until the profile loads a placeholder keeps its place. The card
+              // then fades in as the placeholder fades out, and any small
+              // difference in height eases rather than jumps.
+              if (role == 'vendor' &&
+                  (profile?.vendor != null ||
+                      (profile == null && _error == null))) ...[
+                AnimatedSize(
+                  duration: CardEntrance.duration,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: profile?.vendor == null
+                      ? _verificationPlaceholder()
+                      : VerificationCard(
+                          key: const ValueKey('verification-card'),
+                          status: profile!.vendor!.verification,
+                          reason: profile.vendor!.verificationReason,
+                          reasonCode: profile.vendor!.verificationReasonCode,
+                          changedAt: profile.vendor!.verificationChangedAt,
+                          fadeFrom: _placeholderShown
+                              ? const VerificationCardPlaceholder()
+                              : null,
+                          onEdit: () => _open(
+                            AppRoutes.vendorBusinessEdit,
+                            extra: profile.vendor,
+                          ),
+                          onReverify: _reverify,
+                        ),
+                ),
+                gap,
+              ],
               if (_error != null) ...[
                 LoadError(
                   title: "Couldn't load your latest details",

@@ -22,6 +22,7 @@ class VendorInfo {
     this.placeId,
     this.photos = const [],
     this.otherListings = const [],
+    this.verified = false,
   });
 
   factory VendorInfo.fromJson(Map<String, dynamic> json) {
@@ -35,6 +36,7 @@ class VendorInfo {
       location: geoPointFrom(vendor['location']),
       placeId: vendor['placeId'] as String?,
       photos: StallPhoto.listFrom(vendor['photos']),
+      verified: vendor['verified'] == true,
       otherListings: [
         for (final item in json['otherListings'] as List? ?? const [])
           Listing.fromJson(item as Map<String, dynamic>),
@@ -53,4 +55,6 @@ class VendorInfo {
   final List<StallPhoto> photos;
   // Up to 4 of the stall's other listings on sale now.
   final List<Listing> otherListings;
+  // SaveSpoon verified the stall: shows the green badge.
+  final bool verified;
 }

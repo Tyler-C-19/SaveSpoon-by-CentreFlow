@@ -22,6 +22,7 @@ const _sentTo = {
   'new_order': 'vendor',
   'order_cancelled': 'vendor',
   'stock_low': 'vendor',
+  'verification': 'vendor',
   'order_placed': 'customer',
   'order_confirmed': 'customer',
   'vendor_cancelled': 'customer',
@@ -49,6 +50,7 @@ class NotificationsController extends ChangeNotifier
   final DateTime Function() _clock;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  final _verificationChanges = StreamController<void>.broadcast();
   Future<bool>? _starting;
   String? _role;
   String? _token;
@@ -64,14 +66,19 @@ class NotificationsController extends ChangeNotifier
 
   int get unreadCount => _unreadCount;
 
-  // Goes up each time a push says the stall's orders changed, so an open
-  // Orders tab can reload.
+  // Goes up each time a push says the stall's orders (or, for a customer,
+  // their own orders) changed, so an open Orders tab or Order Details can
+  // reload.
   int get ordersVersion => _ordersVersion;
 
   // False when notifications are turned off for SaveSpoon on this phone.
   bool get permitted => _permitted;
 
   String? get role => _role;
+
+  // An admin verified, rejected or unverified this vendor while the app was
+  // open, so My Profile can show the new status.
+  Stream<void> get verificationChanges => _verificationChanges.stream;
 
   // A tapped notification waiting for the tab shell to open it.
   NotificationLink? get pendingLink => _pending;
@@ -197,6 +204,10 @@ class NotificationsController extends ChangeNotifier
 
   Future<void> _onReceived(PushMessage message) async {
     if (message.type == _ordersChanged) {
+      // An open Order Details page reloads too (its pickup QR goes
+      // away as soon as the order is cancelled).
+      _ordersVersion++;
+      _notify();
       await syncReminders();
       return;
     }
@@ -212,6 +223,10 @@ class NotificationsController extends ChangeNotifier
       _notify();
     }
     await platform.show(message);
+    if (message.type == NotificationType.verification.value &&
+        !_verificationChanges.isClosed) {
+      _verificationChanges.add(null);
+    }
     await refreshUnread();
   }
 
@@ -258,6 +273,7 @@ class NotificationsController extends ChangeNotifier
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
+    _verificationChanges.close();
     super.dispose();
   }
 }
