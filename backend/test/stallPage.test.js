@@ -7,6 +7,7 @@ const { call } = require('./testServer');
 const User = require('../src/models/User');
 const Listing = require('../src/models/Listing');
 const Vendor = require('../src/models/Vendor');
+const SalesRecord = require('../src/models/SalesRecord');
 const { signToken } = require('../src/services/tokenService');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
@@ -44,15 +45,27 @@ const listingDoc = (vendor, fields = {}) => new Listing({
 
 beforeEach(() => mock.restoreAll());
 
-function setUp({ user = makeUser('customer'), listing, vendor, ownerPhoto, items = [] } = {}) {
+// `records` are the stall's earlier rounds and `rounds` its listings' current rounds (for the
+// 30-day best sellers).
+function setUp({ user = makeUser('customer'), listing, vendor, ownerPhoto, items = [], records = [], rounds = [] } = {}) {
   mock.method(User, 'findById', async (id) =>
     String(id) === String(user._id) ? user : { photoUrl: ownerPhoto }
   );
   mock.method(Listing, 'findById', async () => listing ?? null);
   mock.method(Vendor, 'findById', async () => vendor ?? null);
   const aggregate = mock.method(Listing, 'aggregate', async () => items);
-  return { token: signToken(user.id), aggregate };
+  const findRecords = mock.method(SalesRecord, 'find', async () => records);
+  mock.method(Listing, 'find', async () => rounds);
+  return { token: signToken(user.id), aggregate, findRecords };
 }
+
+const daysAgo = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+const record = (itemName, sold, days = 1) => ({
+  listing: new mongoose.Types.ObjectId(), itemName, discountedPrice: 3, pickupStart: daysAgo(days), stockOffered: sold + 1, sold,
+});
+const round = (title, soldCount) => ({
+  _id: new mongoose.Types.ObjectId(), title, discountedPrice: 3, pickupStart: hoursFromNow(-1), quantityAvailable: 2, soldCount,
+});
 
 const stallUrl = (listing) => `/api/listings/${listing?._id ?? new mongoose.Types.ObjectId()}/stall`;
 
@@ -107,23 +120,45 @@ test('the stall page lists every available item of this stall, newest first', as
   assert.equal(projection.vendor, undefined);
 });
 
-test('best sellers are the top 3 by sold count, leaving out unsold items', async () => {
+test('best sellers are the top 3 items on sale by 30-day sales, leaving out unsold items', async () => {
   const vendor = vendorDoc();
   const listing = listingDoc(vendor);
   const items = [
     { _id: 'a', title: 'Mee Tarik', soldCount: 0 },
-    { _id: 'b', title: 'Mee Goreng Mamak', soldCount: 4 },
+    { _id: 'b', title: 'Mee Goreng Mamak', soldCount: 0 },
     { _id: 'c', title: 'Roti Jala', soldCount: 1 },
     { _id: 'd', title: 'Teh Tarik', soldCount: 7 },
     { _id: 'e', title: 'Roti Canai', soldCount: 2 },
     { _id: 'f', title: 'Kuey Teow Goreng' },
   ];
-  const { token } = setUp({ listing, vendor, items });
+  const { token } = setUp({
+    listing,
+    vendor,
+    items,
+    // Earlier rounds count by name (case and spaces ignored); an item not on sale is left out.
+    records: [record('Mee Goreng Mamak', 4), record(' roti  canai', 1), record('Nasi Lemak', 20)],
+    rounds: [round('Teh Tarik', 7), round('Roti Canai', 2), round('Roti Jala', 1), round('Mee Tarik', 0)],
+  });
 
   const res = await call(stallUrl(listing), { token });
 
   assert.deepEqual(res.body.bestSellers.map((item) => item._id), ['d', 'b', 'e']);
   assert.deepEqual(res.body.listings.map((item) => item._id), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.equal(res.body.bestSellers[0].sold, undefined, 'customers get no sales figures');
+});
+
+test('best sellers only count sales records from the last 30 days, never by customer', async () => {
+  const vendor = vendorDoc();
+  const listing = listingDoc(vendor);
+  const { token, findRecords } = setUp({ listing, vendor, items: [{ _id: 'a', title: 'Mee Tarik' }] });
+
+  await call(stallUrl(listing), { token });
+
+  const [filter] = findRecords.mock.calls[0].arguments;
+  assert.equal(String(filter.vendor), String(vendor._id));
+  const from = filter.pickupStart.$gte.getTime();
+  assert.ok(from <= daysAgo(29).getTime() && from > daysAgo(31).getTime(), 'starts 29-30 days back');
+  assert.ok(filter.pickupStart.$lt > new Date(), 'ends with today');
 });
 
 test('a stall with nothing sold yet has no best sellers', async () => {

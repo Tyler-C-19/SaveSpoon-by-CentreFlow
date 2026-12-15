@@ -24,6 +24,7 @@ const notifications = require('../services/notificationService');
 const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
+const sales = require('../services/salesInsightsService');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
 
@@ -384,11 +385,14 @@ const publicStall = (vendor, owner) => ({
   photos: stallPhotos.publicPhotos(vendor),
 });
 
-// Most sold first, by today's round (soldCount).
-const bestSellersOf = (listings) => listings
-  .filter((item) => (item.soldCount ?? 0) > 0)
-  .sort((a, b) => b.soldCount - a.soldCount)
-  .slice(0, BEST_SELLERS_SIZE);
+// The items on sale that sold most in the last 30 days (sales records plus each listing's
+// current round, by item name). Ties keep the newest-first order; unsold items are left out.
+const bestSellersOf = (listings, soldByItem) => listings
+  .map((item) => ({ item, sold: soldByItem.get(sales.itemKey(item.title)) ?? 0 }))
+  .filter(({ sold }) => sold > 0)
+  .sort((a, b) => b.sold - a.sold)
+  .slice(0, BEST_SELLERS_SIZE)
+  .map(({ item }) => item);
 
 // The stall page: the stall of the given listing, its photos and everything it has on sale.
 async function getStall(req, res) {
@@ -398,7 +402,7 @@ async function getStall(req, res) {
     return res.status(status).json(problem);
   }
 
-  const [owner, listings] = await Promise.all([
+  const [owner, listings, soldByItem] = await Promise.all([
     User.findById(vendor.user, 'photoUrl'),
     Listing.aggregate([
       availableMatch(new Date()),
@@ -409,8 +413,9 @@ async function getStall(req, res) {
       ...withStall,
       publicFields,
     ]),
+    sales.soldLast30Days(vendor._id),
   ]);
-  return res.json({ vendor: publicStall(vendor, owner), bestSellers: bestSellersOf([...listings]), listings });
+  return res.json({ vendor: publicStall(vendor, owner), bestSellers: bestSellersOf(listings, soldByItem), listings });
 }
 
 async function createListing(req, res) {
