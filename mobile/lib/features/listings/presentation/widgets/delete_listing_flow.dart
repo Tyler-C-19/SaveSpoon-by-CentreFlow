@@ -84,9 +84,13 @@ Future<bool> _confirm(BuildContext context, Listing listing) async {
               '${listing.title}.',
             ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Sales figures for this item are kept.',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+            // Where the kept sales show, and that the same name picks them
+            // up again.
+            Text(
+              'Its sales stay in your Sales History. If you list '
+              '${listing.title} again later, they count towards it.',
+              key: const ValueKey('delete-sales-kept'),
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
             ),
             const SizedBox(height: AppSpacing.md),
             Container(

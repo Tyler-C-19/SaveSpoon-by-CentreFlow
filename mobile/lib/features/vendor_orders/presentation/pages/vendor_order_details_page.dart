@@ -380,62 +380,78 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
           trailing: group.isGroup
               ? OrderStatusChip(stage: group.stageAt(now))
               : null,
+          // Two columns, like the customer Order Details: Order Number |
+          // Ordered, Pickup Time | Arrival Time, the customer on their own,
+          // then Total | Payment.
           children: [
-            _Field(
-              key: const ValueKey('vendor-details-ref'),
-              icon: Icons.tag,
-              label: 'Order Number',
-              value: group.first.ref,
-              strong: true,
+            _FieldPair(
+              _Field(
+                key: const ValueKey('vendor-details-ref'),
+                icon: Icons.tag,
+                label: 'Order Number',
+                value: group.first.ref,
+                strong: true,
+              ),
+              placed == null
+                  ? null
+                  : _Field(
+                      key: const ValueKey('vendor-details-ordered'),
+                      icon: Icons.event_outlined,
+                      label: 'Ordered',
+                      value: orderPlacedLabel(context, placed, now: now),
+                    ),
+            ),
+            _FieldPair(
+              group.sharesPickup
+                  ? _Field(
+                      key: const ValueKey('vendor-details-pickup'),
+                      icon: Icons.schedule,
+                      label: 'Pickup Time',
+                      value: pickupRangeLabel(
+                        context,
+                        group.first.pickupStart,
+                        group.first.pickupEnd,
+                      ),
+                    )
+                  : null,
+              // Closes up once nothing is left to collect, such as when the
+              // customer cancels while the page is open.
+              GlideSize(
+                duration: change,
+                alignment: Alignment.topLeft,
+                child: group.orders.any((order) => order.isOpen)
+                    ? _Field(
+                        key: const ValueKey('vendor-details-arrival'),
+                        icon: Icons.directions_walk,
+                        label: 'Arrival Time',
+                        value: arrive == null
+                            ? 'No arrival time given'
+                            : arrivalLabel(context, arrive),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
             ),
             _Field(
+              key: const ValueKey('vendor-details-customer'),
               icon: Icons.person_outline,
               label: 'Customer',
               value: group.customerName,
             ),
-            if (placed != null)
-              _Field(
-                icon: Icons.event_outlined,
-                label: 'Ordered',
-                value: orderPlacedLabel(context, placed, now: now),
-              ),
-            if (group.sharesPickup)
-              _Field(
-                icon: Icons.schedule,
-                label: 'Pickup Time',
-                value: pickupRangeLabel(
-                  context,
-                  group.first.pickupStart,
-                  group.first.pickupEnd,
-                ),
-              ),
-            // Closes up once nothing is left to collect, such as when the
-            // customer cancels while the page is open.
-            GlideSize(
-              duration: change,
-              alignment: Alignment.topLeft,
-              child: group.orders.any((order) => order.isOpen)
-                  ? _Field(
-                      key: const ValueKey('vendor-details-arrival'),
-                      icon: Icons.directions_walk,
-                      label: 'Arrival Time',
-                      value: arrive == null
-                          ? 'No arrival time given'
-                          : arrivalLabel(context, arrive),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-            _Field(
-              icon: Icons.payments_outlined,
-              label: 'Payment Method',
-              value: group.paymentMethodShortText,
-            ),
             const Divider(height: AppSpacing.lg),
-            _Field(
-              icon: Icons.receipt_long_outlined,
-              label: group.isGroup ? 'Total for All Items' : 'Total Price',
-              value: moneyLabel(group.totalPrice),
-              highlight: true,
+            _FieldPair(
+              _Field(
+                key: const ValueKey('vendor-details-total'),
+                icon: Icons.receipt_long_outlined,
+                label: group.isGroup ? 'Total for All Items' : 'Total Price',
+                value: moneyLabel(group.totalPrice),
+                highlight: true,
+              ),
+              _Field(
+                key: const ValueKey('vendor-details-payment'),
+                icon: Icons.payments_outlined,
+                label: 'Payment Method',
+                value: group.paymentMethodShortText,
+              ),
             ),
           ],
         ),
@@ -690,6 +706,33 @@ class _Section extends StatelessWidget {
           ...children,
         ],
       ),
+    );
+  }
+}
+
+// Two fields side by side, each half the width, top-aligned so a value that
+// wraps to two lines (a long payment status, "No arrival time given") only
+// makes its own row taller. A missing field leaves its half empty, so the
+// columns stay lined up; with both missing nothing shows.
+class _FieldPair extends StatelessWidget {
+  const _FieldPair(this.first, this.second);
+
+  final Widget? first;
+  final Widget? second;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [?first, ?second];
+    if (shown.isEmpty) return const SizedBox.shrink();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: shown.first),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: shown.length > 1 ? shown.last : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }

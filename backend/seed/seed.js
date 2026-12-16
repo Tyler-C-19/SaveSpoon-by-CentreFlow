@@ -13,7 +13,7 @@ const Favourite = require('../src/models/Favourite');
 const Notification = require('../src/models/Notification');
 const Report = require('../src/models/Report');
 const { parseResetArgs, RESET_FLAG, CONFIRM_FLAG } = require('./resetGuard');
-const { sampleSalesRecords } = require('./sampleSalesRecords');
+const { sampleSalesRecords, missingSampleRecords } = require('./sampleSalesRecords');
 const { sampleFavourites } = require('./sampleFavourites');
 const { sampleNotifications } = require('./sampleNotifications');
 const { sampleReports } = require('./sampleReports');
@@ -137,7 +137,7 @@ async function seedSearchSamples() {
   console.log(`Search samples: ${result.upsertedCount} added, ${result.matchedCount} refreshed. Other listings unchanged.`);
 }
 
-// Adds sample sales records to the existing seeded listings, once.
+// Adds the sample sales records the seeded listings don't have yet (about a month of history).
 async function seedSalesRecordsOnly() {
   await mongoose.connect(process.env.MONGODB_URI);
   await SalesRecord.init();
@@ -155,12 +155,14 @@ async function seedSalesRecordsOnly() {
     console.log('The sample listings are missing, so nothing changed.');
     return;
   }
-  if ((await SalesRecord.countDocuments({ listing: { $in: records.map((record) => record.listing) } })) > 0) {
+  const existing = await SalesRecord.find({ listing: { $in: records.map((record) => record.listing) } }, 'listing pickupStart');
+  const missing = missingSampleRecords(records, existing);
+  if (!missing.length) {
     console.log('Sample sales records already exist, so nothing changed.');
     return;
   }
-  await SalesRecord.insertMany(records);
-  console.log(`Seeded: ${records.length} sales records. Other data unchanged.`);
+  await SalesRecord.insertMany(missing);
+  console.log(`Seeded: ${missing.length} sales records. Other data unchanged.`);
 }
 
 // Adds the sample Favourites to the seeded customers, once.
