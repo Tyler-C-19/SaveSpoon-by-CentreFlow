@@ -243,6 +243,31 @@ async function cancelAllToday(req, res) {
   }));
 }
 
+const PICKUP_CODE_PATTERN = /^[A-Za-z0-9]{6}$/;
+
+// Scan QR or Type Code: the order a pickup code opens at the caller's own stall.
+async function findVendorOrderByCode(req, res) {
+  const { code } = req.params;
+  if (!PICKUP_CODE_PATTERN.test(code)) {
+    return res.status(400).json({ code: 'NOT_PICKUP_CODE', error: "This isn't a SaveSpoon pickup code." });
+  }
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, 'Finding an order by pickup code', () => vendorOrderService.findByCode({
+    vendorId: vendor._id, code: code.toUpperCase(),
+  }));
+}
+
+async function collectVendorOrder(req, res) {
+  const { wholeGroup } = req.body ?? {};
+  if (!isOptionalFlag(wholeGroup)) return res.status(400).json({ error: 'wholeGroup must be true or false.' });
+  const vendor = await ownStall(req, res);
+  if (!vendor) return undefined;
+  return runVendorAction(res, 'Marking an order collected', () => vendorOrderService.collectOrder({
+    vendorId: vendor._id, orderId: req.params.id, wholeGroup: wholeGroup === true,
+  }));
+}
+
 async function cancelVendorOrder(req, res) {
   const { reason, wholeGroup, alsoSameItem } = req.body ?? {};
   if (!isVendorCancelReason(reason)) return res.status(400).json({ error: VENDOR_CANCEL_REASON_ERROR });
@@ -274,6 +299,8 @@ module.exports = {
   confirmAllPending,
   cancelAllToday,
   cancelVendorOrder,
+  findVendorOrderByCode,
+  collectVendorOrder,
   PLACE_FAILED,
   CANCEL_FAILED,
   ARRIVAL_FAILED,
