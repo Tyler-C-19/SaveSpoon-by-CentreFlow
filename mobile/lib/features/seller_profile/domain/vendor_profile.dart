@@ -15,6 +15,7 @@ class VendorProfile {
     this.verificationReason,
     this.verificationReasonCode,
     this.verificationChangedAt,
+    this.acceptsCard = false,
   });
 
   factory VendorProfile.fromJson(Map<String, dynamic> json) {
@@ -35,6 +36,7 @@ class VendorProfile {
       verificationReason: json['verificationReason'] as String?,
       verificationReasonCode: json['verificationReasonCode'] as String?,
       verificationChangedAt: json['verificationChangedAt'] as String?,
+      acceptsCard: json['acceptsCard'] == true,
     );
   }
 
@@ -53,4 +55,6 @@ class VendorProfile {
   // When the status last changed, as the server sent it. Tells one
   // verification apart from a later one.
   final String? verificationChangedAt;
+  // Card payments in the app. Pay at Pickup is always accepted.
+  final bool acceptsCard;
 }

@@ -5,6 +5,10 @@ const verificationService = require('../services/verificationService');
 const { vendorProfileError, descriptionError } = require('../validators/vendorValidators');
 
 const NO_PROFILE = { error: 'Set up your business profile first.', code: 'NO_VENDOR_PROFILE' };
+const ACCEPTS_CARD_ERROR = 'Card payments must be on or off.';
+
+// Card payments are optional; Pay at Pickup is always accepted, so it has no setting.
+const acceptsCardError = (value) => (value === undefined || typeof value === 'boolean' ? null : ACCEPTS_CARD_ERROR);
 
 async function getMine(req, res) {
   const vendor = await Vendor.findOne({ user: req.user._id });
@@ -13,10 +17,10 @@ async function getMine(req, res) {
 }
 
 async function createMine(req, res) {
-  const invalid = vendorProfileError(req.body);
+  const invalid = vendorProfileError(req.body) || acceptsCardError(req.body?.acceptsCard);
   if (invalid) return res.status(400).json({ error: invalid });
 
-  const { stallName, phone, address, description, location, placeId } = req.body;
+  const { stallName, phone, address, description, location, placeId, acceptsCard } = req.body;
   try {
     const vendor = await Vendor.create({
       user: req.user._id,
@@ -26,6 +30,7 @@ async function createMine(req, res) {
       description: description?.trim(),
       location: { type: 'Point', coordinates: location.coordinates },
       placeId,
+      acceptsCard: acceptsCard === true,
     });
     return res.status(201).json({ vendor });
   } catch (err) {
@@ -65,13 +70,13 @@ function checkedChanges(vendor, set, pinMoved, addressChanged, location) {
 }
 
 async function replaceMine(req, res) {
-  const invalid = vendorProfileError(req.body);
+  const invalid = vendorProfileError(req.body) || acceptsCardError(req.body?.acceptsCard);
   if (invalid) return res.status(400).json({ error: invalid });
 
   const vendor = await Vendor.findOne({ user: req.user._id });
   if (!vendor) return res.status(404).json(NO_PROFILE);
 
-  const { stallName, phone, address, description, location, placeId } = req.body;
+  const { stallName, phone, address, description, location, placeId, acceptsCard } = req.body;
   const pinMoved = !samePin(vendor.location?.coordinates, location.coordinates);
   const addressChanged = vendor.address !== address.trim();
 
@@ -92,6 +97,8 @@ async function replaceMine(req, res) {
     address: address.trim(),
     description: description?.trim() ?? '',
   };
+  // Turning card payments off leaves orders already placed as they are.
+  if (acceptsCard !== undefined) set.acceptsCard = acceptsCard;
   const unset = {};
   const newLocation = { type: 'Point', coordinates: location.coordinates };
   if (pinMoved) set.location = newLocation;
@@ -131,4 +138,4 @@ async function requestReverify(req, res) {
   return res.json({ vendor: result.vendor });
 }
 
-module.exports = { getMine, createMine, updateMine, replaceMine, requestReverify, NO_PROFILE };
+module.exports = { getMine, createMine, updateMine, replaceMine, requestReverify, NO_PROFILE, ACCEPTS_CARD_ERROR };

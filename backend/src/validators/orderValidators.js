@@ -27,7 +27,14 @@ const isVendorCancelReason = (value) => VENDOR_CANCEL_REASONS.includes(value);
 const isArrivalTime = (value) => value === null
   || (typeof value === 'string' && ISO_TIME_PATTERN.test(value) && !Number.isNaN(Date.parse(value)));
 
+const PAYMENT_METHOD_ERROR = 'Choose Pay at Pickup or Card.';
+
+// Missing means Pay at Pickup, so older app versions keep working.
+const isPaymentMethod = (value) => value == null || ['pay_at_pickup', 'card'].includes(value);
+
 module.exports = {
+  isPaymentMethod,
+  PAYMENT_METHOD_ERROR,
   isQuantity,
   isRequestId,
   isCancelReason,

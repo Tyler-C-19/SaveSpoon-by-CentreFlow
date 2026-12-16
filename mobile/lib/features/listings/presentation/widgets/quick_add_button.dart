@@ -9,6 +9,7 @@ import '../../domain/listing.dart';
 import '../pages/food_details_page.dart' show addToCartFailed;
 import 'favourite_button.dart';
 import 'icon_scale.dart';
+import '../../../../core/widgets/page_messages.dart';
 
 // Trial: adds one of the item to the cart straight from a card or row.
 class QuickAddButton extends StatefulWidget {
@@ -46,21 +47,22 @@ class _QuickAddButtonState extends State<QuickAddButton> {
     } finally {
       if (mounted) setState(() => _adding = false);
     }
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: const Duration(seconds: 4),
-          persist: false,
-          action: added && router != null
-              ? SnackBarAction(
-                  label: 'View Cart',
-                  onPressed: () => router.go(AppRoutes.customerCart),
-                )
-              : null,
-        ),
-      );
+    if (messenger == null) return;
+    // Gone once the customer opens another page or tab.
+    PageMessages.show(
+      messenger,
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 4),
+        persist: false,
+        action: added && router != null
+            ? SnackBarAction(
+                label: 'View Cart',
+                onPressed: () => router.go(AppRoutes.customerCart),
+              )
+            : null,
+      ),
+    );
   }
 
   @override

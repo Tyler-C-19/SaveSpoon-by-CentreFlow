@@ -97,27 +97,47 @@ function orderFields({ customer, listing, vendor, quantity, requestId, checkoutI
   };
 }
 
-async function placeOrder({ customer, listingId, quantity, requestId }) {
+// Pay at Pickup unless the customer chose card, which the server checks again here.
+async function placeOrder({ customer, listingId, quantity, requestId, paymentMethod = 'pay_at_pickup' }) {
+  const payments = require('./paymentService');
   const earlier = await Order.findOne({ customer, requestId });
-  if (earlier) return { order: earlier, repeated: true };
+  if (earlier) return { order: earlier, repeated: true, payment: await payments.resumePayment([earlier]) };
 
   const { listing, vendor } = await findLiveListing(listingId);
   if (!listing) return { problem: GONE };
+
+  const card = paymentMethod === 'card';
+  if (card) {
+    const problem = payments.cardProblem({ vendors: [vendor], total: roundMoney(listing.discountedPrice * quantity) });
+    if (problem) return { problem: { status: 409, code: payments.CARD_UNAVAILABLE, error: problem } };
+  }
 
   const reserved = await reserveStock(listing._id, quantity);
   if (!reserved) {
     return { problem: reservationProblem(await Listing.findById(listing._id)) };
   }
 
+  let order;
   try {
-    const order = await Order.create(
-      orderFields({ customer, listing, vendor, quantity, requestId })
-    );
-    return { order };
+    order = await Order.create({
+      ...orderFields({ customer, listing, vendor, quantity, requestId }),
+      ...payments.paymentFields(paymentMethod),
+    });
   } catch (err) {
     await releaseStock(listing._id, quantity);
     if (!isDuplicateKey(err)) throw err;
-    return { order: await Order.findOne({ customer, requestId }), repeated: true };
+    const found = await Order.findOne({ customer, requestId });
+    return { order: found, repeated: true, payment: await payments.resumePayment([found]) };
+  }
+  if (!card) return { order };
+
+  try {
+    return { order, payment: await payments.startPayment({ customer, orders: [order], requestId }) };
+  } catch (err) {
+    console.error('Starting a card payment failed:', err.message);
+    await Order.deleteOne({ _id: order._id, status: 'awaiting_payment' });
+    await releaseStock(listing._id, quantity);
+    return { problem: { status: 502, code: payments.CARD_FAILED, error: payments.CARD_START_ERROR } };
   }
 }
 
@@ -127,7 +147,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges pickupCode';
+const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -139,7 +159,11 @@ function orderTabQuery(tab, customer, now = new Date()) {
     };
   }
   if (tab === 'cancelled') {
-    return { filter: { customer, status: 'cancelled' }, sort: { createdAt: -1, _id: -1 } };
+    // A failed card payment isn't a cancelled order; it stays in All and History.
+    return {
+      filter: { customer, status: 'cancelled', paymentStatus: { $ne: 'payment_failed' } },
+      sort: { createdAt: -1, _id: -1 },
+    };
   }
   if (tab === 'history') {
     return {
@@ -155,7 +179,8 @@ function orderTabQuery(tab, customer, now = new Date()) {
 
 async function listOrders({ customer, tab, page, pageSize }) {
   const { filter, sort } = orderTabQuery(tab, customer);
-  const found = await Order.find(filter, ORDER_FIELDS, {
+  // A card order still being paid for isn't placed yet; one never paid shows as Payment Failed.
+  const found = await Order.find({ ...filter, $nor: [{ status: 'awaiting_payment' }] }, ORDER_FIELDS, {
     sort,
     skip: (page - 1) * pageSize,
     limit: pageSize + 1,
@@ -305,12 +330,18 @@ async function cancelOne({ customer, orderId, reason, now }) {
     { $set: changes },
     { returnDocument: 'after' }
   );
-  if (cancelled) await returnStock(cancelled);
+  if (cancelled) {
+    await returnStock(cancelled);
+    // A card order paid online is refunded in full.
+    await require('./paymentService').refundOrder(cancelled);
+  }
   return cancelled;
 }
 
 function publicOrder(order) {
   const { customer, vendor, listing, requestId, pickupCode, ...rest } = order.toObject ? order.toObject() : order;
+  // refundOrder sets the new payment status on the document after it was read.
+  if (order.paymentStatus !== undefined) rest.paymentStatus = order.paymentStatus;
   return rest;
 }
 
@@ -542,6 +573,7 @@ module.exports = {
   findLiveListing,
   reserveStock,
   releaseStock,
+  returnStock,
   orderFields,
   placeOrder,
   isDuplicateKey,

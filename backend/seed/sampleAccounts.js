@@ -7,6 +7,7 @@ const SAMPLE_ACCOUNTS = [
     stall: {
       stallName: 'Warung Pak Din', description: 'Nasi campur and home-style dishes',
       address: 'Cafeteria A, UTM Skudai', phone: '012-3456781', location: point(103.6385, 1.5590), verificationStatus: 'verified',
+      acceptsCard: true,
     },
   },
   {
@@ -14,6 +15,7 @@ const SAMPLE_ACCOUNTS = [
     stall: {
       stallName: 'Kafe Cendana', description: 'Mamak-style noodles and roti',
       address: 'Cafeteria B, UTM Skudai', phone: '012-3456782', location: point(103.6410, 1.5565), verificationStatus: 'verified',
+      acceptsCard: true,
     },
   },
   {

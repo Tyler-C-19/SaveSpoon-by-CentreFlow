@@ -450,7 +450,7 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
                 key: const ValueKey('vendor-details-payment'),
                 icon: Icons.payments_outlined,
                 label: 'Payment Method',
-                value: payAtPickupLabel,
+                value: group.paymentMethodShortText,
               ),
             ),
           ],
@@ -596,7 +596,7 @@ class _ItemTile extends StatelessWidget {
                           OrderLine(
                             key: ValueKey('vendor-item-reason-${order.id}'),
                             icon: Icons.info_outline,
-                            text: cancelledLabel(order),
+                            text: cancelledItemLabel(order),
                           ),
                         // A checkout's items end with one line for their
                         // buttons, or the reason once cancelled, pushed down
@@ -621,7 +621,7 @@ class _ItemTile extends StatelessWidget {
                                     'vendor-item-reason-${order.id}',
                                   ),
                                   icon: Icons.info_outline,
-                                  text: cancelledLabel(order),
+                                  text: cancelledItemLabel(order),
                                 ),
                               ),
                             )

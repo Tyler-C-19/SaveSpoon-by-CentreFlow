@@ -15,21 +15,35 @@ const int _itemLines = 2;
 String arrivalLabel(BuildContext context, DateTime time) =>
     'Arriving around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
 
+// Who cancelled: "Cancelled by you" or "Cancelled by customer".
+String cancelledByLabel(VendorOrder order) =>
+    order.cancelledByStall ? 'Cancelled by you' : 'Cancelled by customer';
+
 // "Cancelled by customer: Changed their mind", "Cancelled by you: Sold out",
 // or just who cancelled when no reason was given.
 String cancelledLabel(VendorOrder order) {
   final reason = order.reasonText();
-  final who = order.cancelledByStall
-      ? 'Cancelled by you'
-      : 'Cancelled by customer';
+  final who = cancelledByLabel(order);
   return reason == null ? who : '$who: $reason';
 }
 
-// One line for a card whose orders were all cancelled: the shared reason, or
-// "Cancelled" when the items were cancelled for different reasons.
+// A cancelled item paid by card says its refund too, so a bundle where only one
+// item was cancelled shows that item was refunded: "Cancelled: Sold out ·
+// Refunded".
+String cancelledItemLabel(VendorOrder order) => switch (order.paymentStatus) {
+  'refunded' || 'refund_pending' when order.paymentMethod == 'card' =>
+    '${cancelledLabel(order)} · ${order.paymentLabelText}',
+  _ => cancelledLabel(order),
+};
+
+// One line for a card whose orders were all cancelled: the shared reason;
+// for different reasons, who cancelled them all ("Cancelled by customer"),
+// or "Cancelled" when the stall cancelled some and the customer others.
 String cancelledGroupLabel(OrderGroup group) {
   final labels = {for (final order in group.orders) cancelledLabel(order)};
-  return labels.length == 1 ? labels.first : 'Cancelled';
+  if (labels.length == 1) return labels.first;
+  final who = {for (final order in group.orders) cancelledByLabel(order)};
+  return who.length == 1 ? who.first : 'Cancelled';
 }
 
 // What decides a card's layout: which items it lists, and whether it is a
@@ -642,7 +656,7 @@ class VendorOrderCard extends StatelessWidget {
                                       maxLines: 1,
                                       text:
                                           '${order.quantity} x ${order.itemName}'
-                                          '${order.status == 'cancelled' && !allCancelled ? ' · ${cancelledLabel(order)}' : ''}',
+                                          '${order.status == 'cancelled' && !allCancelled ? ' · ${cancelledItemLabel(order)}' : ''}',
                                     ),
                                   if (group.orders.length > _itemLines)
                                     OrderLine(
@@ -706,6 +720,7 @@ class VendorOrderCard extends StatelessWidget {
                       key: const ValueKey('vendor-order-placed'),
                       placedText: placedText,
                       total: group.totalPrice,
+                      paymentText: group.paymentMethodText,
                     ),
                     // Small actions on the right, so the card stays a card.
                     // Closes up when nothing is left to confirm or cancel.

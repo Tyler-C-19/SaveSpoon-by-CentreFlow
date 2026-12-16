@@ -4,7 +4,10 @@ const Listing = require('../models/Listing');
 const User = require('../models/User');
 const SalesRecord = require('../models/SalesRecord');
 const notifications = require('./notificationService');
+const payments = require('./paymentService');
 const { roundMoney, PICKUP_ENDED } = require('./orderService');
+
+const { HIDDEN_FROM_VENDOR } = Order;
 
 const VENDOR_TABS = ['all', 'upcoming', 'history'];
 const OPEN_STATUSES = ['pending', 'confirmed'];
@@ -16,7 +19,7 @@ const ORDER_NOT_FOUND = { status: 404, error: "We couldn't find this order." };
 const PUBLIC_FIELDS = [
   '_id', 'listing', 'checkoutId', 'itemName', 'category', 'imageThumbUrl', 'stallName', 'pickupAddress',
   'pickupStart', 'pickupEnd', 'quantity', 'unitPrice', 'totalPrice', 'status', 'createdAt', 'confirmedAt',
-  'cancelledAt', 'cancelledBy', 'cancelReason', 'arriveAround',
+  'cancelledAt', 'cancelledBy', 'cancelReason', 'arriveAround', 'paymentMethod', 'paymentStatus',
 ];
 
 const isOpen = (order, now) => OPEN_STATUSES.includes(order.status) && new Date(order.pickupEnd) > now;
@@ -70,6 +73,8 @@ function vendorTabMatch(tab, vendorId, now = new Date(), listingId = null) {
 function vendorGroupPipeline(tab, vendorId, { now = new Date(), listingId = null, page = 1, pageSize = 20 } = {}) {
   return [
     { $match: vendorTabMatch(tab, vendorId, now, listingId) },
+    // Card orders still being paid for, or never paid, aren't the vendor's orders.
+    { $match: { paymentStatus: { $nin: HIDDEN_FROM_VENDOR } } },
     { $sort: { pickupStart: 1, createdAt: 1, _id: 1 } },
     {
       $group: {
@@ -105,9 +110,10 @@ async function listVendorOrders({ vendorId, tab, listingId, page, pageSize, now 
   };
 }
 
-function findVendorOrder(vendorId, orderId) {
+async function findVendorOrder(vendorId, orderId) {
   if (!mongoose.isValidObjectId(orderId)) return null;
-  return Order.findOne({ _id: orderId, vendor: vendorId });
+  const order = await Order.findOne({ _id: orderId, vendor: vendorId });
+  return order && !HIDDEN_FROM_VENDOR.includes(order.paymentStatus) ? order : null;
 }
 
 function groupOrders(vendorId, order) {
@@ -201,13 +207,17 @@ function itemsToPrepare(orders) {
 async function todaySummary({ vendorId, listingId = null, now = new Date() }) {
   const open = await Order.find(
     { vendor: vendorId, ...listingFilter(listingId), status: { $in: OPEN_STATUSES }, pickupEnd: { $gt: now } },
-    'status totalPrice pickupStart arriveAround listing itemName quantity'
+    'status totalPrice pickupStart arriveAround listing itemName quantity paymentMethod'
   );
   const end = endOfToday(now);
   const today = open.filter((order) => new Date(order.pickupStart) < end);
+  // "To collect" is the money still to take at the stall, so card orders (already paid) don't add to it.
+  const dueAtPickup = today.filter((order) => order.paymentMethod !== 'card');
   return {
     toCollect: today.length,
-    value: roundMoney(today.reduce((sum, order) => sum + order.totalPrice, 0)),
+    value: roundMoney(dueAtPickup.reduce((sum, order) => sum + order.totalPrice, 0)),
+    // Only sent when true: the Cancel All dialog then says card payments are refunded.
+    ...(today.some((order) => order.paymentMethod === 'card') ? { paidByCard: true } : {}),
     pending: open.filter((order) => order.status === 'pending').length,
     toPrepare: itemsToPrepare(today),
   };
@@ -297,7 +307,11 @@ async function vendorCancelOne(vendorId, orderId, reason, now) {
     { $set: { status: 'cancelled', cancelledAt: now, cancelledBy: 'vendor', cancelReason: reason } },
     { returnDocument: 'after' }
   );
-  if (cancelled) await returnForVendor(cancelled, reason);
+  if (cancelled) {
+    await returnForVendor(cancelled, reason);
+    // A card order paid online is refunded in full.
+    await payments.refundOrder(cancelled);
+  }
   return cancelled;
 }
 

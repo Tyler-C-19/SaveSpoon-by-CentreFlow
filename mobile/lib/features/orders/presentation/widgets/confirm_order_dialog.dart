@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../listings/domain/listing.dart';
+import '../../../payments/domain/payment.dart';
+import '../../../payments/presentation/widgets/payment_method_picker.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 
 class OrderLine {
   const OrderLine({
@@ -21,23 +24,58 @@ class OrderLine {
   final String pickup;
 }
 
-Future<bool> showConfirmOrderDialog(
+// Returns how the customer will pay, or null when they go back. Without
+// [card] (the app has no Stripe key) only Pay at Pickup is shown.
+// [initialMethod] is where the picker starts (the last method used). With
+// [fixedMethod] (the cart chose it in its bottom bar) the dialog only shows it.
+Future<PaymentMethod?> showConfirmOrderDialog(
   BuildContext context, {
   required List<OrderLine> lines,
   required double total,
-}) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => _ConfirmOrderDialog(lines: lines, total: total),
-  );
-  return confirmed ?? false;
-}
+  CardChoice? card,
+  PaymentMethod initialMethod = PaymentMethod.payAtPickup,
+  PaymentMethod? fixedMethod,
+}) => showDialog<PaymentMethod>(
+  context: context,
+  builder: (context) => _ConfirmOrderDialog(
+    lines: lines,
+    total: total,
+    card: card,
+    initialMethod: initialMethod,
+    fixedMethod: fixedMethod,
+  ),
+);
 
-class _ConfirmOrderDialog extends StatelessWidget {
-  const _ConfirmOrderDialog({required this.lines, required this.total});
+class _ConfirmOrderDialog extends StatefulWidget {
+  const _ConfirmOrderDialog({
+    required this.lines,
+    required this.total,
+    this.card,
+    this.initialMethod = PaymentMethod.payAtPickup,
+    this.fixedMethod,
+  });
 
   final List<OrderLine> lines;
   final double total;
+  final CardChoice? card;
+  final PaymentMethod initialMethod;
+  final PaymentMethod? fixedMethod;
+
+  @override
+  State<_ConfirmOrderDialog> createState() => _ConfirmOrderDialogState();
+}
+
+class _ConfirmOrderDialogState extends State<_ConfirmOrderDialog> {
+  // Pay at Pickup is always accepted, so it is the fallback.
+  late PaymentMethod _method =
+      widget.fixedMethod ??
+      (widget.initialMethod == PaymentMethod.card &&
+              widget.card?.available != true
+          ? PaymentMethod.payAtPickup
+          : widget.initialMethod);
+
+  List<OrderLine> get lines => widget.lines;
+  double get total => widget.total;
 
   Map<String, List<OrderLine>> get _byStall {
     final groups = <String, List<OrderLine>>{};
@@ -71,7 +109,7 @@ class _ConfirmOrderDialog extends StatelessWidget {
             Text('Confirm your order', style: theme.textTheme.titleLarge),
             const SizedBox(height: AppSpacing.md),
             Flexible(
-              child: SingleChildScrollView(
+              child: _EdgeFade(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -120,31 +158,63 @@ class _ConfirmOrderDialog extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                const Icon(
-                  Icons.payments_outlined,
-                  size: 18,
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Text('Pay at Pickup', style: muted),
-              ],
-            ),
+            if (widget.fixedMethod case final fixed?)
+              Row(
+                key: const ValueKey('confirm-payment-method'),
+                children: [
+                  Icon(
+                    fixed == PaymentMethod.card
+                        ? Icons.credit_card
+                        : Icons.payments_outlined,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(child: Text(fixed.label, style: muted)),
+                ],
+              )
+            else if (widget.card case final card?)
+              PaymentMethodPicker(
+                selected: _method,
+                card: card,
+                onChanged: (method) => setState(() => _method = method),
+              )
+            else
+              Row(
+                children: [
+                  const Icon(
+                    Icons.payments_outlined,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(PaymentMethod.payAtPickup.label, style: muted),
+                ],
+              ),
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
+                    style: _dialogButton,
+                    onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Back'),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: const Text('Confirm'),
+                    key: const ValueKey('confirm-order'),
+                    style: _dialogButton,
+                    onPressed: () => Navigator.of(context).pop(_method),
+                    // The same words for both methods, like the cart's
+                    // button; the card sheet then says Pay.
+                    // Shrinks rather than cut off "Place Order" in a
+                    // narrow dialog.
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Place Order', maxLines: 1),
+                    ),
                   ),
                 ),
               ],
@@ -155,6 +225,15 @@ class _ConfirmOrderDialog extends StatelessWidget {
     );
   }
 }
+
+// Less side padding than the default, so both buttons' words fit at the
+// dialog's width.
+final ButtonStyle _dialogButton = ButtonStyle(
+  padding: const WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+  ),
+  minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+);
 
 class _StallHeader extends StatelessWidget {
   const _StallHeader({required this.stallName, required this.address});
@@ -219,4 +298,18 @@ class _StallHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+// The order lines scroll when there are many, fading out at the top or bottom
+// while there is more to see, like the filter chips.
+class _EdgeFade extends StatelessWidget {
+  const _EdgeFade({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ScrollEdgeFade(
+    maskKey: const ValueKey('confirm-lines-fade'),
+    child: SingleChildScrollView(child: child),
+  );
 }

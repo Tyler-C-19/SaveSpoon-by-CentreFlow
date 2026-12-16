@@ -39,6 +39,7 @@ Future<VendorCancelChoice?> showVendorCancelDialog(
     count: orders.length,
     told: '$customerName is told the reason.',
     sameItemOthers: sameItemOthers,
+    paidByCard: orders.any((order) => order.paidByCard),
   ),
 );
 
@@ -48,6 +49,7 @@ Future<VendorCancelChoice?> showCancelAllTodayDialog(
   BuildContext context, {
   required int count,
   required List<PrepareItem> items,
+  bool paidByCard = false,
 }) => showDialog<VendorCancelChoice>(
   context: context,
   builder: (context) => _VendorCancelDialog(
@@ -60,8 +62,12 @@ Future<VendorCancelChoice?> showCancelAllTodayDialog(
         ? 'The customer is told the reason.'
         : 'Every customer is told the reason.',
     sameItemOthers: 0,
+    paidByCard: paidByCard,
   ),
 );
+
+// Card orders are refunded in full when cancelled.
+const String cardRefundNote = 'Card payments are refunded.';
 
 class _VendorCancelDialog extends StatefulWidget {
   const _VendorCancelDialog({
@@ -70,6 +76,7 @@ class _VendorCancelDialog extends StatefulWidget {
     required this.told,
     required this.sameItemOthers,
     this.title,
+    this.paidByCard = false,
   });
 
   // "2 x Nasi Lemak", one per order or item.
@@ -79,6 +86,8 @@ class _VendorCancelDialog extends StatefulWidget {
   final String told;
   final int sameItemOthers;
   final String? title;
+  // Some of these orders were paid by card, so cancelling refunds them.
+  final bool paidByCard;
 
   @override
   State<_VendorCancelDialog> createState() => _VendorCancelDialogState();
@@ -121,6 +130,17 @@ class _VendorCancelDialogState extends State<_VendorCancelDialog> {
                 ),
               ),
             Text("${widget.told} This can't be undone.", style: muted),
+            // The other orders for a sold-out item may have been paid by
+            // card too, so the note shows once they are included.
+            if (widget.paidByCard || _alsoSameItem)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  cardRefundNote,
+                  key: const ValueKey('vendor-cancel-refund-note'),
+                  style: muted,
+                ),
+              ),
             const SizedBox(height: AppSpacing.md),
             DropdownButtonFormField<VendorCancelReason>(
               key: const ValueKey('vendor-cancel-reason'),

@@ -42,6 +42,7 @@ class VendorRepository {
     required String description,
     required GeoPoint pin,
     String? placeId,
+    bool? acceptsCard,
   }) async {
     final data = await api.put(
       '/api/vendors/me',
@@ -52,6 +53,7 @@ class VendorRepository {
         'description': description,
         'location': pin.toGeoJson(),
         'placeId': ?placeId,
+        'acceptsCard': ?acceptsCard,
       },
     );
     return data['listingsUpdated'] as int? ?? 0;

@@ -1,6 +1,26 @@
 import '../../../core/network/api_client.dart';
 import '../../listings/domain/listing.dart';
+import '../../payments/domain/payment.dart';
 import '../domain/order.dart';
+
+// Orders just placed. A card order also has its payment, still to be paid in
+// the app before it counts as placed.
+class PlacedOrders {
+  const PlacedOrders({required this.orders, this.payment});
+
+  factory PlacedOrders.fromJson(dynamic data, List<Order> orders) {
+    final payment = data['payment'];
+    return PlacedOrders(
+      orders: orders,
+      payment: payment is Map<String, dynamic>
+          ? PaymentStart.fromJson(payment)
+          : null,
+    );
+  }
+
+  final List<Order> orders;
+  final PaymentStart? payment;
+}
 
 class OrderPage {
   const OrderPage({required this.orders, required this.hasMore});
@@ -28,10 +48,11 @@ class OrderRepository {
 
   final ApiClient api;
 
-  Future<Order> place({
+  Future<PlacedOrders> place({
     required String listingId,
     required int quantity,
     required String requestId,
+    PaymentMethod paymentMethod = PaymentMethod.payAtPickup,
   }) async {
     final data = await api.post(
       '/api/orders',
@@ -39,9 +60,13 @@ class OrderRepository {
         'listingId': listingId,
         'quantity': quantity,
         'requestId': requestId,
+        // Left out for Pay at Pickup, which the server assumes.
+        if (paymentMethod == PaymentMethod.card) 'paymentMethod': 'card',
       },
     );
-    return Order.fromJson(data['order'] as Map<String, dynamic>);
+    return PlacedOrders.fromJson(data, [
+      Order.fromJson(data['order'] as Map<String, dynamic>),
+    ]);
   }
 
   Future<OrderPage> fetchOrders({

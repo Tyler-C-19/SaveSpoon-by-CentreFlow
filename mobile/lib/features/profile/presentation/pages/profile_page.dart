@@ -15,6 +15,8 @@ import '../../../notifications/presentation/widgets/notification_settings_sectio
 import '../../../seller_profile/data/vendor_repository.dart';
 import '../../../seller_profile/domain/verification.dart';
 import '../../../seller_profile/presentation/widgets/verification_card.dart';
+import '../../../payments/data/card_payments.dart';
+import '../../../payments/presentation/widgets/payment_settings_section.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
 import '../widgets/delete_account_flow.dart';
@@ -388,6 +390,15 @@ class _ProfilePageState extends State<ProfilePage> {
                           ? 'None yet'
                           : profile.vendor!.description,
                     ),
+                    // Shown like the other details.
+                    _Row(
+                      key: const ValueKey('vendor-details-payments'),
+                      icon: Icons.payments_outlined,
+                      label: 'Payment methods',
+                      value: profile.vendor!.acceptsCard
+                          ? 'Pay at Pickup, Card Payment'
+                          : 'Pay at Pickup',
+                    ),
                   ],
                 ),
                 gap,
@@ -415,6 +426,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
               ],
+              // Default method and saved cards, for customers on a phone that
+              // can take cards. A summary here; the pencil opens the Payment
+              // page, like Notifications.
+              if (role == 'customer')
+                if (context.read<CardPayments?>() case final payments?) ...[
+                  gap,
+                  PaymentSummarySection(payments: payments, reloads: _reloads),
+                ],
               if (context.read<NotificationRepository?>() != null) ...[
                 gap,
                 NotificationSettingsSection(
@@ -532,7 +551,12 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.label, required this.value});
+  const _Row({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
 
   final IconData icon;
   final String label;

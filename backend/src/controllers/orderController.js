@@ -10,6 +10,8 @@ const {
   isOptionalFlag,
   isVendorCancelReason,
   isArrivalTime,
+  isPaymentMethod,
+  PAYMENT_METHOD_ERROR,
   QUANTITY_ERROR,
   REQUEST_ID_ERROR,
   CANCEL_REASON_ERROR,
@@ -21,9 +23,10 @@ const {
 const PLACE_FAILED = "We couldn't place your order. Please try again.";
 
 async function createOrder(req, res) {
-  const { listingId, quantity, requestId } = req.body ?? {};
+  const { listingId, quantity, requestId, paymentMethod } = req.body ?? {};
   if (!isQuantity(quantity)) return res.status(400).json({ error: QUANTITY_ERROR });
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });
+  if (!isPaymentMethod(paymentMethod)) return res.status(400).json({ error: PAYMENT_METHOD_ERROR });
 
   let result;
   try {
@@ -32,6 +35,7 @@ async function createOrder(req, res) {
       listingId,
       quantity,
       requestId,
+      paymentMethod: paymentMethod ?? 'pay_at_pickup',
     });
   } catch (err) {
     console.error('Placing an order failed:', err.message);
@@ -42,10 +46,13 @@ async function createOrder(req, res) {
     const { status, ...problem } = result.problem;
     return res.status(status).json(problem);
   }
-  if (!result.repeated) notifications.inBackground(() => notifications.orderPlaced([result.order]));
+  // A card order is only placed once it is paid, so its alerts wait for the payment.
+  if (!result.repeated && !result.payment) {
+    notifications.inBackground(() => notifications.orderPlaced([result.order]));
+  }
   return res
     .status(result.repeated ? 200 : 201)
-    .json({ order: (await orderService.placedOrders([result.order]))[0] });
+    .json({ order: (await orderService.placedOrders([result.order]))[0], payment: result.payment ?? null });
 }
 
 const PAGE_SIZE = 20;

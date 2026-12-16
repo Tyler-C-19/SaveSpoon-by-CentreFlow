@@ -409,6 +409,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       context,
       count: summary.toCollect,
       items: TodaySummaryCard.toPrepare(summary),
+      paidByCard: summary.paidByCard,
     );
     if (choice == null || !mounted) return;
     setState(() => _cancellingAll = true);

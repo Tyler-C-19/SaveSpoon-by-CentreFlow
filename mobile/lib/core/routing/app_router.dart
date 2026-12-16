@@ -24,6 +24,7 @@ import '../../features/listings/presentation/pages/vendor_listing_page.dart';
 import '../../features/listings/presentation/pages/vendor_listings_page.dart';
 import '../../features/listings/presentation/providers/listing_changes.dart';
 import '../../features/notifications/presentation/pages/notification_settings_page.dart';
+import '../../features/payments/presentation/pages/payment_settings_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
@@ -41,6 +42,7 @@ import '../../features/vendor_orders/presentation/pages/vendor_orders_page.dart'
 import '../theme/app_theme.dart';
 import '../../features/seller_profile/presentation/pages/stall_page.dart';
 import '../../features/seller_profile/presentation/pages/stall_photos_page.dart';
+import '../widgets/page_messages.dart';
 
 abstract final class AppRoutes {
   static const String splash = '/';
@@ -76,6 +78,9 @@ abstract final class AppRoutes {
 
   static String profileNotificationsFor(String role) =>
       '/$role/profile/notifications';
+
+  // My Profile > Payment, customers only.
+  static const String customerProfilePayment = '/customer/profile/payment';
 
   static String profileEditFor(String role) => '/$role/profile/edit';
   static String profilePasswordFor(String role) => '/$role/profile/password';
@@ -189,6 +194,8 @@ Future<String> _addToCart(BuildContext context, String id, int quantity) =>
 
 GoRouter createAppRouter(AuthProvider auth) => GoRouter(
   initialLocation: AppRoutes.splash,
+  // "Added to cart" and the like go when a page opens or closes.
+  observers: [PageMessageCloser()],
   refreshListenable: auth,
   redirect: (context, state) => resolveRedirect(
     location: state.matchedLocation,
@@ -322,6 +329,11 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
             _slideInPage<String>(state, NotificationSettingsPage(role: role)),
       ),
     ],
+    GoRoute(
+      path: AppRoutes.customerProfilePayment,
+      pageBuilder: (context, state) =>
+          _slideInPage<void>(state, const PaymentSettingsPage()),
+    ),
     GoRoute(
       path: AppRoutes.vendorBusinessEdit,
       pageBuilder: (context, state) => _slideInPage<String>(

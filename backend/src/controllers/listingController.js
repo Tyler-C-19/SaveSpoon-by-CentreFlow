@@ -75,6 +75,8 @@ const publicFields = {
     status: 1,
     createdAt: 1,
     stallName: '$vendorProfile.stallName',
+    // For the card icon on food cards.
+    acceptsCard: { $eq: ['$vendorProfile.acceptsCard', true] },
     location: '$location.coordinates',
   },
 };
@@ -342,6 +344,7 @@ async function getDetails(req, res) {
       pickupLocation: vendor.location?.coordinates,
       pickupPlaceId: vendor.placeId,
       vendorPhone: vendor.phone,
+      acceptsCard: vendor.acceptsCard === true,
     },
   });
 }

@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const SECRET_FIELDS = [
   'passwordHash', 'otpHash', 'otpPurpose', 'otpExpiresAt', 'otpAttempts', 'pendingEmail', 'passwordChangedAt', 'photoId',
-  'passwordAttempts', 'passwordLockedUntil', 'photoWidth', 'photoHeight', 'deviceTokens',
+  'passwordAttempts', 'passwordLockedUntil', 'photoWidth', 'photoHeight', 'deviceTokens', 'stripeCustomerId',
 ];
 
 const MAX_DEVICES = 5;
@@ -39,6 +39,9 @@ const userSchema = new mongoose.Schema(
       width: { type: Number },
       height: { type: Number },
     },
+    // The customer's Stripe customer, so the payment sheet can show their saved cards.
+    // Only the user ID goes to Stripe, as metadata; never sent to the app.
+    stripeCustomerId: { type: String, select: false },
     // Push notification tokens of the phones this account is logged in on.
     deviceTokens: { type: [String], default: undefined, select: false },
     notificationPrefs: {

@@ -6,6 +6,7 @@ import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../domain/order.dart';
 import 'order_status_chip.dart';
+import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 const String payAtPickupLabel = 'Pay at Pickup';
 
@@ -113,6 +114,7 @@ class OrderCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final placed = order.createdAt;
+    final failed = order.paymentFailed;
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -169,14 +171,24 @@ class OrderCard extends StatelessWidget {
                                 icon: Icons.shopping_bag_outlined,
                                 text: 'Quantity: ${order.quantity}',
                               ),
-                              OrderLine(
-                                icon: Icons.schedule,
-                                text: pickupRangeLabel(
-                                  context,
-                                  order.pickupStart,
-                                  order.pickupEnd,
+                              // A failed payment has no pickup; its line says
+                              // what happened with the card.
+                              if (failed)
+                                OrderLine(
+                                  key: const ValueKey('order-payment-failure'),
+                                  icon: Icons.credit_card_off_outlined,
+                                  text: order.paymentFailureText,
+                                  color: colors.error,
+                                )
+                              else
+                                OrderLine(
+                                  icon: Icons.schedule,
+                                  text: pickupRangeLabel(
+                                    context,
+                                    order.pickupStart,
+                                    order.pickupEnd,
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
@@ -193,6 +205,12 @@ class OrderCard extends StatelessWidget {
                         ? orderPlacedLabel(context, placed, now: now)
                         : orderPlacedTimeLabel(context, placed),
                     total: order.totalPrice,
+                    // The same small payment line as vendor cards.
+                    // A failed payment's red line above says it all.
+                    paymentText: order.paymentStatus == 'payment_failed'
+                        ? null
+                        : order.paymentLineText,
+                    paymentOrder: order,
                   ),
                   // The QR button folds away when the order closes.
                   _QrFold(
@@ -301,10 +319,17 @@ class OrderTotalRow extends StatelessWidget {
     super.key,
     required this.placedText,
     required this.total,
+    this.paymentText,
+    this.paymentOrder,
   });
 
   final String? placedText;
   final double total;
+  // The vendor card's payment line under the placed time: "Paid",
+  // "Pay at Pickup", "Refund Pending" or "Refunded".
+  final String? paymentText;
+  // The customer's own order, so its line shows the card's logo.
+  final Order? paymentOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -315,13 +340,47 @@ class OrderTotalRow extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: placedText == null
-              ? const SizedBox.shrink()
-              : Text(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (placedText != null)
+                Text(
                   'Placed $placedText',
                   key: const ValueKey('order-placed'),
                   style: muted,
                 ),
+              if (paymentText case final payment?)
+                if (paymentOrder case final order?)
+                  PaymentMethodText(
+                    key: const ValueKey('order-payment'),
+                    method: order.paymentMethod,
+                    status: order.paymentStatus,
+                    cardBrand: order.cardBrand,
+                    cardLast4: order.cardLast4,
+                    maxLines: 1,
+                    logoHeight: 16,
+                    style: payment.startsWith('Paid')
+                        ? muted?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          )
+                        : muted,
+                  )
+                else
+                  Text(
+                    payment,
+                    key: const ValueKey('order-payment'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: payment.startsWith('Paid')
+                        ? muted?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          )
+                        : muted,
+                  ),
+            ],
+          ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Flexible(
@@ -447,11 +506,13 @@ class OrderLine extends StatelessWidget {
     super.key,
     required this.icon,
     required this.text,
+    this.color = AppColors.textMuted,
     this.maxLines,
   });
 
   final IconData icon;
   final String text;
+  final Color color;
   // Ends the text with "…" past this many lines; null wraps freely.
   final int? maxLines;
 
@@ -462,7 +523,7 @@ class OrderLine extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: AppColors.textMuted),
+          Icon(icon, size: 16, color: color),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
@@ -470,7 +531,7 @@ class OrderLine extends StatelessWidget {
               maxLines: maxLines,
               overflow: maxLines == null ? null : TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
+                  ?.copyWith(color: color),
             ),
           ),
         ],

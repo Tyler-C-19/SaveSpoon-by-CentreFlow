@@ -14,6 +14,7 @@ const Notification = require('../src/models/Notification');
 const AdminAction = require('../src/models/AdminAction');
 const photoService = require('../src/services/photoService');
 const accountService = require('../src/services/accountService');
+const payments = require('../src/services/paymentService');
 const { signToken } = require('../src/services/tokenService');
 const Report = require('../src/models/Report');
 
@@ -34,6 +35,7 @@ const makeUser = (role, extra = {}) =>
 
 beforeEach(() => {
   mock.restoreAll();
+  payments.setClient(null);
   deleted = [];
   counts = { listings: 3, activeListings: 0, activeOrders: 0 };
   mock.method(Vendor, 'findOne', async () => VENDOR);
@@ -105,6 +107,101 @@ test('a customer deletion removes the cart, Favourites, notifications and user o
     ['user', { _id: user._id }],
   ]);
   assert.equal(vendorLookup.mock.callCount(), 0);
+});
+
+// Deleting the Stripe customer also removes the saved cards kept at Stripe.
+function fakeStripeCustomers(del = async (id) => ({ id, deleted: true })) {
+  const removed = [];
+  payments.setClient({
+    customers: {
+      del: async (id) => {
+        removed.push(id);
+        return del(id);
+      },
+    },
+  });
+  return removed;
+}
+
+test("a deletion also deletes the user's Stripe customer, after the user", async () => {
+  const user = makeUser('customer', { stripeCustomerId: 'cus_test1' });
+  const token = signedInAs(user);
+  Vendor.findOne.mock.mockImplementation(async () => null);
+  const removed = fakeStripeCustomers(async (id) => {
+    deleted.push(['stripe customer', id]);
+    return { id, deleted: true };
+  });
+
+  const res = await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(removed, ['cus_test1']);
+  assert.deepEqual(deleted.slice(-2), [['user', { _id: user._id }], ['stripe customer', 'cus_test1']]);
+});
+
+test('the Stripe customer ID is read for the deletion, since it is hidden by default', async () => {
+  const user = makeUser('customer');
+  const token = signedInAs(user);
+  Vendor.findOne.mock.mockImplementation(async () => null);
+  const selected = [];
+  User.findById.mock.mockImplementation(() => {
+    const found = query(user);
+    found.select = (fields) => {
+      selected.push(fields);
+      return found;
+    };
+    return found;
+  });
+
+  const res = await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } });
+
+  assert.equal(res.status, 200);
+  assert.ok(selected.some((fields) => /\+stripeCustomerId/.test(fields)));
+});
+
+test('a Stripe error or a missing customer never blocks the deletion', async () => {
+  for (const failure of [Object.assign(new Error('Stripe is down'), { statusCode: 500 }),
+    Object.assign(new Error('No such customer'), { statusCode: 404, code: 'resource_missing' })]) {
+    deleted = [];
+    const user = makeUser('customer', { stripeCustomerId: 'cus_gone' });
+    const token = signedInAs(user);
+    Vendor.findOne.mock.mockImplementation(async () => null);
+    fakeStripeCustomers(async () => { throw failure; });
+
+    const res = await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(deleted.at(-1), ['user', { _id: user._id }]);
+  }
+});
+
+test('with card payments off, or no Stripe customer, the deletion still goes through', async () => {
+  const saved = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  try {
+    const user = makeUser('customer', { stripeCustomerId: 'cus_test1' });
+    let token = signedInAs(user);
+    Vendor.findOne.mock.mockImplementation(async () => null);
+    assert.equal((await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } })).status, 200);
+
+    const removed = fakeStripeCustomers();
+    token = signedInAs(makeUser('customer'));
+    assert.equal((await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } })).status, 200);
+    assert.deepEqual(removed, []);
+  } finally {
+    if (saved !== undefined) process.env.STRIPE_SECRET_KEY = saved;
+  }
+});
+
+test('a blocked deletion keeps the Stripe customer', async () => {
+  const token = signedInAs(makeUser('customer', { stripeCustomerId: 'cus_test1' }));
+  counts.activeOrders = 1;
+  const removed = fakeStripeCustomers();
+
+  const res = await call('/api/users/me', { method: 'DELETE', token, body: { password: PASSWORD } });
+
+  assert.equal(res.status, 409);
+  assert.deepEqual(removed, []);
 });
 
 test('a wrong password deletes nothing', async () => {

@@ -15,6 +15,7 @@ import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
+import '../../../payments/domain/payment.dart';
 import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
 import '../widgets/fold_switcher.dart';
@@ -22,6 +23,7 @@ import '../widgets/order_card.dart';
 import '../widgets/order_status_chip.dart';
 import '../widgets/pickup_qr.dart';
 import 'order_cancelled_page.dart';
+import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 class OrderDetailsPage extends StatefulWidget {
   const OrderDetailsPage({super.key, required this.orderId, this.initial});
@@ -285,6 +287,8 @@ class _Details extends StatelessWidget {
     final style = OrderStageStyle.of(context, order.stageAt(now));
     final unitPrice = order.unitPrice;
     final placed = order.createdAt;
+    // Card orders show their payment status as its own field.
+    final paidByCard = order.paymentMethod == PaymentMethod.card.value;
     final cancelled = order.status == 'cancelled';
     final address = order.pickupAddress;
     final cancelSection = cancel;
@@ -411,34 +415,70 @@ class _Details extends StatelessWidget {
         _SectionCard(
           title: 'Order Summary',
           children: [
-            _Field(
-              icon: Icons.shopping_bag_outlined,
-              label: 'Quantity',
-              value: '${order.quantity}',
-            ),
-            if (unitPrice != null)
+            // Two columns: quantity (at most 999) beside the price
+            // per item, and the total beside how it was paid.
+            // The card's status beside Ordered.
+            _FieldPair(
               _Field(
-                icon: Icons.sell_outlined,
-                label: 'Price Per Item',
-                value: moneyLabel(unitPrice),
+                icon: Icons.shopping_bag_outlined,
+                label: 'Quantity',
+                value: '${order.quantity}',
               ),
-            _Field(
-              icon: Icons.payments_outlined,
-              label: 'Payment Method',
-              value: payAtPickupLabel,
+              unitPrice == null
+                  ? null
+                  : _Field(
+                      icon: Icons.sell_outlined,
+                      label: 'Price Per Item',
+                      value: compactMoneyLabel(unitPrice),
+                    ),
             ),
-            if (placed != null)
-              _Field(
-                icon: Icons.event_outlined,
-                label: 'Ordered',
-                value: orderPlacedLabel(context, placed, now: now),
+            // A card payment's status has its own field, so
+            // Payment below is only the card.
+            if (placed != null || paidByCard)
+              _FieldPair(
+                placed == null
+                    ? null
+                    : _Field(
+                        icon: Icons.event_outlined,
+                        label: 'Ordered',
+                        value: orderPlacedLabel(context, placed, now: now),
+                      ),
+                paidByCard
+                    ? _Field(
+                        key: const ValueKey('details-payment-status'),
+                        icon: Icons.verified_outlined,
+                        label: 'Payment Status',
+                        value: order.paymentLabelText,
+                      )
+                    : null,
               ),
             const Divider(height: AppSpacing.lg),
-            _Field(
-              icon: Icons.receipt_long_outlined,
-              label: 'Total Price',
-              value: moneyLabel(order.totalPrice),
-              highlight: true,
+            _FieldPair(
+              _Field(
+                icon: Icons.receipt_long_outlined,
+                label: 'Total Price',
+                value: moneyLabel(order.totalPrice),
+                highlight: true,
+              ),
+              _Field(
+                key: const ValueKey('details-payment'),
+                icon: Icons.payments_outlined,
+                label: 'Payment',
+                value: order.paymentLineText,
+                // Just the card. Two lines, so a long brand
+                // name wraps above its digits instead of being cut off.
+                valueWidget: PaymentMethodText(
+                  method: order.paymentMethod,
+                  status: order.paymentStatus,
+                  cardBrand: order.cardBrand,
+                  cardLast4: order.cardLast4,
+                  maxLines: 2,
+                  showStatus: false,
+                  logoHeight: 18,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: AppColors.textMuted),
+                ),
+              ),
             ),
           ],
         ),
@@ -458,7 +498,8 @@ class _Details extends StatelessWidget {
   }
 }
 
-// "Order Cancelled", who cancelled it, why and when, in one red box.
+// "Order Cancelled", who cancelled it, why and when, in one red box. A card
+// payment that failed says "Payment Failed" and what happened.
 class _CancelledBox extends StatelessWidget {
   const _CancelledBox({
     required this.order,
@@ -482,6 +523,7 @@ class _CancelledBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final failed = order.paymentFailed;
     final reason = _reason;
     final at = order.cancelledAt;
     final text = theme.textTheme.bodyMedium?.copyWith(
@@ -498,7 +540,11 @@ class _CancelledBox extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.cancel_outlined, size: 22, color: colors.error),
+          Icon(
+            failed ? Icons.credit_card_off_outlined : Icons.cancel_outlined,
+            size: 22,
+            color: colors.error,
+          ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -510,7 +556,7 @@ class _CancelledBox extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Order Cancelled',
+                        failed ? 'Payment Failed' : 'Order Cancelled',
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: colors.onErrorContainer,
                           fontWeight: FontWeight.w800,
@@ -542,19 +588,28 @@ class _CancelledBox extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                Text(
-                  order.cancelledByStall
-                      ? 'Cancelled by the vendor'
-                      : 'You cancelled this order',
-                  key: const ValueKey('order-cancelled-by'),
-                  style: text,
-                ),
-                if (reason != null)
+                if (failed) ...[
                   Text(
-                    'Reason: $reason',
-                    key: const ValueKey('order-cancelled-reason'),
+                    order.paymentFailureText,
+                    key: const ValueKey('order-payment-failure'),
+                    style: text?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(paymentFailedNote, style: text),
+                ] else ...[
+                  Text(
+                    order.cancelledByStall
+                        ? 'Cancelled by the vendor'
+                        : 'You cancelled this order',
+                    key: const ValueKey('order-cancelled-by'),
                     style: text,
                   ),
+                  if (reason != null)
+                    Text(
+                      'Reason: $reason',
+                      key: const ValueKey('order-cancelled-reason'),
+                      style: text,
+                    ),
+                ],
               ],
             ),
           ),
@@ -736,18 +791,52 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
+// "RM 4.50", or "RM 1.2k" / "RM 3M" from a thousand up, so the price fits
+// its half of the Order Summary (unlikely, but handled).
+String compactMoneyLabel(double value) {
+  if (value < 1000) return moneyLabel(value);
+  final (amount, unit) = value >= 1000000
+      ? (value / 1000000, 'M')
+      : (value / 1000, 'k');
+  var digits = amount.toStringAsFixed(amount >= 100 ? 0 : 1);
+  if (digits.endsWith('.0')) digits = digits.substring(0, digits.length - 2);
+  return 'RM $digits$unit';
+}
+
+// Two fields side by side, each half the width; the second may be absent.
+class _FieldPair extends StatelessWidget {
+  const _FieldPair(this.first, this.second);
+
+  final Widget? first;
+  final Widget? second;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(child: first ?? const SizedBox.shrink()),
+      const SizedBox(width: AppSpacing.sm),
+      Expanded(child: second ?? const SizedBox.shrink()),
+    ],
+  );
+}
+
 class _Field extends StatelessWidget {
   const _Field({
+    super.key,
     required this.icon,
     required this.label,
     required this.value,
     this.highlight = false,
+    this.valueWidget,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final bool highlight;
+  // Drawn in place of [value], e.g. the payment line with the card's logo.
+  final Widget? valueWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -765,17 +854,18 @@ class _Field extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label, style: theme.textTheme.labelLarge),
-                Text(
-                  value,
-                  style: highlight
-                      ? theme.textTheme.titleMedium?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w800,
-                        )
-                      : theme.textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                ),
+                valueWidget ??
+                    Text(
+                      value,
+                      style: highlight
+                          ? theme.textTheme.titleMedium?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w800,
+                            )
+                          : theme.textTheme.bodyMedium?.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                    ),
               ],
             ),
           ),

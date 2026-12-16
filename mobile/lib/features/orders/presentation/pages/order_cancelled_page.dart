@@ -6,25 +6,24 @@ import '../../domain/order.dart';
 import 'order_confirmation_page.dart'
     show OrderConfirmationPage, OrderSummaryCard;
 
-// Slides in like Order Placed, so the X animates in view.
-Route<void> orderCancelledRoute(OrderCancelledPage page) =>
-    PageRouteBuilder<void>(
-      transitionDuration: const Duration(milliseconds: 300),
-      reverseTransitionDuration: const Duration(milliseconds: 250),
-      pageBuilder: (context, animation, secondary) => page,
-      transitionsBuilder: (context, animation, secondary, child) =>
-          SlideTransition(
-            position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
-                .animate(
-                  CurvedAnimation(
-                    parent: animation,
-                    curve: Curves.easeOutCubic,
-                    reverseCurve: Curves.easeInCubic,
-                  ),
-                ),
-            child: child,
+// Slides in like Order Placed, so the X animates in view. Payment Failed
+// slides in the same way.
+Route<void> orderCancelledRoute(Widget page) => PageRouteBuilder<void>(
+  transitionDuration: const Duration(milliseconds: 300),
+  reverseTransitionDuration: const Duration(milliseconds: 250),
+  pageBuilder: (context, animation, secondary) => page,
+  transitionsBuilder: (context, animation, secondary, child) => SlideTransition(
+    position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
+        .animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
           ),
-    );
+        ),
+    child: child,
+  ),
+);
 
 class OrderCancelledPage extends StatefulWidget {
   const OrderCancelledPage({
@@ -98,9 +97,8 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          several
-              ? 'No payment was taken, as these orders were pay at pickup.'
-              : 'No payment was taken, as this order was pay at pickup.',
+          cancelPaymentNote(cancelled),
+          key: const ValueKey('order-cancelled-payment'),
           textAlign: TextAlign.center,
           style: muted,
         ),
@@ -139,7 +137,7 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
                           animation: _cross,
                           builder: (context, _) => CustomPaint(
                             key: const ValueKey('order-cancelled-mark'),
-                            painter: _CrossPainter(
+                            painter: CrossMarkPainter(
                               progress: _cross.value,
                               circleColor: colors.error,
                               crossColor: colors.onError,
@@ -178,9 +176,10 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
   }
 }
 
-// Draws the two strokes of the X one after the other.
-class _CrossPainter extends CustomPainter {
-  const _CrossPainter({
+// Draws the two strokes of the X one after the other. Also used by Payment
+// Failed.
+class CrossMarkPainter extends CustomPainter {
+  const CrossMarkPainter({
     required this.progress,
     required this.circleColor,
     required this.crossColor,
@@ -216,7 +215,7 @@ class _CrossPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CrossPainter oldDelegate) =>
+  bool shouldRepaint(CrossMarkPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.circleColor != circleColor ||
       oldDelegate.crossColor != crossColor;
