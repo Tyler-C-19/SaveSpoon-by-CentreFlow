@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAQ – SaveSpoon</title>
+  <meta name="description" content="Answers to common questions about SaveSpoon, the campus surplus-food app by Group CentreFlow.">
+  <meta name="theme-color" content="#FBF8F1">
+  <link rel="icon" type="image/png" href="../favicon.png">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="preload" href="../fonts/roboto-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    // Follows the device's light or dark setting unless a choice was saved with the button.
+    (function () {
+      var theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      try {
+        var saved = localStorage.getItem('savespoon-theme');
+        if (saved === 'dark' || saved === 'light') theme = saved;
+      } catch (e) {}
+      document.documentElement.setAttribute('data-theme', theme);
+      // The phone's status bar takes the page colour.
+      if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0C1410');
+      document.documentElement.className += ' js';
+      // Arriving from another page of this site with a page change: the entrance
+      // animation is left out, since the page change already animates.
+      window.addEventListener('pagereveal', function (event) {
+        if (event.viewTransition) document.documentElement.className += ' from-page';
+      });
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="ended" id="ended" role="note" hidden>
+    <strong>SaveSpoon is no longer maintained.</strong>
+    The app may still open, but it can no longer connect: its server is not run by the
+    team any more. Please don't download it or sign in.
+  </div>
+
+  <header class="site-header">
+    <div class="container">
+      <a class="wordmark" href="../">
+        <img src="../mark.png" alt="" width="32" height="32">
+        SaveSpoon
+      </a>
+      <nav aria-label="Main">
+        <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+        </button>
+        <ul class="nav-links" id="nav-links">
+          <li><a href="../">Home</a></li>
+          <li><a href="../#how">How it works</a></li>
+          <li class="nav-optional"><a href="../#goals">Goals</a></li>
+          <li class="nav-optional"><a href="../#team">Team</a></li>
+          <li><a href="../faq/" aria-current="page">FAQ</a></li>
+          <li><a href="../terms/">Terms</a></li>
+          <li><a href="../privacy/">Privacy</a></li>
+        </ul>
+      </nav>
+      <button class="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="nav-cta" href="../#download">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="legal-hero faq-hero">
+      <div class="container">
+        <p class="eyebrow">FAQ</p>
+        <h1>Questions and Answers</h1>
+        <p class="updated">Last updated: 17 December 2026</p>
+        <p class="faq-intro">Ordering, paying, selling and installing, in short. Tap a question to see its answer.</p>
+      </div>
+    </div>
+
+    <div class="container legal-layout">
+      <nav class="toc" aria-label="Questions">
+        <p class="toc-title">Questions</p>
+        <ol>
+          <li><a href="#what-is-savespoon">What is SaveSpoon?</a></li>
+          <li><a href="#who-can-sell">Who can sell?</a></li>
+          <li><a href="#ordering-and-pickup">Ordering and pickup</a></li>
+          <li><a href="#paying">Paying</a></li>
+          <li><a href="#cancelling-and-refunds">Cancelling and refunds</a></li>
+          <li><a href="#halal-and-allergens">Halal and allergens</a></li>
+          <li><a href="#installing">Installing the app</a></li>
+          <li><a href="#your-data">Your data</a></li>
+        </ol>
+        <p class="toc-other" data-ended-text="SaveSpoon has stopped, and the team's email address is no longer in use.">Still have a question? Email <a href="mailto:support@savespoon.com">support@savespoon.com</a></p>
+      </nav>
+
+      <div class="faq-list">
+        <details class="faq-item" id="what-is-savespoon">
+          <summary>What is SaveSpoon?</summary>
+          <div class="faq-answer">
+            <p>
+              SaveSpoon is an Android app for surplus food on campus. Vendors list food they made
+              today but haven't sold yet, at a lower price. You find it by searching, filtering or
+              looking on the map, order it in the app and collect it from the stall.
+            </p>
+            <p>It is a student project by Group CentreFlow at UTM, not a registered business.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="who-can-sell">
+          <summary>Who can sell on SaveSpoon, and what is the verified badge?</summary>
+          <div class="faq-answer">
+            <p>
+              Campus food vendors. Choose Vendor when you sign up, then set up your business
+              profile: your stall name, a contact number, your pickup address and its pin on the
+              map. You can add up to 3 photos of your stall, which customers see on your stall page.
+            </p>
+            <p>
+              The verified badge shows that the SaveSpoon team has checked the stall's name,
+              pickup location and contact number. It is not a check of the food. Vendors without
+              it can still sell. Every vendor is responsible for the food they list and for
+              its allergen and halal details, as the <a href="../terms/#vendors">Terms of Use</a> explain.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="ordering-and-pickup">
+          <summary>How do I order and collect my food?</summary>
+          <div class="faq-answer">
+            <p>
+              Search by food or stall, filter by category, halal or price, or look on the map. Open
+              an item to check its price, allergens, halal status and pickup time, then add it to
+              your cart and check out. Stock is only taken when you place the order, so an item can
+              sell out while it's in your cart.
+            </p>
+            <p>
+              The vendor confirms your order and the app lets you know. Go to the stall within the
+              pickup time and show your order's QR code. The vendor scans it to confirm you have
+              collected.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="paying">
+          <summary>How do I pay?</summary>
+          <div class="faq-answer">
+            <p>
+              Pay the vendor at the stall when you collect your food. Every vendor takes this.
+            </p>
+            <p>
+              Vendors can also accept card payment in the app, but it runs in Stripe's test mode, because SaveSpoon
+              is a student project: no real money is taken and real cards are declined. It is there
+              to show how online payment would work. SaveSpoon never sees or stores card numbers.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="cancelling-and-refunds">
+          <summary>Can I cancel an order, and how do refunds work?</summary>
+          <div class="faq-answer">
+            <p>
+              You can cancel an order in the app until its pickup time starts. If pickup has already
+              started when you order, you still have 5 minutes. Once pickup has ended, the order can
+              no longer be cancelled. The order shows the time you can cancel until, and you can
+              cancel up to 5 times in 24 hours.
+            </p>
+            <p>
+              If you were going to pay at pickup, there is nothing to refund. A test card payment
+              is refunded in test mode when the order is cancelled, whether you or the vendor
+              cancelled it. No real money moves either way.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="halal-and-allergens">
+          <summary>Is the food halal? What about allergens?</summary>
+          <div class="faq-answer">
+            <p>
+              Every listing shows whether it is halal and which allergens it contains. This comes
+              from the vendor. We don't check or certify it. Vendors can ask SaveSpoon AI to suggest
+              allergens, and they must check the suggestions before posting.
+            </p>
+            <p>
+              If you have an allergy or a dietary need, ask the vendor before you eat. If a listing
+              looks wrong, you can report it in the app.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="installing">
+          <summary>How do I install the app?</summary>
+          <div class="faq-answer">
+            <p data-ended-text="SaveSpoon has stopped, so the app can no longer be downloaded here.">
+              SaveSpoon is for Android only and is not on Google Play.
+              <a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest" target="_blank" rel="noopener">Download the latest version</a>
+              from GitHub and open the file. When your phone asks, allow installs from your
+              browser, then tap Install.
+            </p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="your-data">
+          <summary>What data does SaveSpoon keep?</summary>
+          <div class="faq-answer">
+            <p>
+              Only what the app needs to work, such as your account details, a vendor's business
+              details and photos, listings, carts, orders, favourites, reports and notifications.
+              Your location is used only for a Nearest search and isn't stored. Test card details go
+              to Stripe, not to us.
+              We don't sell your data or show ads, and this website has no cookies or trackers.
+            </p>
+            <p>
+              You can delete your account in the app at My Profile &gt; Delete Account. Some time
+              after <span data-ended-text="its web address">the savespoon.com domain</span> expires in November 2027, the team plans to delete all stored data. The
+              <a href="../privacy/">Privacy Policy</a> has the full details.
+            </p>
+          </div>
+        </details>
+
+        <div class="legal-end">
+          <a class="btn btn-primary" href="../terms/">Read the Terms of Use</a>
+          <a class="btn btn-outline" href="../privacy/">Read the Privacy Policy</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="wordmark" href="../"><img src="../mark.png" alt="" width="32" height="32"> SaveSpoon</a>
+          <p>A student project by Group CentreFlow, UTM. Not a registered business.</p>
+        </div>
+        <div>
+          <p class="footer-title">Legal</p>
+          <ul class="footer-list">
+            <li><a href="../terms/">Terms of Use</a></li>
+            <li><a href="../privacy/">Privacy Policy</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="footer-title">Project</p>
+          <ul class="footer-list">
+            <li><a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow" target="_blank" rel="noopener">GitHub</a></li>
+            <li data-ended="remove"><a href="mailto:support@savespoon.com">support@savespoon.com</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-bottom">© <span id="year">2026</span> Group CentreFlow</p>
+      <p class="un-note">
+        We support the <a href="https://www.un.org/sustainabledevelopment/" target="_blank" rel="noopener">Sustainable Development Goals</a>.
+        The content of this publication has not been approved by the United Nations and does not
+        reflect the views of the United Nations or its officials or Member States.
+        The SDG icons are used under the <a href="https://unsdg.un.org/resources/guidelines-use-sdg-logo-including-colour-wheel-and-17-icons" target="_blank" rel="noopener">UN guidelines</a>.
+      </p>
+    </div>
+  </footer>
+
+  <script src="../script.js"></script>
+</body>
+</html>

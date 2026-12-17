@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": null,
+  "cleanUrls": true,
+  "trailingSlash": true,
+  "rewrites": [
+    { "source": "/p/:code([A-Za-z0-9]{6})", "destination": "/p/" },
+    { "source": "/p/:code([A-Za-z0-9]{6})/", "destination": "/p/" }
+  ]
+}
