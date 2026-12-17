@@ -50,6 +50,8 @@ const orderSchema = new mongoose.Schema(
     arriveAround: { type: Date },
     arriveChanges: { type: Number, min: 0 },
     pickupCode: { type: String },
+    // When the stall marked it collected.
+    completedAt: { type: Date },
     paymentMethod: { type: String, enum: PAYMENT_METHODS },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES },
     // One Stripe PaymentIntent covers every order of a card checkout.

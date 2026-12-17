@@ -18,6 +18,7 @@ import '../../domain/order.dart';
 import '../../../payments/domain/payment.dart';
 import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
+import '../widgets/collected_tick.dart';
 import '../widgets/fold_switcher.dart';
 import '../widgets/order_card.dart';
 import '../widgets/order_status_chip.dart';
@@ -44,6 +45,16 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
   bool _savingArrival = false;
   // The last orders push seen, so a new one reloads the page at once.
   int? _seenVersion;
+  // The order was still to collect when this page showed it, so a collect
+  // now plays the Collected tick. Opened already collected, there is no
+  // tick: the Collected pill says it.
+  late bool _wasOpen = _isOpen(widget.initial);
+  bool _collectedLive = false;
+
+  static bool _isOpen(Order? order) =>
+      order != null &&
+      order.status != 'completed' &&
+      order.status != 'cancelled';
 
   final ScrollController _scroll = ScrollController();
   // Where the QR sits, to tell whether it's on screen.
@@ -79,6 +90,8 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
         if (!mounted) return;
       }
       setState(() {
+        if (_wasOpen && order.status == 'completed') _collectedLive = true;
+        _wasOpen = _isOpen(order);
         _order = order;
         _error = null;
         _loaded = true;
@@ -237,6 +250,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
               order: order,
               scroll: _scroll,
               qrKey: _qrKey,
+              collectedLive: _collectedLive,
               arrival: _loaded && order.canSetArrivalAt(DateTime.now())
                   ? _ArrivalField(
                       order: order,
@@ -269,12 +283,14 @@ class _Details extends StatelessWidget {
     required this.order,
     required this.scroll,
     required this.qrKey,
+    this.collectedLive = false,
     this.cancel,
     this.arrival,
   });
 
   final ScrollController scroll;
   final GlobalKey qrKey;
+  final bool collectedLive;
 
   final Order order;
   final Widget? cancel;
@@ -373,6 +389,14 @@ class _Details extends StatelessWidget {
                     stallName: order.stallName,
                     items: order.qrItems,
                   ),
+                )
+              : order.status == 'completed' && collectedLive
+              // Where the QR was, a green tick, so collected doesn't look
+              // like cancelled.
+              ? Padding(
+                  key: const ValueKey('pickup-qr-collected'),
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: const CollectedTick(),
                 )
               : const SizedBox(
                   key: ValueKey('pickup-qr-none'),

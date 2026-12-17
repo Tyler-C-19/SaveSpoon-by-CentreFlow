@@ -349,6 +349,19 @@ function refundLine(orders) {
   return ` RM ${amount.toFixed(2)} will be refunded to your card.`;
 }
 
+// The stall marked the customer's orders collected. Always pushed, like Order confirmed,
+// then the customer's phones reload, so the pickup QR folds away.
+async function pickupVerified(orders) {
+  if (!orders.length) return [];
+  const saved = await deliver(customerEntries(orders, (list) => ({
+    type: 'pickup_verified',
+    title: 'Pickup verified',
+    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food!`,
+  })));
+  await resync(orders.map((order) => order.customer));
+  return saved;
+}
+
 async function vendorCancelled(orders) {
   if (!orders.length) return [];
   const saved = await deliver(customerEntries(orders, (list) => {
@@ -505,6 +518,7 @@ module.exports = {
   orderCancelled,
   orderConfirmed,
   vendorCancelled,
+  pickupVerified,
   stockRunningLow,
   itemChanged,
   favouriteBack,

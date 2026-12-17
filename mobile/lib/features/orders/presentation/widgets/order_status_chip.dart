@@ -31,7 +31,8 @@ class OrderStageStyle {
         border: colors.primary,
       ),
       OrderStage.completed => OrderStageStyle(
-        label: 'Completed',
+        // "Collected": the stall marked it collected.
+        label: 'Collected',
         background: colors.primary,
         foreground: colors.onPrimary,
       ),

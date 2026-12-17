@@ -137,6 +137,10 @@ class VendorOrder {
 
   bool canCancelAt(DateTime now) => canCancel && isActiveAt(now);
 
+  // Mark Collected works on any open order, even once its pickup
+  // has ended (the dialog then warns).
+  bool get canCollect => isOpen;
+
   OrderStage stageAt(DateTime now) {
     switch (status) {
       case 'completed':

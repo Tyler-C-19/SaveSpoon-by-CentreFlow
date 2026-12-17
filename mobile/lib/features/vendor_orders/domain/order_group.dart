@@ -89,6 +89,11 @@ class OrderGroup {
       if (order.canCancelAt(now)) order,
   ];
 
+  List<VendorOrder> get collectable => [
+    for (final order in orders)
+      if (order.canCollect) order,
+  ];
+
   // The chip for the whole group: one stage when every order shares it,
   // otherwise the stage of the order still needing the most attention.
   OrderStage stageAt(DateTime now) {

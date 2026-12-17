@@ -12,6 +12,7 @@ import '../../../notifications/presentation/providers/notifications_controller.d
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../domain/pickup_link.dart';
+import 'collected_tick.dart';
 import 'fold_switcher.dart';
 
 // The pickup QR drawn from [data] in the brand green with the SaveSpoon logo
@@ -767,6 +768,10 @@ class _PickupQrSheetState extends State<PickupQrSheet> {
                         bordered: false,
                         items: order.qrItems,
                       )
+                    : order.status == 'completed'
+                    // The vendor scanned it: a green tick, not the grey
+                    // closed note.
+                    ? const CollectedTick(key: ValueKey('pickup-qr-collected'))
                     : _Closed(
                         key: const ValueKey('pickup-qr-closed'),
                         text: closedPickupText(order),

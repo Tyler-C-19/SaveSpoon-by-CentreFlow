@@ -11,7 +11,8 @@ const SAMPLE_ORDERS = [
   { customer: 0, title: 'Mee Goreng Mamak', quantity: 1, checkout: 1 },
   { customer: 0, title: 'Roti Jala (3 pcs) with Curry', quantity: 1, checkout: 1, arriveIn: 15 },
   { customer: 1, title: 'Mee Goreng Mamak', quantity: 2, status: 'confirmed', arriveIn: 30, card: true },
-  { customer: 0, title: 'Mee Goreng Mamak', quantity: 1 },
+  // Already collected at the counter today, so the demo shows Collected on both sides.
+  { customer: 0, title: 'Mee Goreng Mamak', quantity: 1, status: 'completed' },
   { customer: 1, title: 'Assorted Kuih Box', quantity: 2 },
   { customer: 0, title: 'Assorted Kuih Box', quantity: 1, status: 'confirmed' },
   { customer: 0, title: 'Nasi Campur Set', quantity: 1, daysAgo: 1, status: 'completed' },
@@ -47,10 +48,11 @@ function paymentOf({ card, status }, index, createdAt) {
   };
 }
 
-// Today's extras: a confirmed status and an arrival time the customer chose.
+// Today's extras: a confirmed or collected status and an arrival time the customer chose.
 function currentRound(fields, { status, arriveIn }) {
   const extra = {};
   if (status === 'confirmed') Object.assign(extra, { status, confirmedAt: new Date() });
+  if (status === 'completed') Object.assign(extra, { status, confirmedAt: new Date(), completedAt: new Date() });
   if (arriveIn != null) {
     Object.assign(extra, {
       arriveAround: new Date(fields.pickupStart.getTime() + arriveIn * MINUTE_MS),
@@ -66,6 +68,8 @@ function earlierDay(fields, daysAgo, status) {
   const cancelled = status === 'cancelled'
     ? { cancelledAt: new Date(createdAt.getTime() + HOUR_MS / 2), cancelledBy: 'customer', cancelReason: 'changed_mind' }
     : {};
+  // Collected half an hour into that day's pickup.
+  const collected = status === 'completed' ? { completedAt: new Date(pickupStart.getTime() + HOUR_MS / 2) } : {};
   return {
     ...fields,
     pickupStart,
@@ -73,6 +77,7 @@ function earlierDay(fields, daysAgo, status) {
     createdAt,
     status: status ?? 'pending',
     ...cancelled,
+    ...collected,
   };
 }
 

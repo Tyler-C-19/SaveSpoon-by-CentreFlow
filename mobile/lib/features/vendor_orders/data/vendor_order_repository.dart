@@ -23,6 +23,11 @@ class VendorOrderRepository {
 
   final ApiClient api;
 
+  // Goes up after an order is confirmed, cancelled or collected anywhere in
+  // the app, so a page underneath, such as the Orders tab behind an order's
+  // details, can catch up before the vendor comes back to it.
+  static final ValueNotifier<int> changed = ValueNotifier(0);
+
   static String _query(Map<String, String?> values) {
     final parts = [
       for (final entry in values.entries)
@@ -75,6 +80,28 @@ class VendorOrderRepository {
     return OrderGroup.fromJson(data['group'] as Map<String, dynamic>);
   }
 
+  // The order a pickup code opens at this stall. Throws with the
+  // reason shown to the vendor when there is none.
+  Future<String> findByCode(String code) async {
+    final data = await api.get(
+      '/api/orders/vendor/code/${Uri.encodeComponent(code)}',
+    );
+    return data['orderId'] as String;
+  }
+
+  // Mark Collected: one order, or every open item of its checkout.
+  Future<List<VendorOrder>> collect(
+    String orderId, {
+    bool wholeGroup = false,
+  }) async {
+    final data = await api.post(
+      '/api/orders/vendor/$orderId/collect',
+      body: {'wholeGroup': wholeGroup},
+    );
+    changed.value++;
+    return _orders(data['collected']);
+  }
+
   static List<VendorOrder> _orders(Object? items) => [
     for (final item in items as List? ?? const [])
       VendorOrder.fromJson(item as Map<String, dynamic>),
@@ -88,6 +115,7 @@ class VendorOrderRepository {
       '/api/orders/vendor/$orderId/confirm',
       body: {'wholeGroup': wholeGroup},
     );
+    changed.value++;
     return _orders(data['confirmed']);
   }
 
@@ -125,6 +153,7 @@ class VendorOrderRepository {
         'alsoSameItem': alsoSameItem,
       },
     );
+    changed.value++;
     return _orders(data['cancelled']);
   }
 }

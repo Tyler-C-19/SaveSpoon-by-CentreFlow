@@ -695,7 +695,9 @@ void main() {
       latest = _order(status: 'completed', code: null);
       await tester.pump(PickupQrSheet.refreshEvery);
       await tester.pumpAndSettle();
-      expect(find.text('This order has been collected.'), findsOneWidget);
+      // Collected shows the green tick, not the grey closed note.
+      expect(find.byKey(const ValueKey('pickup-qr-collected')), findsOneWidget);
+      expect(find.text('Collected!'), findsOneWidget);
     });
   });
 

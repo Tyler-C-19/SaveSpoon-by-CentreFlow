@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +10,7 @@ import '../../../listings/domain/listing.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
 import '../../../orders/presentation/widgets/order_status_chip.dart';
 import '../../../reports/domain/report_options.dart';
@@ -15,6 +18,7 @@ import '../../../reports/presentation/widgets/report_sheet.dart';
 import '../../data/vendor_order_repository.dart';
 import '../../domain/order_group.dart';
 import '../../domain/vendor_order.dart';
+import '../widgets/collect_dialog.dart';
 import '../widgets/today_summary.dart';
 import '../widgets/vendor_cancel_dialog.dart';
 import '../widgets/vendor_order_card.dart';
@@ -36,6 +40,17 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
   String? _busy;
   // Which bar button is running: 'confirm' or 'cancel'.
   String? _action;
+  // The running action has taken long enough to show a spinner. Quick ones
+  // show none, so the button doesn't change just before the bar does.
+  bool _slow = false;
+  Timer? _slowTimer;
+  static const Duration _spinnerAfter = Duration(milliseconds: 600);
+
+  @override
+  void dispose() {
+    _slowTimer?.cancel();
+    super.dispose();
+  }
 
   VendorOrderRepository get _repository => VendorOrderRepository.of(context);
 
@@ -84,20 +99,27 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
       _busy = key;
       _action = action;
     });
+    _slowTimer?.cancel();
+    _slowTimer = Timer(_spinnerAfter, () {
+      if (mounted) setState(() => _slow = true);
+    });
+    String message;
     try {
-      final message = await run();
-      if (mounted) _say(message);
+      message = await run();
     } on ApiException catch (e) {
-      if (mounted) _say(e.message);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busy = null;
-          _action = null;
-        });
-      }
+      message = e.message;
     }
+    // The page reloads before the buttons come back, so the order and its
+    // buttons change together, once.
     if (mounted) await _load();
+    _slowTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _action = null;
+      _slow = false;
+    });
+    _say(message);
   }
 
   static String _confirmed(int count) => count == 0
@@ -185,6 +207,37 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
         if (mounted && _busy == null) _load();
       });
     }
+  }
+
+  static String _collected(int count) => count == 0
+      ? 'Nothing was left to collect.'
+      : count == 1
+      ? 'Order collected.'
+      : '$count orders collected.';
+
+  // Mark Collected: one item, or with [wholeGroup] every open item
+  // of the checkout.
+  Future<void> _collect(
+    OrderGroup group,
+    List<VendorOrder> orders, {
+    bool wholeGroup = false,
+  }) async {
+    if (orders.isEmpty) return;
+    final ok = await showCollectDialog(
+      context,
+      orders: orders,
+      customerName: group.customerName,
+    );
+    if (!ok || !mounted) return;
+    await _run(
+      wholeGroup || !group.isGroup ? 'collect' : orders.first.id,
+      () async => _collected(
+        (await _repository.collect(
+          orders.first.id,
+          wholeGroup: wholeGroup,
+        )).length,
+      ),
+    );
   }
 
   @override
@@ -280,79 +333,179 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
   }
 
   // The order's main actions, pinned under the page like the pickup sheet's
-  // collect button: Confirm full width, then Cancel in red outline at the
-  // same height. A checkout's buttons act on all its open items.
+  // collect button: Mark Collected (or Confirm & Collect) full width, then
+  // Cancel in red outline at the same height, with Confirm beside it while
+  // anything is pending. A checkout's buttons act on all its open items.
   Widget? _actionBar(OrderGroup group) {
     final now = DateTime.now();
     final confirmable = group.confirmableAt(now);
     final cancellable = group.cancellableAt(now);
-    if (confirmable.isEmpty && cancellable.isEmpty) return null;
-    final colors = Theme.of(context).colorScheme;
+    final collectable = group.collectable;
+    if (confirmable.isEmpty && cancellable.isEmpty && collectable.isEmpty) {
+      return null;
+    }
+    final ended = endedPickup(collectable, now);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final all = group.isGroup;
     final key = all ? 'all' : group.first.id;
-    final running = _busy == key;
-    final enabled = _busy == null;
+    final running = _busy == key && _slow;
     const spinner = SizedBox.square(
       dimension: 18,
       child: CircularProgressIndicator(strokeWidth: 2),
     );
-    return SafeArea(
-      child: Padding(
-        key: ValueKey(
-          all ? 'vendor-details-all-actions' : 'vendor-details-single-actions',
+    // Labels shrink rather than wrap, so a pair keeps one height.
+    Widget label(String text) =>
+        FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
+    final confirmLabel = all
+        ? 'Confirm All (${confirmable.length})'
+        : 'Confirm Order';
+    final cancelLabel = all
+        ? 'Cancel All (${cancellable.length})'
+        : 'Cancel Order';
+    void onConfirm() =>
+        all ? _confirmAll(group) : _confirmOne(confirmable.first);
+    final cancel = OutlinedButton(
+      key: const ValueKey('vendor-details-cancel'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.error,
+        side: BorderSide(color: colors.error.withValues(alpha: 0.6)),
+      ),
+      onPressed: () =>
+          all ? _cancelAll(group) : _cancelOne(group, cancellable.first),
+      child: running && _action == 'cancel' ? spinner : label(cancelLabel),
+    );
+    final confirm = OutlinedButton(
+      key: const ValueKey('vendor-details-confirm'),
+      onPressed: onConfirm,
+      child: running && _action == 'confirm' ? spinner : label(confirmLabel),
+    );
+    final main = collectLabel(collectable, all: all);
+    // Under the main button: Cancel, with Confirm beside it while anything is
+    // still pending.
+    final Widget? secondary = cancellable.isNotEmpty && confirmable.isNotEmpty
+        ? Row(
+            children: [
+              Expanded(child: cancel),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: confirm),
+            ],
+          )
+        : cancellable.isNotEmpty
+        ? cancel
+        : confirmable.isNotEmpty
+        ? confirm
+        : null;
+    final buttons = Column(
+      // A new set of buttons, such as after Confirm, fades in as a whole.
+      key: ValueKey(
+        '$main|${confirmable.isEmpty ? '' : confirmLabel}|'
+        '${cancellable.isEmpty ? '' : cancelLabel}',
+      ),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          key: const ValueKey('vendor-details-collect'),
+          onPressed: () => all
+              ? _collect(group, collectable, wholeGroup: true)
+              : _collect(group, collectable),
+          icon: _busy == 'collect' && _slow
+              ? spinner
+              : const Icon(Icons.check_circle_outline),
+          label: Text(main),
         ),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          AppSpacing.md,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (confirmable.isNotEmpty)
-              FilledButton.icon(
-                key: const ValueKey('vendor-details-confirm'),
-                onPressed: enabled
-                    ? () => all
-                          ? _confirmAll(group)
-                          : _confirmOne(confirmable.first)
-                    : null,
-                icon: running && _action == 'confirm'
-                    ? spinner
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(
-                  all ? 'Confirm All (${confirmable.length})' : 'Confirm Order',
-                ),
-              ),
-            if (confirmable.isNotEmpty && cancellable.isNotEmpty)
-              const SizedBox(height: AppSpacing.sm),
-            if (cancellable.isNotEmpty)
-              OutlinedButton(
-                key: const ValueKey('vendor-details-cancel'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: colors.error,
-                  side: BorderSide(color: colors.error.withValues(alpha: 0.6)),
-                ),
-                onPressed: enabled
-                    ? () => all
-                          ? _cancelAll(group)
-                          : _cancelOne(group, cancellable.first)
-                    : null,
-                child: running && _action == 'cancel'
-                    ? spinner
-                    : Text(
-                        all
-                            ? 'Cancel All (${cancellable.length})'
-                            : 'Cancel Order',
+        if (secondary != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          secondary,
+        ],
+      ],
+    );
+    // While an action runs, the buttons keep their look but take no taps,
+    // so the bar doesn't flash grey and back.
+    return IgnorePointer(
+      ignoring: _busy != null,
+      child: SafeArea(
+        child: Padding(
+          key: ValueKey(
+            all
+                ? 'vendor-details-all-actions'
+                : 'vendor-details-single-actions',
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FoldSwitcher(
+                child: ended == null
+                    ? const SizedBox(
+                        key: ValueKey('vendor-details-not-ended'),
+                        width: double.infinity,
+                      )
+                    : Padding(
+                        key: const ValueKey('vendor-details-ended'),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.info_outline,
+                              size: 16,
+                              color: AppColors.textMuted,
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Pickup ended at '
+                                '${pickupEndLabel(context, ended)}. '
+                                'You can still mark it collected.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
               ),
-          ],
+              // Nothing slides or resizes: the old buttons fade out, then
+              // the new ones fade in where they were.
+              AnimatedSwitcher(
+                duration: _changeDuration(context),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: animation,
+                    curve: const Interval(0.5, 1, curve: Curves.easeInOut),
+                  ),
+                  child: child,
+                ),
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    for (final old in previous) IgnorePointer(child: old),
+                    ?current,
+                  ],
+                ),
+                child: buttons,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  // Slow enough to read as one calm change: half to fade out, half to fade in.
+  static const Duration _barChange = Duration(milliseconds: 560);
+
+  Duration _changeDuration(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) ? Duration.zero : _barChange;
 
   Widget _details(BuildContext context, OrderGroup group) {
     final theme = Theme.of(context);
@@ -478,6 +631,7 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
             showStatus: true,
             onConfirm: () => _confirmOne(order),
             onCancel: () => _cancelOne(group, order),
+            onCollect: () => _collect(group, [order]),
           ),
       ],
     );
@@ -510,6 +664,7 @@ class _ItemTile extends StatelessWidget {
     required this.showActions,
     required this.onConfirm,
     required this.onCancel,
+    required this.onCollect,
     this.showPrice = true,
     this.showStatus = true,
   });
@@ -523,6 +678,9 @@ class _ItemTile extends StatelessWidget {
   final bool showActions;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
+  // A checkout's confirmed item (or one past its pickup end) gets Collect
+  // where Confirm was.
+  final VoidCallback onCollect;
   final bool showPrice;
   final bool showStatus;
 
@@ -532,6 +690,7 @@ class _ItemTile extends StatelessWidget {
     final colors = theme.colorScheme;
     final canConfirm = showActions && order.canConfirmAt(now);
     final canCancel = showActions && order.canCancelAt(now);
+    final canCollect = showActions && !canConfirm && order.canCollect;
     final cancelled = order.status == 'cancelled';
 
     return Container(
@@ -565,6 +724,7 @@ class _ItemTile extends StatelessWidget {
                           OrderTitleRow(
                             key: ValueKey('vendor-item-title-${order.id}'),
                             stage: order.stageAt(now),
+                            animateChange: true,
                             chipMaxWidth: orderChipMaxWidth(box.maxWidth),
                             title: Text(
                               order.itemName,
@@ -641,12 +801,21 @@ class _ItemTile extends StatelessWidget {
                                     busy: busy,
                                     enabled: enabled,
                                     onCancel: canCancel ? onCancel : null,
-                                    onConfirm: canConfirm ? onConfirm : null,
+                                    onConfirm: canConfirm
+                                        ? onConfirm
+                                        : canCollect
+                                        ? onCollect
+                                        : null,
+                                    confirmLabel: canConfirm
+                                        ? 'Confirm'
+                                        : 'Collect',
                                     cancelKey: ValueKey(
                                       'vendor-item-cancel-${order.id}',
                                     ),
                                     confirmKey: ValueKey(
-                                      'vendor-item-confirm-${order.id}',
+                                      canConfirm
+                                          ? 'vendor-item-confirm-${order.id}'
+                                          : 'vendor-item-collect-${order.id}',
                                     ),
                                   ),
                                 ),

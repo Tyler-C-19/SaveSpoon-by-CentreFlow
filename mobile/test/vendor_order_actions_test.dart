@@ -54,6 +54,8 @@ class _Server {
 
   Map<String, dynamic>? group;
   final List<http.Request> requests = [];
+  // While set, actions wait for it, like a slow network.
+  Completer<void>? hold;
 
   http.Response respond(http.Request request) {
     requests.add(request);
@@ -93,7 +95,10 @@ Future<void> _open(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(
-    client: MockClient((request) async => server.respond(request)),
+    client: MockClient((request) async {
+      if (request.method == 'POST') await server.hold?.future;
+      return server.respond(request);
+    }),
   );
   await tester.pumpWidget(
     MultiProvider(
@@ -137,9 +142,12 @@ Map<String, dynamic> _checkout() => groupJson([
   ),
 ], key: 'checkout-1');
 
-// Confirm full width above Cancel, both the same height, in a bar pinned to
-// the bottom of the page.
+// Confirm & Collect full width, then Cancel and Confirm side by side under
+// it at the same height, in a bar pinned to the bottom of the page.
 void _expectActionBar(WidgetTester tester) {
+  final collect = tester.getRect(
+    find.byKey(const ValueKey('vendor-details-collect')),
+  );
   final cancel = tester.getRect(
     find.byKey(const ValueKey('vendor-details-cancel')),
   );
@@ -147,10 +155,14 @@ void _expectActionBar(WidgetTester tester) {
     find.byKey(const ValueKey('vendor-details-confirm')),
   );
   final page = tester.view.physicalSize / tester.view.devicePixelRatio;
-  expect(confirm.width, greaterThan(page.width - 40), reason: 'full width');
+  expect(collect.width, greaterThan(page.width - 40), reason: 'full width');
+  expect(cancel.top, greaterThan(collect.bottom));
+  expect(confirm.top, moreOrLessEquals(cancel.top, epsilon: 0.5));
+  expect(confirm.left, greaterThan(cancel.right), reason: 'Cancel left');
   expect(cancel.width, moreOrLessEquals(confirm.width, epsilon: 0.5));
-  expect(cancel.height, moreOrLessEquals(confirm.height, epsilon: 0.5));
-  expect(cancel.top, greaterThan(confirm.bottom));
+  for (final button in [cancel, confirm]) {
+    expect(button.height, moreOrLessEquals(collect.height, epsilon: 0.5));
+  }
   expect(page.height - cancel.bottom, lessThan(40), reason: 'pinned low');
 }
 
@@ -192,13 +204,15 @@ void main() {
       findsNothing,
       reason: 'single orders use the page buttons',
     );
-    // Confirm Order full width in a bar under the page, like the pickup
-    // sheet's collect button, and Cancel Order under it in red outline at
-    // the same height.
     _expectActionBar(tester);
+    expect(find.text('Confirm & Collect'), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const ValueKey('vendor-details-collect'))),
+      isA<FilledButton>(),
+    );
     expect(
       tester.widget(find.byKey(const ValueKey('vendor-details-confirm'))),
-      isA<FilledButton>(),
+      isA<OutlinedButton>(),
     );
     expect(
       tester.widget(find.byKey(const ValueKey('vendor-details-cancel'))),
@@ -272,7 +286,12 @@ void main() {
     expect(cancelO3.bottom, moreOrLessEquals(photo.bottom, epsilon: 1));
     // Only the box's padding, border and gap below it under the photo.
     expect(tile.bottom - photo.bottom, lessThanOrEqualTo(17.5));
-    expect(tile.right - cancelO3.right, lessThan(16));
+    // A confirmed item has Collect where Confirm was, at the right.
+    final collectO3 = tester.getRect(
+      find.byKey(const ValueKey('vendor-item-collect-o3')),
+    );
+    expect(tile.right - collectO3.right, lessThan(16));
+    expect(cancelO3.right, lessThan(collectO3.left));
     // Small buttons: drawn 28 px tall (compact density takes 8 off).
     // The drawn button, inside its larger tap area.
     final drawn = tester.getRect(
@@ -372,6 +391,16 @@ void main() {
     _expectActionBar(tester);
     expect(find.text('Cancel All (3)'), findsOneWidget);
     expect(find.text('Confirm All (2)'), findsOneWidget);
+    // The last item scrolls up clear of the bar.
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    final bar = tester.getRect(
+      find.byKey(const ValueKey('vendor-details-bar')),
+    );
+    final last = tester.getRect(
+      find.byKey(const ValueKey('vendor-item-cancel-o3')),
+    );
+    expect(last.bottom, lessThanOrEqualTo(bar.top));
     // Each item keeps its own small buttons.
     final item = tester.getRect(
       find.byKey(const ValueKey('vendor-item-cancel-o1')),
@@ -380,6 +409,124 @@ void main() {
       find.byKey(const ValueKey('vendor-details-cancel')),
     );
     expect(item.height, lessThan(cancel.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a quick action shows no spinner; a slow one shows it', (
+    tester,
+  ) async {
+    final server = _Server(groupJson([vendorOrderJson()]));
+    await _open(tester, server);
+    final bar = find.byKey(const ValueKey('vendor-details-bar'));
+    Finder spinnerInBar() => find.descendant(
+      of: bar,
+      matching: find.byType(CircularProgressIndicator),
+    );
+
+    server.hold = Completer<void>();
+    await tester.tap(find.text('Confirm Order'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(spinnerInBar(), findsNothing);
+    expect(find.text('Confirm Order'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(spinnerInBar(), findsOneWidget, reason: 'slow by now');
+
+    server.hold!.complete();
+    server.hold = null;
+    await tester.pumpAndSettle();
+    expect(spinnerInBar(), findsNothing);
+    expect(find.text('Order confirmed.'), findsOneWidget);
+  });
+
+  testWidgets('after Confirm All the buttons fade across without moving', (
+    tester,
+  ) async {
+    final server = _Server(
+      groupJson([
+        vendorOrderJson(id: 'o1'),
+        vendorOrderJson(id: 'o2', item: 'Teh Tarik'),
+      ], key: 'checkout-1'),
+    );
+    await _open(tester, server);
+    expect(find.text('Confirm & Collect All (2)'), findsOneWidget);
+    final collect = tester.getRect(
+      find.byKey(const ValueKey('vendor-details-collect')),
+    );
+    final half = tester.getRect(
+      find.byKey(const ValueKey('vendor-details-cancel')),
+    );
+    expect(half.width, lessThan(collect.width / 2));
+
+    server.group = groupJson([
+      vendorOrderJson(id: 'o1', status: 'confirmed'),
+      vendorOrderJson(id: 'o2', item: 'Teh Tarik', status: 'confirmed'),
+    ], key: 'checkout-1');
+    await tester.tap(find.text('Confirm All (2)'));
+    await tester.pump();
+    // Running: the buttons keep their look (no grey flash) but take no taps.
+    for (final key in ['vendor-details-collect', 'vendor-details-cancel']) {
+      final button = tester.widget<ButtonStyleButton>(
+        find.byKey(ValueKey(key)).first,
+      );
+      expect(button.onPressed, isNotNull, reason: key);
+    }
+    await tester.pump();
+    final icon = tester.getRect(find.byIcon(Icons.check_circle_outline).first);
+    // The old label fades out before the new one fades in: never both.
+    double opacityOf(String text) {
+      final fade = tester.widget<FadeTransition>(
+        find
+            .ancestor(
+              of: find.text(text),
+              matching: find.byType(FadeTransition),
+            )
+            .first,
+      );
+      return fade.opacity.value;
+    }
+
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      // Nothing slides or stretches on the way: each Cancel is the old half
+      // width or the new full width, and the old set's icon stays put.
+      for (final rect
+          in tester
+              .widgetList(find.byKey(const ValueKey('vendor-details-cancel')))
+              .map((w) => tester.getRect(find.byWidget(w)))) {
+        expect(
+          (rect.width - half.width).abs() < 0.5 ||
+              (rect.width - collect.width).abs() < 0.5,
+          isTrue,
+          reason: '$rect',
+        );
+      }
+      if (find.text('Confirm & Collect All (2)').evaluate().isNotEmpty) {
+        expect(
+          tester.getRect(find.byIcon(Icons.check_circle_outline).first),
+          icon,
+        );
+      }
+      if (find.text('Confirm & Collect All (2)').evaluate().isNotEmpty &&
+          find.text('Mark All Collected (2)').evaluate().isNotEmpty) {
+        final both = [
+          opacityOf('Confirm & Collect All (2)'),
+          opacityOf('Mark All Collected (2)'),
+        ];
+        expect(
+          both.where((o) => o > 0),
+          hasLength(lessThan(2)),
+          reason: '$both',
+        );
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vendor-details-confirm')), findsNothing);
+    expect(find.text('Mark All Collected (2)'), findsOneWidget);
+    final full = tester.getRect(
+      find.byKey(const ValueKey('vendor-details-cancel')),
+    );
+    expect(full.width, moreOrLessEquals(collect.width, epsilon: 0.5));
+    expect(full.top, moreOrLessEquals(half.top, epsilon: 0.5));
     expect(tester.takeException(), isNull);
   });
 

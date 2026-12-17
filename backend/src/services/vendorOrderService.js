@@ -15,6 +15,11 @@ const TIME_ZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ORDER_NOT_FOUND = { status: 404, error: "We couldn't find this order." };
+const NO_ORDER_FOR_CODE = {
+  status: 404,
+  code: 'NO_ORDER_FOR_CODE',
+  error: 'No open order with this code at your stall.',
+};
 
 const PUBLIC_FIELDS = [
   '_id', 'listing', 'checkoutId', 'itemName', 'category', 'imageThumbUrl', 'stallName', 'pickupAddress',
@@ -280,6 +285,51 @@ async function confirmAllPending({ vendorId, listingId = null, now = new Date() 
   return { confirmed: confirmed.map((item) => publicOrder(item, now)) };
 }
 
+// The order a scanned or typed pickup code opens, searching this stall only. A code is
+// only unique among a stall's open orders, so an open order wins, then the latest one still to
+// collect after its pickup ended, then the latest collected or cancelled one, to say so.
+async function findByCode({ vendorId, code, now = new Date() }) {
+  const found = await Order.find(
+    { vendor: vendorId, pickupCode: code, paymentStatus: { $nin: HIDDEN_FROM_VENDOR } },
+    'status pickupEnd',
+    { sort: { pickupEnd: -1, _id: -1 }, limit: 20 }
+  );
+  const order = found.find((item) => isOpen(item, now))
+    ?? found.find((item) => OPEN_STATUSES.includes(item.status))
+    ?? found.find((item) => item.status === 'completed')
+    ?? found[0];
+  if (!order) return { problem: NO_ORDER_FOR_CODE };
+  if (!OPEN_STATUSES.includes(order.status)) return { problem: closedProblem(order, now) ?? NO_ORDER_FOR_CODE };
+  return { orderId: String(order._id), pickupEnded: !isOpen(order, now) };
+}
+
+function collectOne(vendorId, orderId, now) {
+  return Order.findOneAndUpdate(
+    { _id: orderId, vendor: vendorId, status: { $in: OPEN_STATUSES } },
+    { $set: { status: 'completed', completedAt: now } },
+    { returnDocument: 'after' }
+  );
+}
+
+// Mark Collected: from pending or confirmed, before, during or after the pickup window
+// (the app warns once it has ended). Collecting twice is harmless: nothing changes the second time.
+async function collectOrder({ vendorId, orderId, wholeGroup = false, now = new Date() }) {
+  const order = await findVendorOrder(vendorId, orderId);
+  if (!order) return { problem: ORDER_NOT_FOUND };
+  const targets = wholeGroup ? await groupOrders(vendorId, order) : [order];
+  const collected = [];
+  for (const target of targets.filter((item) => OPEN_STATUSES.includes(item.status))) {
+    const done = await collectOne(vendorId, target._id, now);
+    if (done) collected.push(done);
+  }
+  if (!collected.length && !wholeGroup) {
+    const latest = (await findVendorOrder(vendorId, order._id)) ?? order;
+    if (latest.status === 'cancelled') return { problem: closedProblem(latest, now) };
+  }
+  if (collected.length) notifications.inBackground(() => notifications.pickupVerified(collected));
+  return { collected: collected.map((item) => publicOrder(item, now)) };
+}
+
 // Stock goes back to the round the order came from. "Sold out" reverses the sale but leaves
 // nothing to order. An earlier round's sales record is corrected instead of today's stock.
 async function returnForVendor(order, reason) {
@@ -376,4 +426,6 @@ module.exports = {
   cancelAllToday,
   returnForVendor,
   cancelForVendor,
+  findByCode,
+  collectOrder,
 };
