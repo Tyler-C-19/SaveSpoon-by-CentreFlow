@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_stripe/flutter_stripe.dart' show Stripe;
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -33,6 +34,9 @@ import 'features/map/data/position_source.dart';
 import 'features/map/presentation/providers/user_location_provider.dart';
 
 void main() {
+  // Portrait only, the whole app.
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
   // Card payments only when the app was given a Stripe key.
   const cardSheet = stripePublishableKey == '' ? null : StripeCardSheet();
   if (cardSheet != null) Stripe.publishableKey = stripePublishableKey;
