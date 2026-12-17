@@ -301,6 +301,7 @@ IconData _iconFor(NotificationType type) => switch (type) {
   NotificationType.pickupReminder => Icons.alarm_outlined,
   NotificationType.favouriteBack => Icons.favorite_border,
   NotificationType.stockLow => Icons.inventory_2_outlined,
+  NotificationType.verification => Icons.verified,
   NotificationType.other => Icons.notifications_outlined,
 };
 

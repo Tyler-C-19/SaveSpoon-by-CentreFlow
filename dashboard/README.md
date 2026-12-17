@@ -1,16 +1,38 @@
-# React + Vite
+# SaveSpoon Admin Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The web dashboard for SaveSpoon administrators, built with React and Vite. It talks to the SaveSpoon API in `backend/`.
 
-Currently, two official plugins are available:
+## Run it locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Start the backend (`npm run dev` in `backend/`). By default it allows the dashboard at `http://localhost:5173`.
+2. In `dashboard/`, copy `.env.example` to `.env.local` and set `VITE_API_URL` to the API address, for example `http://localhost:5000`.
+3. Install and start:
 
-## React Compiler
+   ```
+   npm install
+   npm run dev
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+4. Open `http://localhost:5173` and log in with an admin account (created with `npm run create-admin` in `backend/`).
 
-## Expanding the ESLint configuration
+## Scripts
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the dashboard with hot reload |
+| `npm run build` | Builds the site into `dist/` |
+| `npm run preview` | Serves the built site |
+| `npm run lint` | Checks the code with ESLint |
+| `npm test` | Runs the Vitest tests |
+
+## Layout
+
+- `src/core/`: API client, admin session, theme and shared components
+- `src/features/auth/`: login page
+- `src/features/layout/`: top bar, sidebar and account menu
+- `src/features/overview/`: statistics, range switch, charts and the saved AI summary
+- `src/features/server/`: waking-up status and server details
+
+## Hosting
+
+Hosted on Vercel with `dashboard` as the project's Root Directory. `vercel.json` sends every path to the app and keeps the site out of search engines. Set `VITE_API_URL` in the Vercel project's Environment Variables.

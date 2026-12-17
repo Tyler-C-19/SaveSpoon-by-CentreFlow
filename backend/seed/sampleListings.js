@@ -28,6 +28,12 @@ function sampleListings([stall1, stall2, stall3]) {
       originalPrice: 3.5, discountedPrice: 2, quantityAvailable: 10, soldCount: 1,
       pickupStart: hoursFromNow(2), pickupEnd: hoursFromNow(4), allergens: ['gluten', 'milk'],
     }),
+    make(stall2, {
+      title: 'Mee Tarik', description: 'Hand-pulled noodles in chicken broth with spring onion',
+      category: 'Noodles', isHalal: true,
+      originalPrice: 9, discountedPrice: 5, quantityAvailable: 5,
+      pickupStart: hoursFromNow(2), pickupEnd: hoursFromNow(4), allergens: ['gluten'],
+    }),
     make(stall3, {
       title: 'Chicken Sandwich', description: 'Grilled chicken, lettuce and mayo',
       category: 'Snacks', isHalal: true,

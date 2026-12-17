@@ -5,14 +5,24 @@ enum NotificationType {
   pickupReminder('pickup_reminder'),
   favouriteBack('favourite_back'),
   stockLow('stock_low'),
+  verification('verification'),
   other('');
 
   const NotificationType(this.value);
 
   final String value;
 
-  static NotificationType from(String? value) => NotificationType.values
-      .firstWhere((type) => type.value == value, orElse: () => other);
+  // Server types shown like an existing one.
+  static const Map<String, NotificationType> _sameAs = {
+    'vendor_cancelled': orderCancelled,
+  };
+
+  static NotificationType from(String? value) =>
+      _sameAs[value] ??
+      NotificationType.values.firstWhere(
+        (type) => type.value == value,
+        orElse: () => other,
+      );
 }
 
 // Where a notification leads when it is tapped.
@@ -99,6 +109,7 @@ class NotificationPrefs {
 
   static const String orderAlerts = 'orderAlerts';
   static const String stockAlerts = 'stockAlerts';
+  static const String orderPlaced = 'orderPlaced';
   static const String itemChanges = 'itemChanges';
   static const String pickupReminders = 'pickupReminders';
   static const String favourites = 'favourites';

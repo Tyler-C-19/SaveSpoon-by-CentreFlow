@@ -5,7 +5,8 @@ const mongoose = require('mongoose');
 
 const SalesRecord = require('../src/models/SalesRecord');
 const { sampleListings } = require('../seed/sampleListings');
-const { sampleSalesRecords, SAMPLE_ROUNDS } = require('../seed/sampleSalesRecords');
+const { sampleSalesRecords, missingSampleRecords, SAMPLE_ROUNDS } = require('../seed/sampleSalesRecords');
+const { periodRange } = require('../src/services/salesInsightsService');
 
 const stalls = ['Warung Pak Din', 'Kafe Cendana', 'Roti Bakar Kak Ina'].map((stallName, index) => ({
   _id: new mongoose.Types.ObjectId(),
@@ -28,4 +29,30 @@ test('each sample round becomes a valid sales record for an earlier day', () => 
     assert.ok(record.pickupEnd < new Date(), 'earlier rounds have ended');
     assert.equal(new SalesRecord(record).validateSync(), undefined);
   }
+});
+
+test('the sample history is recent even for listings seeded on an earlier day', () => {
+  const now = new Date();
+  const seededEarlier = listings.map((item) => ({
+    ...item,
+    pickupStart: new Date(item.pickupStart.getTime() - 9 * 24 * 60 * 60 * 1000),
+    pickupEnd: new Date(item.pickupEnd.getTime() - 9 * 24 * 60 * 60 * 1000),
+  }));
+  const { from } = periodRange('30d', now);
+  for (const records of [sampleSalesRecords(listings, stalls, now), sampleSalesRecords(seededEarlier, stalls, now)]) {
+    const recent = records.filter((record) => record.pickupStart >= from);
+    assert.equal(recent.length, SAMPLE_ROUNDS.filter((round) => round.daysAgo < 30).length);
+    assert.ok(records.every((record) => record.pickupStart < periodRange('today', now).from), 'all before today');
+    // Every sample stall has some history, and one item has none (Mee Tarik).
+    assert.equal(new Set(recent.map((record) => String(record.vendor))).size, 3);
+    assert.ok(records.every((record) => record.itemName !== 'Mee Tarik'));
+  }
+});
+
+test('running the sales-records seed again adds only the rounds not saved yet', () => {
+  const records = sampleSalesRecords(listings, stalls);
+  assert.deepEqual(missingSampleRecords(records, []), records);
+  assert.deepEqual(missingSampleRecords(records, records), []);
+  const saved = records.slice(0, 5).map(({ listing, pickupStart }) => ({ listing, pickupStart }));
+  assert.equal(missingSampleRecords(records, saved).length, records.length - 5);
 });

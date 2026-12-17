@@ -79,7 +79,9 @@ test('preferences show only the switches for the role, on by default', async () 
   res = await call('/api/notifications/preferences', {
     token: signedInAs(makeUser('customer', { pickupReminders: false })),
   });
-  assert.deepEqual(res.body, { prefs: { itemChanges: true, pickupReminders: false, favourites: true } });
+  assert.deepEqual(res.body, {
+    prefs: { orderPlaced: true, itemChanges: true, pickupReminders: false, favourites: true },
+  });
 });
 
 test('saving preferences sets only the switches sent', async () => {

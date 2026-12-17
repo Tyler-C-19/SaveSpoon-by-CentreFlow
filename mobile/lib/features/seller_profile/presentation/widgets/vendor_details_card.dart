@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../domain/vendor_info.dart';
+import 'verified_badge.dart';
 
 // The stall on Food Details with its pickup and contact rows. Tapping the
 // stall opens the vendor pane; the picture fills in once the vendor info
@@ -65,8 +66,9 @@ class VendorDetailsCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Text(
+                    child: StallNameText(
                       stallName,
+                      verified: info?.verified ?? false,
                       style: theme.textTheme.titleSmall?.copyWith(
                         color: colors.primary,
                         fontWeight: FontWeight.w700,

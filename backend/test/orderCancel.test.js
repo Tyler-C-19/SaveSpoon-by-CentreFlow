@@ -316,7 +316,7 @@ test('fewer than 5 recent cancels still allows cancelling', async () => {
 test('GET /api/orders/:id says until when it can be cancelled and lists the rest of its checkout', async () => {
   const customer = makeUser('customer');
   const token = signedInAs(customer);
-  const { customer: owner, ...order } = orderRow(customer._id, { checkoutId: 'checkout-1' });
+  const { customer: owner, ...order } = orderRow(customer._id, { checkoutId: 'checkout-1', pickupCode: 'KMQ4PA' });
   const now = Date.now();
   const kuih = orderRow(customer._id, { itemName: 'Kuih', quantity: 1 });
   const started = orderRow(customer._id, { itemName: 'Teh Tarik', pickupStart: new Date(now - HOUR) });
@@ -354,11 +354,12 @@ test('GET /api/orders/:id shows no cancel time for a closed order', async () => 
   assert.equal(find.mock.callCount(), 0);
 });
 
+// Failed card payments aren't cancelled orders, so they stay out of it.
 test('the Cancelled tab holds only cancelled orders, newest placed first', () => {
   const customer = newId();
 
   assert.deepEqual(orderTabQuery('cancelled', customer), {
-    filter: { customer, status: 'cancelled' },
+    filter: { customer, status: 'cancelled', paymentStatus: { $ne: 'payment_failed' } },
     sort: { createdAt: -1, _id: -1 },
   });
 });

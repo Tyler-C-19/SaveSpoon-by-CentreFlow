@@ -5,9 +5,13 @@ const Listing = require('../models/Listing');
 const Cart = require('../models/Cart');
 const Favourite = require('../models/Favourite');
 const Notification = require('../models/Notification');
+const AdminAction = require('../models/AdminAction');
 const accountService = require('../services/accountService');
 const { removeQuietly } = require('./photoController');
 const listingPhotos = require('../services/listingPhotoService');
+const stallPhotos = require('../services/stallPhotoService');
+const reports = require('../services/reportService');
+const payments = require('../services/paymentService');
 const { isText } = require('../validators/authValidators');
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -45,7 +49,7 @@ async function getSummary(req, res) {
 
 async function deleteMe(req, res) {
   const { password, confirm } = req.body ?? {};
-  const user = await User.findById(req.user._id).select(passwordGuard.GUARD_FIELDS);
+  const user = await User.findById(req.user._id).select(`${passwordGuard.GUARD_FIELDS} +stripeCustomerId`);
 
   if (user.passwordHash) {
     if (!isText(password) || !password) return res.status(400).json({ error: 'Enter your password.' });
@@ -68,19 +72,30 @@ async function deleteMe(req, res) {
 
   // The user goes last, so a failure part-way leaves an account that can try again.
   let listingPhotoIds = [];
+  const stallPhotoIds = (summary.vendor?.photos ?? []).map((photo) => photo.imageId);
   if (summary.vendor) {
     listingPhotoIds = await Listing.distinct('imageId', { vendor: summary.vendor._id });
     const listingIds = await Listing.distinct('_id', { vendor: summary.vendor._id });
     await Favourite.deleteMany({ listing: { $in: listingIds } });
     await Listing.deleteMany({ vendor: summary.vendor._id });
+    // The verification history stays for the audit log with the stall's name, marked as a deleted
+    // account, but without the details it changed.
+    await AdminAction.updateMany(
+      { vendor: summary.vendor._id },
+      { $set: { vendorDeletedAt: new Date() }, $unset: { changes: 1 } }
+    );
     await Vendor.deleteOne({ _id: summary.vendor._id });
   }
   await Cart.deleteOne({ customer: user._id });
   await Favourite.deleteMany({ customer: user._id });
   await Notification.deleteMany({ user: user._id });
   await User.deleteOne({ _id: user._id });
+  await reports.markAccountDeleted({ userId: user._id, vendorId: summary.vendor?._id });
   if (user.photoId) await removeQuietly(user.photoId);
   for (const id of listingPhotoIds) await listingPhotos.removeQuietly(id);
+  for (const id of stallPhotoIds) await stallPhotos.removeQuietly(id);
+  // Also removes the saved cards kept at Stripe.
+  await payments.removeCustomerQuietly(user.stripeCustomerId);
 
   return res.json({ message: 'Your account has been deleted.' });
 }

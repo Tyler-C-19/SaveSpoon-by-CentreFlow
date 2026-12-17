@@ -23,6 +23,8 @@ String pickupRangeLabel(BuildContext context, DateTime start, DateTime end) {
   return '$day, ${time(start)} - ${time(end)}';
 }
 
+const String cardAcceptedLabel = 'Card Payment accepted';
+
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -243,6 +245,17 @@ class ListingCard extends StatelessWidget {
                               decoration: TextDecoration.lineThrough,
                             ),
                           ),
+                          // The stall takes Card Payment.
+                          if (listing.acceptsCard && unlisted == null) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            Icon(
+                              Icons.credit_card,
+                              key: const ValueKey('card-accepted-icon'),
+                              size: 18,
+                              color: colors.primary,
+                              semanticLabel: cardAcceptedLabel,
+                            ),
+                          ],
                         ],
                       ),
                     ),

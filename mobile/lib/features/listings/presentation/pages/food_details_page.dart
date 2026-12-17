@@ -9,11 +9,18 @@ import '../../../orders/data/order_repository.dart';
 import '../../../orders/domain/order.dart';
 import '../../../orders/domain/request_id.dart';
 import '../../../orders/presentation/widgets/confirm_order_dialog.dart';
+import '../../../payments/data/card_payments.dart';
+import '../../../payments/domain/payment.dart';
+import '../../../payments/presentation/card_checkout.dart';
+import '../../../payments/presentation/pages/payment_processing_page.dart';
+import '../../../payments/presentation/widgets/payment_method_picker.dart';
 import '../../../seller_profile/presentation/widgets/pickup_info_row.dart';
 import '../../../seller_profile/domain/vendor_info.dart';
 import '../../../seller_profile/presentation/widgets/vendor_details_card.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../../reports/domain/report_options.dart';
+import '../../../reports/presentation/widgets/report_menu_button.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../widgets/category_picker.dart';
@@ -21,6 +28,8 @@ import '../widgets/favourite_button.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/listing_image.dart';
 import 'photo_view_page.dart';
+import '../../../../core/widgets/page_messages.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 
 const String placeOrderFailed =
     "We couldn't place your order. Please try again.";
@@ -65,13 +74,18 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
     if (mounted) Navigator.of(context).pop(message);
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  // Gone when the customer leaves the page.
+  void _showMessage(
+    String message, {
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    PageMessages.show(
+      ScaffoldMessenger.of(context),
+      SnackBar(content: Text(message), duration: duration),
+    );
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool quiet = false}) async {
     final repository = context.read<ListingRepository>();
     try {
       final listing = await repository.fetchDetails(widget.listingId);
@@ -96,7 +110,7 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
         _leave(e.message);
       } else if (_listing == null) {
         setState(() => _error = e.message);
-      } else {
+      } else if (!quiet) {
         _showMessage(e.message);
       }
     }
@@ -108,17 +122,46 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
       return;
     }
     final status = e.statusCode;
+    // Stripe couldn't start the payment: say so, with Pay at Pickup as the
+    // way round. Nothing was ordered.
+    if (e.code == 'CARD_FAILED') {
+      _requestId = null;
+      _showMessage(e.message);
+      return;
+    }
     if (status == null || status >= 500) {
       _showMessage(fallback);
       return;
     }
     _requestId = null;
     _showMessage(e.message);
-    if (e.code == 'NOT_ENOUGH_STOCK') await _load();
+    // The stall stopped taking cards meanwhile: the page shows it.
+    if (e.code == 'NOT_ENOUGH_STOCK' || e.code == 'CARD_UNAVAILABLE') {
+      await _load();
+    }
+  }
+
+  // Card can pay when the stall takes it and the total is at least RM 2.00.
+  CardChoice? _cardChoice(Listing listing, double total) {
+    if (context.read<CardPayments?>() == null) return null;
+    if (!listing.acceptsCard) {
+      final stall = listing.stallName;
+      return CardChoice(
+        available: false,
+        note: stall == null || stall.isEmpty
+            ? 'This stall only takes Pay at Pickup.'
+            : '$stall only takes Pay at Pickup.',
+      );
+    }
+    if (total < minCardTotal) {
+      return const CardChoice(available: false, note: cardMinimumNote);
+    }
+    return const CardChoice(available: true);
   }
 
   Future<void> _orderNow(Listing listing) async {
-    final confirmed = await showConfirmOrderDialog(
+    final total = _quantity * listing.discountedPrice;
+    final method = await showConfirmOrderDialog(
       context,
       lines: [
         OrderLine(
@@ -130,24 +173,76 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
           pickup: pickupLabel(context, listing),
         ),
       ],
-      total: _quantity * listing.discountedPrice,
+      total: total,
+      card: _cardChoice(listing, total),
+      // Starts on the default from My Profile, or the method used last.
+      initialMethod:
+          context.read<CardPayments?>()?.startMethod ??
+          PaymentMethod.payAtPickup,
     );
-    if (!confirmed || !mounted) return;
+    if (method == null || !mounted) return;
 
     setState(() => _ordering = true);
     final requestId = _requestId ??= newRequestId();
+    final cardPayments = context.read<CardPayments?>();
+    // Card: the processing screen opens at once, before the order is made
+    // and the sheet opens, so nothing looks frozen.
+    final processing = method == PaymentMethod.card && cardPayments != null
+        ? ProcessingOverlay.show(context)
+        : null;
+    var tryAgain = false;
     try {
-      final order = await context.read<OrderRepository>().place(
+      final placed = await context.read<OrderRepository>().place(
         listingId: listing.id,
         quantity: _quantity,
         requestId: requestId,
+        paymentMethod: method,
       );
-      if (mounted) widget.onOrdered(context, [order]);
+      await cardPayments?.remember(method);
+      final payment = placed.payment;
+      if (payment == null || cardPayments == null) {
+        await processing?.close();
+        if (mounted) widget.onOrdered(context, placed.orders);
+        return;
+      }
+      // Paid or not, the next try is a new order.
+      _requestId = null;
+      if (!mounted) {
+        await processing?.close();
+        return;
+      }
+      final paid = await payByCard(
+        context,
+        cardPayments,
+        payment,
+        processing: processing,
+        onPaid: (orders) => widget.onOrdered(context, orders),
+      );
+      if (!mounted) return;
+      tryAgain = paid.tryAgain;
+      if (paid.outcome != CardPaymentOutcome.paid) {
+        // Payment Failed has already said why; this covers "still confirming".
+        // Reload quietly first, so a load error (the server may be away)
+        // never replaces the message before it can be read.
+        await _load(quiet: true);
+        if (mounted && paid.outcome == CardPaymentOutcome.stillConfirming) {
+          _showMessage(
+            paid.message ?? paymentStillConfirming,
+            duration: const Duration(seconds: 8),
+          );
+        }
+      }
     } on ApiException catch (e) {
+      await processing?.close();
       if (mounted) await _handleFailure(e, placeOrderFailed);
     } finally {
+      // Never left over a page, whatever went wrong.
+      processing?.close();
       if (mounted) setState(() => _ordering = false);
     }
+    // Try Again on Payment Failed opens the order dialog again.
+    final again = _listing;
+    if (tryAgain && mounted && again != null) await _orderNow(again);
   }
 
   Future<void> _addToCart(Listing listing) async {
@@ -174,6 +269,15 @@ class _FoodDetailsPageState extends State<FoodDetailsPage> {
               listingId: listing.id,
               size: 48,
               maxSize: kToolbarHeight,
+            ),
+          if (listing != null)
+            ReportMenuButton(
+              types: [
+                ReportType.listing,
+                if (listing.imageUrl != null) ReportType.listingPhoto,
+              ],
+              listingId: listing.id,
+              subject: reportSubject(listing.title, listing.stallName),
             ),
           const SizedBox(width: AppSpacing.xs),
         ],
@@ -332,154 +436,167 @@ class _Details extends StatelessWidget {
     final location = listing.pickupLocation;
     final phone = listing.vendorPhone;
 
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: SizedBox(
-            height: 200,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ListingImage(
-                  url: listing.imageUrl,
-                  placeholderUrl: listing.imageThumbUrl,
-                  category: listing.category,
-                  iconSize: 80,
-                ),
-                if (listing.imageUrl case final url?)
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      key: const ValueKey('open-photo'),
-                      onTap: () => openPhotoView(context, url, listing.title),
+    // Fades at the top and above the Order Now bar while there is more to
+    // scroll, like Order Placed.
+    return ScrollEdgeFade(
+      maskKey: const ValueKey('food-details-fade'),
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: SizedBox(
+              height: 200,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ListingImage(
+                    url: listing.imageUrl,
+                    placeholderUrl: listing.imageThumbUrl,
+                    category: listing.category,
+                    iconSize: 80,
+                  ),
+                  if (listing.imageUrl case final url?)
+                    Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: const ValueKey('open-photo'),
+                        onTap: () => openPhotoView(context, url, listing.title),
+                      ),
                     ),
-                  ),
-                if (badge != null)
+                  if (badge != null)
+                    Positioned(
+                      top: AppSpacing.md,
+                      left: 0,
+                      child: ListingRibbon(badge: badge, listing: listing),
+                    ),
                   Positioned(
-                    top: AppSpacing.md,
-                    left: 0,
-                    child: ListingRibbon(badge: badge, listing: listing),
+                    bottom: AppSpacing.sm,
+                    right: AppSpacing.sm,
+                    child: SavePill(listing: listing),
                   ),
-                Positioned(
-                  bottom: AppSpacing.sm,
-                  right: AppSpacing.sm,
-                  child: SavePill(listing: listing),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            listing.title,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                moneyLabel(listing.discountedPrice),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                moneyLabel(listing.originalPrice),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textMuted,
+                  decoration: TextDecoration.lineThrough,
+                ),
+              ),
+            ],
+          ),
+          if (description != null && description.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(description),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          VendorDetailsCard(
+            stallName: listing.stallName ?? '',
+            info: vendorInfo,
+            onTap: onShowVendor,
+            details: [
+              if (address != null)
+                PickupInfoRow(
+                  icon: Icons.location_on_outlined,
+                  label: 'Pickup address',
+                  value: address,
+                  note: DistanceLine(pin: location),
+                  actionLabel: directionsLabel,
+                  actionIcon: directionsIcon,
+                  actionKey: const ValueKey('details-find-on-maps'),
+                  onAction: location == null
+                      ? null
+                      : () => openDirections(
+                          lat: location.lat,
+                          lng: location.lng,
+                          placeId: listing.pickupPlaceId,
+                          address: address,
+                          context: context,
+                        ),
+                ),
+              if (phone != null)
+                PickupInfoRow(
+                  icon: Icons.phone_outlined,
+                  label: 'Contact',
+                  value: phone,
+                  actionLabel: 'Call',
+                  actionIcon: Icons.call_outlined,
+                  actionKey: const ValueKey('details-call'),
+                  onAction: () => callPhone(phone, context: context),
+                ),
+              // Shown once the app can take cards.
+              if (context.read<CardPayments?>() != null)
+                PickupInfoRow(
+                  key: const ValueKey('details-payment'),
+                  icon: Icons.payments_outlined,
+                  label: 'Payment methods',
+                  value: paymentMethodsText(acceptsCard: listing.acceptsCard),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Column(
+              children: [
+                _InfoRow(
+                  icon: Icons.schedule,
+                  label: 'Pickup time',
+                  value: pickupLabel(context, listing),
+                ),
+                _InfoRow(
+                  icon: Icons.inventory_2_outlined,
+                  label: 'Stock',
+                  value: '${listing.quantityAvailable} left',
+                  valueColor: listing.isLowStock ? AppColors.lowStock : null,
+                ),
+                _InfoRow(
+                  icon: categoryIcon(listing.category),
+                  label: 'Category',
+                  value: listing.category ?? 'Other',
+                ),
+                _InfoRow(
+                  icon: Icons.verified_outlined,
+                  label: 'Halal',
+                  value: listing.isHalal == true ? 'Yes' : 'No',
+                ),
+                _InfoRow(
+                  icon: Icons.info_outline,
+                  label: 'Allergens',
+                  value: listing.allergenSummary,
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Text(
-          listing.title,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              moneyLabel(listing.discountedPrice),
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: colors.primary,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              moneyLabel(listing.originalPrice),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.textMuted,
-                decoration: TextDecoration.lineThrough,
-              ),
-            ),
-          ],
-        ),
-        if (description != null && description.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          Text(description),
         ],
-        const SizedBox(height: AppSpacing.md),
-        VendorDetailsCard(
-          stallName: listing.stallName ?? '',
-          info: vendorInfo,
-          onTap: onShowVendor,
-          details: [
-            if (address != null)
-              PickupInfoRow(
-                icon: Icons.location_on_outlined,
-                label: 'Pickup address',
-                value: address,
-                note: DistanceLine(pin: location),
-                actionLabel: directionsLabel,
-                actionIcon: directionsIcon,
-                actionKey: const ValueKey('details-find-on-maps'),
-                onAction: location == null
-                    ? null
-                    : () => openDirections(
-                        lat: location.lat,
-                        lng: location.lng,
-                        placeId: listing.pickupPlaceId,
-                        address: address,
-                        context: context,
-                      ),
-              ),
-            if (phone != null)
-              PickupInfoRow(
-                icon: Icons.phone_outlined,
-                label: 'Contact',
-                value: phone,
-                actionLabel: 'Call',
-                actionIcon: Icons.call_outlined,
-                actionKey: const ValueKey('details-call'),
-                onAction: () => callPhone(phone, context: context),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Column(
-            children: [
-              _InfoRow(
-                icon: Icons.schedule,
-                label: 'Pickup time',
-                value: pickupLabel(context, listing),
-              ),
-              _InfoRow(
-                icon: Icons.inventory_2_outlined,
-                label: 'Stock',
-                value: '${listing.quantityAvailable} left',
-                valueColor: listing.isLowStock ? AppColors.lowStock : null,
-              ),
-              _InfoRow(
-                icon: categoryIcon(listing.category),
-                label: 'Category',
-                value: listing.category ?? 'Other',
-              ),
-              _InfoRow(
-                icon: Icons.verified_outlined,
-                label: 'Halal',
-                value: listing.isHalal == true ? 'Yes' : 'No',
-              ),
-              _InfoRow(
-                icon: Icons.info_outline,
-                label: 'Allergens',
-                value: listing.allergenSummary,
-              ),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

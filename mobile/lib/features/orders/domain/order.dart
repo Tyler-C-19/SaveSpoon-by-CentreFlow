@@ -1,3 +1,5 @@
+import '../../payments/domain/payment.dart';
+
 enum OrderTab {
   all('All'),
   upcoming('Upcoming'),
@@ -9,8 +11,16 @@ enum OrderTab {
   final String label;
 }
 
-// What the customer sees on the status chip.
-enum OrderStage { pending, confirmed, completed, cancelled, pickupEnded }
+// What the customer sees on the status chip. `paymentFailed`: a card checkout
+// that was never paid.
+enum OrderStage {
+  pending,
+  confirmed,
+  completed,
+  cancelled,
+  pickupEnded,
+  paymentFailed,
+}
 
 enum CancelReason {
   changedMind('changed_mind', 'Changed My Mind'),
@@ -49,6 +59,36 @@ class CheckoutItem {
   final bool canCancel;
 }
 
+// One item a pickup QR covers.
+class QrItem {
+  const QrItem({required this.itemName, required this.quantity});
+
+  factory QrItem.fromJson(Map<String, dynamic> json) => QrItem(
+    itemName: json['itemName'] as String,
+    quantity: json['quantity'] as int,
+  );
+
+  final String itemName;
+  final int quantity;
+}
+
+// What a cancel means for payment: "RM 9.00 will be refunded to your
+// card." for orders paid by card, otherwise that nothing was paid.
+String cancelPaymentNote(List<Order> orders) {
+  final paid = [
+    for (final order in orders)
+      if (order.paidByCard) order,
+  ];
+  if (paid.isNotEmpty) {
+    return refundSentence(
+      paid.fold<double>(0, (sum, order) => sum + order.totalPrice),
+    );
+  }
+  return orders.length > 1
+      ? 'No payment was taken, as these orders were pay at pickup.'
+      : noPaymentTaken;
+}
+
 class Order {
   const Order({
     required this.id,
@@ -69,6 +109,18 @@ class Order {
     this.pickupAddress,
     this.category,
     this.imageThumbUrl,
+    this.cancelledBy,
+    this.cancelReason,
+    this.arriveAround,
+    this.arrivalSavesLeft = 0,
+    this.pickupCode,
+    this.sameQrItems = const [],
+    this.paymentMethod,
+    this.paymentStatus,
+    this.paymentFailure,
+    this.refundedAt,
+    this.cardBrand,
+    this.cardLast4,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
@@ -93,6 +145,21 @@ class Order {
       for (final item in json['checkoutOrders'] as List? ?? const [])
         CheckoutItem.fromJson(item as Map<String, dynamic>),
     ],
+    cancelledBy: json['cancelledBy'] as String?,
+    cancelReason: json['cancelReason'] as String?,
+    arriveAround: _date(json['arriveAround']),
+    arrivalSavesLeft: json['arrivalSavesLeft'] as int? ?? 0,
+    pickupCode: json['pickupCode'] as String?,
+    sameQrItems: [
+      for (final item in json['sameQrOrders'] as List? ?? const [])
+        QrItem.fromJson(item as Map<String, dynamic>),
+    ],
+    paymentMethod: json['paymentMethod'] as String?,
+    paymentStatus: json['paymentStatus'] as String?,
+    paymentFailure: json['paymentFailure'] as String?,
+    refundedAt: _date(json['refundedAt']),
+    cardBrand: json['cardBrand'] as String?,
+    cardLast4: json['cardLast4'] as String?,
   );
 
   static DateTime? _date(Object? value) =>
@@ -117,8 +184,102 @@ class Order {
   final DateTime? cancelUntil;
   final int otherCancellable;
   final List<CheckoutItem> checkoutOrders;
+  final String? cancelledBy;
+  final String? cancelReason;
+  // When the customer said they'd arrive, inside the pickup window.
+  final DateTime? arriveAround;
+  // Sent with a single order only.
+  final int arrivalSavesLeft;
+  // One code per checkout per stall; the server sends it only while the order is open.
+  final String? pickupCode;
+  // Sent with a single order only: the other open items the same QR covers.
+  final List<QrItem> sameQrItems;
+
+  // Every item the QR covers, this one first.
+  List<QrItem> get qrItems => [
+    QrItem(itemName: itemName, quantity: quantity),
+    ...sameQrItems,
+  ];
+
+  // `pay_at_pickup` or `card`; null for older orders.
+  final String? paymentMethod;
+  final String? paymentStatus;
+  // Why a card payment failed: `declined`, `closed` or `timed_out`.
+  final String? paymentFailure;
+  // The paying card's brand ("visa") and last 4 digits, once paid.
+  final String? cardBrand;
+  final String? cardLast4;
+  final DateTime? refundedAt;
+
+  // "Card Declined", "Payment Timed Out" or "Incomplete Payment".
+  String get paymentFailureText => paymentFailureLabel(paymentFailure);
+
+  // "Paid", "Pay at Pickup", "Refund Pending", "Refunded" or "Payment Failed".
+  String get paymentLabelText => paymentLabel(paymentMethod, paymentStatus);
+
+  // "Pay at Pickup" or "Paid · Visa •••• 4242".
+  String get paymentLineText => paymentMethodLine(
+    paymentMethod,
+    paymentStatus,
+    cardBrand: cardBrand,
+    cardLast4: cardLast4,
+  );
+
+  bool get paidByCard => wasPaidByCard(paymentMethod, paymentStatus);
+
+  // A card checkout the customer never paid for.
+  bool get paymentFailed =>
+      status == 'cancelled' &&
+      (cancelledBy == 'system' || paymentStatus == 'payment_failed');
 
   bool get isOpen => status == 'pending' || status == 'confirmed';
+
+  bool get cancelledByStall => status == 'cancelled' && cancelledBy == 'vendor';
+
+  // "Sold out", "Vendor closing early", or null for no reason.
+  String? get stallReasonLabel => switch (cancelReason) {
+    'sold_out' => 'Sold out',
+    'closing_early' => 'Vendor closing early',
+    _ => null,
+  };
+
+  bool canSetArrivalAt(DateTime now) => isOpen && pickupEnd.isAfter(now);
+
+  bool showsPickupQrAt(DateTime now) =>
+      pickupCode != null && isOpen && pickupEnd.isAfter(now);
+
+  Order withArrival(DateTime? time, int savesLeft) => Order(
+    id: id,
+    itemName: itemName,
+    stallName: stallName,
+    quantity: quantity,
+    totalPrice: totalPrice,
+    pickupStart: pickupStart,
+    pickupEnd: pickupEnd,
+    status: status,
+    unitPrice: unitPrice,
+    createdAt: createdAt,
+    checkoutId: checkoutId,
+    cancelledAt: cancelledAt,
+    cancelUntil: cancelUntil,
+    otherCancellable: otherCancellable,
+    checkoutOrders: checkoutOrders,
+    pickupAddress: pickupAddress,
+    category: category,
+    imageThumbUrl: imageThumbUrl,
+    cancelledBy: cancelledBy,
+    cancelReason: cancelReason,
+    arriveAround: time,
+    arrivalSavesLeft: savesLeft,
+    pickupCode: pickupCode,
+    sameQrItems: sameQrItems,
+    paymentMethod: paymentMethod,
+    paymentStatus: paymentStatus,
+    paymentFailure: paymentFailure,
+    refundedAt: refundedAt,
+    cardBrand: cardBrand,
+    cardLast4: cardLast4,
+  );
 
   bool canCancelAt(DateTime now) {
     final until = cancelUntil;
@@ -139,7 +300,7 @@ class Order {
       case 'completed':
         return OrderStage.completed;
       case 'cancelled':
-        return OrderStage.cancelled;
+        return paymentFailed ? OrderStage.paymentFailed : OrderStage.cancelled;
     }
     if (!pickupEnd.isAfter(now)) return OrderStage.pickupEnded;
     return status == 'confirmed' ? OrderStage.confirmed : OrderStage.pending;

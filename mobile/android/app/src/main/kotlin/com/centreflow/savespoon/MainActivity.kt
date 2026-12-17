@@ -1,5 +1,6 @@
 package com.centreflow.savespoon
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// A fragment activity, so the Stripe payment sheet can open.
+class MainActivity : FlutterFragmentActivity()

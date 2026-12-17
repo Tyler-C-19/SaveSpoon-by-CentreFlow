@@ -23,7 +23,8 @@ const vendorDoc = (fields = {}) => new Vendor({
   phone: '012-3456781',
   location: { type: 'Point', coordinates: [103.6385, 1.559] },
   placeId: 'place-1',
-  verified: true,
+  verificationStatus: 'rejected',
+  verificationReason: 'Pickup pin is wrong',
   ...fields,
 });
 
@@ -94,11 +95,15 @@ test('vendor info shows the public stall details only', async () => {
     photoUrl: 'https://cdn/face.jpg',
     location: [103.6385, 1.559],
     placeId: 'place-1',
+    photos: [],
+    verified: false,
   });
   const text = JSON.stringify(res.body);
   assert.equal(text.includes(String(vendor.user)), false);
   assert.equal(text.includes(String(vendor._id)), false);
-  assert.equal(text.includes('verified'), false);
+  // A stall that isn't verified shows no badge, and customers never see why.
+  assert.equal(text.includes('Pickup pin'), false);
+  assert.equal(text.includes('verification'), false);
 });
 
 test('vendor info leaves out a missing picture, description and place', async () => {

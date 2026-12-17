@@ -475,7 +475,7 @@ test('sample listings meet the listing rules', () => {
 
   const listings = sampleListings([stall(), stall(), stall()]);
 
-  assert.equal(listings.length, 6);
+  assert.equal(listings.length, 7);
   for (const fields of listings) {
     assert.equal(new Listing(fields).validateSync(), undefined, fields.title);
   }

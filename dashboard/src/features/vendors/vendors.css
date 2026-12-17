@@ -1,0 +1,796 @@
+.vendors-page {
+  display: grid;
+  /* The details column is always there, 0 px wide while closed, so closing the details can
+     narrow it smoothly: the list widens back over 0.28 s after the panel fades out, instead of
+     jumping. Opening narrows the list at once, under the panel's fade-in. */
+  grid-template-columns: minmax(0, 1fr) 0px;
+  column-gap: 0;
+  row-gap: var(--space-lg);
+  align-items: start;
+  transition:
+    grid-template-columns 0.28s var(--ease),
+    column-gap 0.28s var(--ease);
+}
+
+.vendors-page.has-panel {
+  grid-template-columns: minmax(0, 1fr) 460px;
+  column-gap: var(--space-lg);
+  transition: none;
+}
+
+.vendors-main {
+  min-width: 0;
+}
+
+/* One row that never wraps; below 520 px the four buttons share the width equally. */
+.status-filter {
+  position: relative;
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+  margin-bottom: var(--space-lg);
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.status-filter button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease);
+}
+
+.status-filter button:hover:not(.is-selected) {
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+}
+
+.status-filter button.is-selected {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* Once the pill is placed it carries the dark background and slides between statuses. */
+.status-filter.is-ready button.is-selected {
+  background: transparent;
+}
+
+.status-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+.status-filter.is-ready .status-pill {
+  transition: transform 0.35s var(--ease), width 0.35s var(--ease), height 0.35s var(--ease);
+}
+
+.status-filter-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.status-filter button.is-selected .status-filter-count {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--on-ink);
+}
+
+/* The Refresh button stays beside the title and caption, even on phones. */
+.vendors-main .page-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.vendors-main .page-head > div:first-child {
+  min-width: 0;
+}
+
+.vendors-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+
+.vendors-tools .status-filter {
+  margin-bottom: 0;
+}
+
+.vendor-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.vendor-search svg {
+  position: absolute;
+  left: 14px;
+  width: 18px;
+  height: 18px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.vendor-search input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px 0 42px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  /* 16 px stops iPhones zooming in when the box is tapped. */
+  font-size: 16px;
+}
+
+.vendor-search input:focus {
+  border-color: var(--primary);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+.vendors-error {
+  margin-bottom: var(--space-md);
+}
+
+.vendors-empty {
+  color: var(--text-soft);
+  text-align: center;
+}
+
+.stall-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.motion-list {
+  gap: 0;
+  margin-bottom: -10px;
+}
+
+.stall-list-item {
+  padding-bottom: 10px;
+}
+
+/* Something that grows in or closes inside a grid carries the gap below it, so the gap opens
+   and closes with it. */
+.vendor-details > .reveal,
+.vendor-facts > .reveal {
+  margin-bottom: -12px;
+}
+
+.reveal-gap {
+  padding-bottom: 12px;
+}
+
+.swap-block {
+  display: flow-root;
+}
+
+.swap-inline {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.vendor-skeleton {
+  min-height: 76px;
+}
+
+.vendor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 20px;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: 76px;
+  padding: 14px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+
+.vendor-row:hover {
+  box-shadow: var(--shadow-hover);
+}
+
+.vendor-row.is-open {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.vendor-row > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
+}
+
+.vendor-row-main {
+  display: grid;
+  min-width: 0;
+}
+
+.vendor-row-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vendor-row-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vendor-row-status {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-chip svg {
+  width: 16px;
+  height: 16px;
+}
+
+.status-chip.is-waiting {
+  background: var(--amber-pale);
+  color: var(--amber);
+}
+
+.status-chip.is-verified {
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+}
+
+.status-chip.is-rejected {
+  background: var(--error-pale);
+  color: var(--error);
+}
+
+.vendor-panel {
+  position: sticky;
+  top: calc(var(--topbar) + var(--space-lg));
+  min-width: 0;
+  max-height: calc(100dvh - var(--topbar) - 2 * var(--space-lg));
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.vendor-panel-inner {
+  padding: var(--space-lg);
+}
+
+.vendor-panel-top {
+  margin-bottom: var(--space-md);
+}
+
+.vendor-panel-skeleton {
+  min-height: 420px;
+}
+
+.vendor-details {
+  display: grid;
+  gap: 12px;
+}
+
+.vendor-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vendor-title h2 {
+  min-width: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+.vendor-reason,
+.vendor-notice {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+}
+
+.vendor-reason {
+  background: var(--error-pale);
+  color: var(--error);
+}
+
+.vendor-notice {
+  background: var(--amber-pale);
+  color: var(--amber);
+}
+
+/* The vendor deleted their account: a plain note, and what's left is greyed out and can't be used. */
+.vendor-gone {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.vendor-gone svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The heading on its own line, the explanation under it. */
+.vendor-gone strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text);
+}
+
+.vendor-details.is-gone > :not(:first-child) {
+  opacity: 0.5;
+  filter: grayscale(1);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.3s var(--ease), filter 0.3s var(--ease);
+}
+
+.vendor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.btn-danger {
+  color: var(--error);
+}
+
+.btn-danger-solid {
+  background: var(--error);
+  color: #FFFFFF;
+}
+
+.btn-danger-solid:not(:disabled):hover {
+  background: #912018;
+}
+
+.vendor-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: var(--space-md) 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.vendor-facts dt {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.vendor-facts dd {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.vendor-facts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary-deep);
+  font-weight: 600;
+}
+
+.vendor-facts a svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.vendor-history h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 16px;
+}
+
+.vendor-history h3 svg {
+  width: 18px;
+  height: 18px;
+}
+
+.history {
+  display: grid;
+  gap: 0;
+  margin: 0 0 -16px -4px;
+  padding: 0;
+  list-style: none;
+}
+
+.history > li {
+  padding-left: 4px;
+}
+
+.history-empty {
+  padding-bottom: 16px;
+}
+
+.history-item {
+  position: relative;
+  padding: 0 0 16px 22px;
+  border-left: 2px solid var(--border);
+  margin-left: 6px;
+  transition: border-color 0.3s var(--ease);
+}
+
+.history > li:last-child .history-item {
+  border-left-color: transparent;
+}
+
+.history-item::before {
+  position: absolute;
+  top: 4px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--card);
+  content: '';
+}
+
+.history-item.is-verified::before {
+  background: var(--primary);
+}
+
+.history-item.is-rejected::before {
+  background: var(--error);
+}
+
+.history-title {
+  font-weight: 700;
+}
+
+.history-reason {
+  margin-top: 4px;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+/* What a vendor's edit changed, old to new. Long addresses wrap. */
+.history-changes {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-soft);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.history-change-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--space-md);
+  background: rgba(14, 42, 28, 0.45);
+  /* A long dialog scrolls itself; the page behind never moves. */
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.dialog {
+  display: grid;
+  gap: var(--space-md);
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 2 * var(--space-md));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+
+.dialog h2 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.reason-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.reason-list legend {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reason-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.reason-option.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-pale);
+}
+
+.reason-option input {
+  accent-color: var(--primary);
+}
+
+.field textarea {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.field textarea:focus {
+  border-color: var(--primary);
+  background: var(--card);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+.reason-count {
+  text-align: right;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Below this width the details open over the list, with Back to List to return. */
+@media (max-width: 1100px) {
+  .vendors-page,
+  .vendors-page.has-panel {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .vendor-panel {
+    position: fixed;
+    inset: var(--topbar) 0 0;
+    /* Under the top bar (30), its menus and the menu drawer (20-25), so they all still open over it. */
+    z-index: 15;
+    max-height: none;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: 0;
+    background: var(--page);
+    background-image: var(--page-bg);
+  }
+
+  .vendor-panel-inner {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-lg) var(--space-md) 48px;
+  }
+}
+
+@media (max-width: 700px) {
+  .vendor-row {
+    grid-template-columns: minmax(0, 1fr) 20px;
+    gap: 6px 12px;
+  }
+
+  .vendor-row-figures,
+  .vendor-row-status {
+    grid-column: 1;
+  }
+
+  .vendor-row > svg {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+
+  .vendor-row-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-items: start;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .dialog-actions .btn {
+    flex: 1;
+  }
+}
+
+/* Phones: the four statuses share the width, each with its count underneath. */
+@media (max-width: 520px) {
+  .status-filter {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    border-radius: var(--radius-lg);
+  }
+
+  .status-filter button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 52px;
+    padding: 4px 2px;
+    border-radius: 14px;
+    font-size: 13px;
+  }
+
+  .status-filter button > span:first-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .status-pill {
+    border-radius: 14px;
+  }
+}
+
+.history-more {
+  margin-top: 12px;
+}
+
+/* Wide screens: the details fade in beside the list, and fade out on Back to List before the
+   list widens again. */
+.vendor-panel {
+  animation: panel-fade-in 0.24s var(--ease) backwards;
+}
+
+.vendor-panel.is-closing {
+  animation: panel-fade-out 0.2s ease-in both;
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes panel-fade-out {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+/* Narrow screens: the details slide in over the list, and back out on Back to List. */
+@media (max-width: 1100px) {
+  .vendor-panel {
+    animation: panel-in 0.32s var(--ease) backwards;
+  }
+
+  .vendor-panel.is-closing {
+    animation: panel-out 0.24s cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(32px);
+  }
+}
+
+@keyframes panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+}
+
+/* The decision dialog closes the way it opens: a short fade, with the card shrinking a little. */
+.dialog-backdrop.is-leaving {
+  animation: dialog-backdrop-out 0.2s ease-in both;
+}
+
+.dialog-backdrop.is-leaving .dialog {
+  animation: dialog-out 0.2s ease-in both;
+}
+
+@keyframes dialog-backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}

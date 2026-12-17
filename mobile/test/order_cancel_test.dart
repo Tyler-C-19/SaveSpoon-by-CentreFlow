@@ -178,6 +178,11 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Full width on the customer side; the small button is the vendor
+      // side's.
+      final button = tester.getRect(_button);
+      final note = tester.getRect(_note);
+      expect(button.width, moreOrLessEquals(note.width, epsilon: 1));
       await tester.tap(_button);
       await tester.pumpAndSettle();
 
@@ -292,8 +297,10 @@ void main() {
 
       expect(_button, findsNothing);
       expect(_note, findsNothing);
+      // Who, why and when sit together in the Order Cancelled box.
+      expect(find.byKey(const ValueKey('order-cancelled-box')), findsOneWidget);
       expect(find.byKey(const ValueKey('order-cancelled-on')), findsOneWidget);
-      expect(find.text('Cancelled On'), findsOneWidget);
+      expect(find.text('You cancelled this order'), findsOneWidget);
     });
 
     testWidgets('a refused cancel shows the server message', (tester) async {
@@ -341,6 +348,66 @@ void main() {
         lessThan(tester.getTopLeft(_button).dy),
       );
     });
+
+    // The Order Cancelled date ends at the box's right edge, short or long,
+    // at every width and text size. The test font draws each letter as a
+    // wide square, so at phone widths the date fills its half of the row
+    // anyway; 600 px leaves it room to spare, where a loose layout would fall
+    // short.
+    for (final width in const [320.0, 360.0, 411.0, 600.0]) {
+      for (final scale in const [1.0, 1.3, 2.0]) {
+        for (final (label, ago) in const [
+          ('today', Duration.zero),
+          ('a long date', Duration(days: 400)),
+        ]) {
+          testWidgets(
+            'the Order Cancelled date ends at the right edge, $label, '
+            '$width px, text x$scale',
+            (tester) async {
+              tester.view.physicalSize = Size(width, 2400);
+              tester.view.devicePixelRatio = 1;
+              addTearDown(tester.view.reset);
+              final server = _Server({
+                ..._order(status: 'cancelled', cancelFor: null),
+                'cancelledAt': DateTime.now()
+                    .subtract(ago)
+                    .toUtc()
+                    .toIso8601String(),
+              });
+              await tester.pumpWidget(
+                Provider<OrderRepository>(
+                  create: (_) => server.repository(),
+                  child: MaterialApp(
+                    theme: AppTheme.light,
+                    builder: (context, child) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(textScaler: TextScaler.linear(scale)),
+                      child: child!,
+                    ),
+                    home: const OrderDetailsPage(orderId: 'o1'),
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+
+              final box = tester.getRect(
+                find.byKey(const ValueKey('order-cancelled-box')),
+              );
+              final date = tester.getRect(
+                find.byKey(const ValueKey('order-cancelled-on')),
+              );
+              expect(
+                date.right,
+                moreOrLessEquals(box.right - AppSpacing.md, epsilon: 0.5),
+              );
+              final title = tester.getRect(find.text('Order Cancelled'));
+              expect(date.left, greaterThanOrEqualTo(title.left));
+            },
+          );
+        }
+      }
+    }
   });
 
   group('time labels', () {
@@ -407,10 +474,36 @@ void main() {
       );
 
       await card(showDate: true);
-      expect(find.text('Nov 10, 3:45 PM'), findsOneWidget);
+      expect(find.text('Placed Nov 10, 3:45 PM'), findsOneWidget);
 
       await card(showDate: false);
-      expect(find.text('3:45 PM'), findsOneWidget);
+      expect(find.text('Placed 3:45 PM'), findsOneWidget);
+    });
+
+    testWidgets('a long item name stops at 3 lines with an ellipsis', (
+      tester,
+    ) async {
+      final order = Order.fromJson({
+        ...orderJson(),
+        'itemName': List.filled(30, 'Delicious').join(' '),
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: OrderCard(order: order, now: now, onInfo: () {}),
+          ),
+        ),
+      );
+      final title = find.byKey(const ValueKey('order-card-title'));
+      final text = tester.widget<Text>(title);
+      expect(text.maxLines, 3);
+      expect(text.overflow, TextOverflow.ellipsis);
+      final style = Theme.of(tester.element(title)).textTheme.titleMedium!;
+      expect(
+        tester.getSize(title).height,
+        lessThanOrEqualTo(style.fontSize! * (style.height ?? 1.5) * 3 + 1),
+      );
     });
   });
 

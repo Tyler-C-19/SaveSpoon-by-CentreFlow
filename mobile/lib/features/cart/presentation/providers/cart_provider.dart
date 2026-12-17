@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/api_client.dart';
-import '../../../orders/domain/order.dart';
+import '../../../orders/data/order_repository.dart';
+import '../../../payments/domain/payment.dart';
 import '../../data/cart_repository.dart';
 import '../../domain/cart.dart';
 
@@ -53,11 +54,15 @@ class CartProvider extends ChangeNotifier {
 
   Future<void> clearItems() async => _set(await _repository.clear());
 
-  Future<List<Order>> checkout({
+  Future<PlacedOrders> checkout({
     required String requestId,
     required double expectedTotal,
-  }) =>
-      _repository.checkout(requestId: requestId, expectedTotal: expectedTotal);
+    PaymentMethod paymentMethod = PaymentMethod.payAtPickup,
+  }) => _repository.checkout(
+    requestId: requestId,
+    expectedTotal: expectedTotal,
+    paymentMethod: paymentMethod,
+  );
 
   void reset() {
     _generation++;

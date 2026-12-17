@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_stripe/flutter_stripe.dart' show Stripe;
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -22,13 +23,20 @@ import 'features/notifications/data/notification_repository.dart';
 import 'features/notifications/data/push_platform.dart';
 import 'features/notifications/presentation/providers/notifications_controller.dart';
 import 'features/orders/data/order_repository.dart';
+import 'features/payments/data/card_payments.dart';
+import 'features/payments/data/card_sheet.dart';
+import 'features/payments/data/payment_repository.dart';
 import 'features/profile/data/profile_repository.dart';
+import 'features/reports/data/report_repository.dart';
 import 'features/seller_profile/data/vendor_repository.dart';
 import 'features/map/data/position_source.dart';
 import 'features/map/presentation/providers/user_location_provider.dart';
 
 void main() {
-  runApp(SaveSpoonApp(push: FirebasePushPlatform()));
+  // Card payments only when the app was given a Stripe key.
+  const cardSheet = stripePublishableKey == '' ? null : StripeCardSheet();
+  if (cardSheet != null) Stripe.publishableKey = stripePublishableKey;
+  runApp(SaveSpoonApp(push: FirebasePushPlatform(), cardSheet: cardSheet));
 }
 
 class SaveSpoonApp extends StatefulWidget {
@@ -39,12 +47,16 @@ class SaveSpoonApp extends StatefulWidget {
     this.push,
     this.googleAuth,
     this.positionSource,
+    this.cardSheet,
   });
 
   final TokenStorage? storage;
   final http.Client? httpClient;
   final GoogleAuthService? googleAuth;
   final PositionSource? positionSource;
+
+  // Stripe's payment sheet on phones given a key; null offers Pay at Pickup only.
+  final CardSheet? cardSheet;
 
   // Firebase on phones; nothing in tests.
   final PushPlatform? push;
@@ -61,6 +73,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
   late final NotificationRepository _notificationRepository;
   late final NotificationsController _notifications;
   late final GoRouter _router;
+  CardPayments? _cardPayments;
 
   @override
   void initState() {
@@ -73,6 +86,15 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
     );
     _api.wakeUp();
     _cart = CartProvider(CartRepository(_api));
+    final sheet = widget.cardSheet;
+    if (sheet != null) {
+      _cardPayments = CardPayments(
+        sheet: sheet,
+        repository: PaymentRepository(_api),
+        // The next checkout starts on the method used last.
+        store: const SecureMethodStore(),
+      )..load();
+    }
     _auth.addListener(_resetCartAfterLogout);
     _notificationRepository = NotificationRepository(_api);
     _notifications = NotificationsController(
@@ -126,9 +148,11 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _auth),
         Provider<VendorRepository>(create: (_) => VendorRepository(_api)),
+        Provider<ReportRepository>(create: (_) => ReportRepository(_api)),
         Provider<ListingRepository>(create: (_) => ListingRepository(_api)),
         Provider<OrderRepository>(create: (_) => OrderRepository(_api)),
         Provider<ProfileRepository>(create: (_) => ProfileRepository(_api)),
+        Provider<CardPayments?>.value(value: _cardPayments),
         Provider<NotificationRepository>.value(value: _notificationRepository),
         ChangeNotifierProvider<NotificationsController>.value(
           value: _notifications,

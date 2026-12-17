@@ -14,7 +14,6 @@ import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/cart/presentation/pages/cart_page.dart';
 import '../../features/cart/presentation/providers/cart_provider.dart';
 import '../../features/home/presentation/pages/home_page.dart';
-import '../../features/home/presentation/pages/placeholder_page.dart';
 import '../../features/home/presentation/widgets/role_shell.dart';
 import '../../features/listings/domain/listing.dart';
 import '../../features/listings/presentation/pages/add_listing_page.dart';
@@ -25,6 +24,7 @@ import '../../features/listings/presentation/pages/vendor_listing_page.dart';
 import '../../features/listings/presentation/pages/vendor_listings_page.dart';
 import '../../features/listings/presentation/providers/listing_changes.dart';
 import '../../features/notifications/presentation/pages/notification_settings_page.dart';
+import '../../features/payments/presentation/pages/payment_settings_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
@@ -37,7 +37,12 @@ import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/profile/presentation/widgets/location_change_dialog.dart';
 import '../../features/seller_profile/domain/vendor_profile.dart';
 import '../../features/seller_profile/presentation/pages/vendor_setup_page.dart';
+import '../../features/vendor_orders/presentation/pages/vendor_order_details_page.dart';
+import '../../features/vendor_orders/presentation/pages/vendor_orders_page.dart';
 import '../theme/app_theme.dart';
+import '../../features/seller_profile/presentation/pages/stall_page.dart';
+import '../../features/seller_profile/presentation/pages/stall_photos_page.dart';
+import '../widgets/page_messages.dart';
 
 abstract final class AppRoutes {
   static const String splash = '/';
@@ -63,13 +68,19 @@ abstract final class AppRoutes {
   static const String vendorRelist = '/vendor/listings/:id/relist';
   static const String vendorEditListing = '/vendor/listings/:id/edit';
   static const String vendorOrders = '/vendor/orders';
+  static const String vendorOrder = '/vendor/orders/:id';
   static const String vendorProfile = '/vendor/profile';
   static const String vendorBusinessEdit = '/vendor/profile/business';
+  static const String vendorStallPhotos = '/vendor/profile/stall-photos';
+  static const String stall = '/customer/stall/:id';
 
   static String notificationsFor(String role) => '/$role/notifications';
 
   static String profileNotificationsFor(String role) =>
       '/$role/profile/notifications';
+
+  // My Profile > Payment, customers only.
+  static const String customerProfilePayment = '/customer/profile/payment';
 
   static String profileEditFor(String role) => '/$role/profile/edit';
   static String profilePasswordFor(String role) => '/$role/profile/password';
@@ -78,11 +89,22 @@ abstract final class AppRoutes {
 
   static String foodDetailsFor(String id) => '/customer/food/$id';
 
+  // The stall page of the stall selling listing [id].
+  static String stallFor(String id) => '/customer/stall/$id';
+
   static String vendorListingFor(String id) => '/vendor/listings/$id';
 
   static String vendorRelistFor(String id) => '/vendor/listings/$id/relist';
 
   static String vendorEditListingFor(String id) => '/vendor/listings/$id/edit';
+
+  static String vendorOrderFor(String id) => '/vendor/orders/$id';
+
+  // The Orders tab showing one listing's orders.
+  static String vendorOrdersFor(String listingId, {String? name}) => Uri(
+    path: vendorOrders,
+    queryParameters: {'listing': listingId, 'name': ?name},
+  ).toString();
 
   static String homeFor(String? role) =>
       role == 'vendor' ? vendorHome : customerHome;
@@ -172,6 +194,8 @@ Future<String> _addToCart(BuildContext context, String id, int quantity) =>
 
 GoRouter createAppRouter(AuthProvider auth) => GoRouter(
   initialLocation: AppRoutes.splash,
+  // "Added to cart" and the like go when a page opens or closes.
+  observers: [PageMessageCloser()],
   refreshListenable: auth,
   redirect: (context, state) => resolveRedirect(
     location: state.matchedLocation,
@@ -252,7 +276,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
         state,
         AddListingPage(
           editing: state.extra as Listing,
-          onViewOrders: (context) => context.go(AppRoutes.vendorOrders),
+          onViewOrders: (context) => context.go(
+            AppRoutes.vendorOrdersFor(
+              state.pathParameters['id']!,
+              name: (state.extra as Listing).title,
+            ),
+          ),
           onOpenExisting: _openListing,
           onRelistExisting: _relist,
         ),
@@ -267,7 +296,12 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           initial: state.extra as Listing?,
           onRelist: _relist,
           onEdit: _editListing,
-          onViewOrders: (context) => context.go(AppRoutes.vendorOrders),
+          onViewOrders: (context) => context.go(
+            AppRoutes.vendorOrdersFor(
+              state.pathParameters['id']!,
+              name: (state.extra as Listing?)?.title,
+            ),
+          ),
         ),
       ),
     ),
@@ -296,12 +330,32 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ),
     ],
     GoRoute(
+      path: AppRoutes.customerProfilePayment,
+      pageBuilder: (context, state) =>
+          _slideInPage<void>(state, const PaymentSettingsPage()),
+    ),
+    GoRoute(
       path: AppRoutes.vendorBusinessEdit,
       pageBuilder: (context, state) => _slideInPage<String>(
         state,
         VendorSetupPage(
           initial: state.extra as VendorProfile,
           confirmLocationChange: confirmLocationChange,
+        ),
+      ),
+    ),
+    GoRoute(
+      path: AppRoutes.vendorStallPhotos,
+      pageBuilder: (context, state) =>
+          _slideInPage<String>(state, const StallPhotosPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.stall,
+      pageBuilder: (context, state) => _slideInPage<void>(
+        state,
+        StallPage(
+          listingId: state.pathParameters['id']!,
+          listing: state.extra as Listing?,
         ),
       ),
     ),
@@ -324,6 +378,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           orders: state.extra as List<Order>,
           onDone: (context) => context.go(AppRoutes.customerHome),
         ),
+      ),
+    ),
+    GoRoute(
+      path: AppRoutes.vendorOrder,
+      pageBuilder: (context, state) => _slideInPage<void>(
+        state,
+        VendorOrderDetailsPage(orderId: state.pathParameters['id']!),
       ),
     ),
     GoRoute(
@@ -360,7 +421,28 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       branches: [
         _tab(AppRoutes.vendorHome, const HomePage()),
         _tab(AppRoutes.vendorListings, const VendorListingsPage()),
-        _tab(AppRoutes.vendorOrders, const PlaceholderPage(title: 'Orders')),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: AppRoutes.vendorOrders,
+              builder: (context, state) {
+                final query = state.uri.queryParameters;
+                final listing = query['listing'];
+                return VendorOrdersPage(
+                  key: ValueKey('vendor-orders-$listing'),
+                  listingId: listing,
+                  listingName: query['name'],
+                  onOpenOrder: (context, id) =>
+                      context.push<void>(AppRoutes.vendorOrderFor(id)),
+                  onClearFilter: (context) =>
+                      context.go(AppRoutes.vendorOrders),
+                  onPickItem: (context, id, name) =>
+                      context.go(AppRoutes.vendorOrdersFor(id, name: name)),
+                );
+              },
+            ),
+          ],
+        ),
         _tab(AppRoutes.vendorProfile, const ProfilePage()),
       ],
     ),

@@ -20,6 +20,7 @@ class CartItem {
     this.pickupEnd,
     this.pickupLocation,
     this.pickupPlaceId,
+    this.acceptsCard = false,
   });
 
   factory CartItem.fromJson(Map<String, dynamic> json) => CartItem(
@@ -44,6 +45,7 @@ class CartItem {
         : DateTime.parse(json['pickupEnd'] as String).toLocal(),
     pickupLocation: geoPointFrom(json['pickupLocation']),
     pickupPlaceId: json['pickupPlaceId'] as String?,
+    acceptsCard: json['acceptsCard'] == true,
   );
 
   final String listingId;
@@ -63,6 +65,8 @@ class CartItem {
   final DateTime? pickupEnd;
   final GeoPoint? pickupLocation;
   final String? pickupPlaceId;
+  // The item's stall takes card payments.
+  final bool acceptsCard;
 }
 
 class Cart {
@@ -70,6 +74,8 @@ class Cart {
     required this.items,
     required this.total,
     required this.warnings,
+    this.cardAvailable = false,
+    this.cardNote,
   });
 
   factory Cart.fromJson(Map<String, dynamic> json) => Cart(
@@ -79,11 +85,17 @@ class Cart {
     ],
     total: (json['total'] as num).toDouble(),
     warnings: [for (final item in json['warnings'] as List) item as String],
+    cardAvailable: json['cardAvailable'] == true,
+    cardNote: json['cardNote'] as String?,
   );
 
   final List<CartItem> items;
   final double total;
   final List<String> warnings;
+  // Card can pay for the whole cart: every stall takes it and the
+  // total is at least RM 2.00. Otherwise [cardNote] says why not.
+  final bool cardAvailable;
+  final String? cardNote;
 
   List<CartItem> get availableItems => [
     for (final item in items)

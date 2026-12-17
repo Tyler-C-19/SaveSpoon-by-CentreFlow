@@ -45,6 +45,11 @@ class OrderStageStyle {
         background: AppColors.unlisted,
         foreground: AppColors.textMuted,
       ),
+      OrderStage.paymentFailed => const OrderStageStyle(
+        label: 'Payment Failed',
+        background: AppColors.lowStockPale,
+        foreground: AppColors.lowStock,
+      ),
     };
   }
 }

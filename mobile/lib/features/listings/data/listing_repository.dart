@@ -5,6 +5,8 @@ import '../domain/listing.dart';
 import '../domain/search_filters.dart';
 import '../../map/domain/map_stall.dart';
 import '../../seller_profile/domain/geo_point.dart';
+import '../../seller_profile/domain/stall_details.dart';
+import '../../sales/domain/sales_summary.dart';
 
 class AllergenSuggestion {
   const AllergenSuggestion({
@@ -186,6 +188,10 @@ class ListingRepository {
     }
   }
 
+  // The stall page for the stall selling [listingId].
+  Future<StallDetails> fetchStall(String listingId) async =>
+      StallDetails.fromJson(await api.get('/api/listings/$listingId/stall'));
+
   // Starts loading early, for example when a card is touched; the pane shows
   // any error itself.
   void prefetchVendorInfo(String listingId, {bool all = false}) {
@@ -241,6 +247,22 @@ class ListingRepository {
 
   Future<OwnListing> fetchMineOne(String id) async =>
       _ownListing(await api.get('/api/listings/mine/$id'));
+
+  // The vendor's own sales figures for a period.
+  Future<SalesSummary> fetchSales(SalesPeriod period) async =>
+      SalesSummary.fromJson(
+        period,
+        await api.get('/api/listings/mine/sales?period=${period.query}')
+            as Map<String, dynamic>,
+      );
+
+  // Earlier rounds of one of the vendor's own listings (30 days).
+  Future<PreviouslySold> fetchPreviouslySold(String id) async {
+    final data = await api.get('/api/listings/mine/$id/sales');
+    return PreviouslySold.fromJson(
+      data['previouslySold'] as Map<String, dynamic>? ?? const {},
+    );
+  }
 
   // Saves the finished round on the server and puts the listing back on sale.
   Future<OwnListing> relist({

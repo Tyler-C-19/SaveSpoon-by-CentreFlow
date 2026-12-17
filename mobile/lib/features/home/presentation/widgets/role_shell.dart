@@ -8,6 +8,7 @@ import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../cart/presentation/widgets/cart_tab_icon.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../notifications/presentation/widgets/notification_link_opener.dart';
+import '../../../../core/widgets/page_messages.dart';
 
 class RoleTab {
   const RoleTab(this.label, this.icon, {this.isCart = false});
@@ -72,6 +73,8 @@ class RoleShell extends StatelessWidget {
             child: NavigationBar(
               selectedIndex: shell.currentIndex,
               onDestinationSelected: (index) {
+                // A page's message stays with its page.
+                PageMessages.close();
                 if (tabs[index].isCart) context.read<CartProvider>().refresh();
                 shell.goBranch(
                   index,

@@ -22,7 +22,9 @@ const { NO_PROFILE } = require('./vendorController');
 const { countActiveOrders } = require('../services/accountService');
 const notifications = require('../services/notificationService');
 const listingPhotos = require('../services/listingPhotoService');
+const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
+const sales = require('../services/salesInsightsService');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
 
@@ -30,6 +32,9 @@ const PAGE_SIZE = 20;
 const RUNNING_OUT_SIZE = 6;
 const OTHER_STALLS_SIZE = 6;
 const OTHER_LISTINGS_SIZE = 4;
+// Everything a stall has on sale; far more than one stall lists at once.
+const STALL_LISTING_LIMIT = 100;
+const BEST_SELLERS_SIZE = 3;
 const FAVOURITES_STRIP_SIZE = 6;
 const TOP_RESULTS = 3;
 const SEARCH_MAX_LENGTH = 50;
@@ -70,6 +75,8 @@ const publicFields = {
     status: 1,
     createdAt: 1,
     stallName: '$vendorProfile.stallName',
+    // For the card icon on food cards.
+    acceptsCard: { $eq: ['$vendorProfile.acceptsCard', true] },
     location: '$location.coordinates',
   },
 };
@@ -337,6 +344,7 @@ async function getDetails(req, res) {
       pickupLocation: vendor.location?.coordinates,
       pickupPlaceId: vendor.placeId,
       vendorPhone: vendor.phone,
+      acceptsCard: vendor.acceptsCard === true,
     },
   });
 }
@@ -365,18 +373,54 @@ async function getVendorInfo(req, res) {
       publicFields,
     ]),
   ]);
-  return res.json({
-    vendor: {
-      stallName: vendor.stallName,
-      description: vendor.description,
-      address: vendor.address,
-      phone: vendor.phone,
-      photoUrl: owner?.photoUrl,
-      location: vendor.location?.coordinates,
-      placeId: vendor.placeId,
-    },
-    otherListings,
-  });
+  return res.json({ vendor: publicStall(vendor, owner), otherListings });
+}
+
+// What customers see about a stall: never a user ID, vendor ID, email or name. Of verification
+// only whether the stall is verified, for the badge: no status, reason, admin or dates.
+const publicStall = (vendor, owner) => ({
+  stallName: vendor.stallName,
+  verified: vendor.verificationStatus === 'verified',
+  description: vendor.description,
+  address: vendor.address,
+  phone: vendor.phone,
+  photoUrl: owner?.photoUrl,
+  location: vendor.location?.coordinates,
+  placeId: vendor.placeId,
+  photos: stallPhotos.publicPhotos(vendor),
+});
+
+// The items on sale that sold most in the last 30 days (sales records plus each listing's
+// current round, by item name). Ties keep the newest-first order; unsold items are left out.
+const bestSellersOf = (listings, soldByItem) => listings
+  .map((item) => ({ item, sold: soldByItem.get(sales.itemKey(item.title)) ?? 0 }))
+  .filter(({ sold }) => sold > 0)
+  .sort((a, b) => b.sold - a.sold)
+  .slice(0, BEST_SELLERS_SIZE)
+  .map(({ item }) => item);
+
+// The stall page: the stall of the given listing, its photos and everything it has on sale.
+async function getStall(req, res) {
+  const { listing, vendor } = await findLiveListing(req.params.id);
+  if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
+    const { status, ...problem } = GONE;
+    return res.status(status).json(problem);
+  }
+
+  const [owner, listings, soldByItem] = await Promise.all([
+    User.findById(vendor.user, 'photoUrl'),
+    Listing.aggregate([
+      availableMatch(new Date()),
+      { $match: { vendor: vendor._id } },
+      withListedAt,
+      { $sort: NEWEST_FIRST },
+      { $limit: STALL_LISTING_LIMIT },
+      ...withStall,
+      publicFields,
+    ]),
+    sales.soldLast30Days(vendor._id),
+  ]);
+  return res.json({ vendor: publicStall(vendor, owner), bestSellers: bestSellersOf(listings, soldByItem), listings });
 }
 
 async function createListing(req, res) {
@@ -753,6 +797,7 @@ module.exports = {
   getMap,
   getDetails,
   getVendorInfo,
+  getStall,
   getMine,
   getMineOne,
   updateStock,

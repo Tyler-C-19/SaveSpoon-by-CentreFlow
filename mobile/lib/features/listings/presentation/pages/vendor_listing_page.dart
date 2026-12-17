@@ -7,6 +7,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
+import '../../../sales/domain/sales_summary.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/active_orders_note.dart';
 import '../widgets/delete_listing_flow.dart';
@@ -51,6 +52,9 @@ class _VendorListingPageState extends State<VendorListingPage>
   late Listing? _listing = widget.initial;
   late int _draft = widget.initial?.quantityAvailable ?? 0;
   int? _pastSold;
+  // Earlier rounds of this item; null until loaded (or if they couldn't
+  // load, which leaves the section out).
+  PreviouslySold? _previous;
   int _activeOrders = 0;
   String? _error;
   bool _savingStock = false;
@@ -74,6 +78,7 @@ class _VendorListingPageState extends State<VendorListingPage>
   Future<void> autoRefresh() => _load();
 
   Future<void> _load() async {
+    _loadPreviouslySold();
     try {
       final own = await _repository.fetchMineOne(widget.listingId);
       if (!mounted) return;
@@ -83,6 +88,102 @@ class _VendorListingPageState extends State<VendorListingPage>
     } on ApiException catch (e) {
       if (mounted && _listing == null) setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _loadPreviouslySold() async {
+    try {
+      final previous = await _repository.fetchPreviouslySold(widget.listingId);
+      if (mounted) setState(() => _previous = previous);
+    } on ApiException {
+      // The rest of the page still works; the next refresh tries again.
+    }
+  }
+
+  static bool _isWhole(double average) => average == average.roundToDouble();
+
+  // An average that isn't whole reads as the whole numbers around it: 5.5 is
+  // "5 to 6".
+  static String _range(double average) =>
+      '${average.floor()} to ${average.floor() + 1}';
+
+  // "Previously Sold": the item's other times on sale (same name) in the last
+  // 30 days, in plain sentences rather than figure labels, as a guide to how
+  // much to put up.
+  Widget _previouslySold(Listing listing, PreviouslySold previous) {
+    final theme = Theme.of(context);
+    if (previous.rounds == 0) {
+      return _section('Previously Sold', [
+        Text(
+          'Not sold before in the last 30 days.',
+          key: const ValueKey('previously-sold-none'),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AppColors.textMuted,
+          ),
+        ),
+      ]);
+    }
+    final times = previous.rounds == 1
+        ? 'the 1 other time'
+        : 'the ${previous.rounds} other times';
+    final sold = previous.averageSold;
+    final headline = sold <= 0
+        ? 'None sold $times it was listed'
+        : sold < 1
+        ? "Less than 1 sold each time it's listed"
+        : _isWhole(sold)
+        ? "About ${sold.round()} sold each time it's listed"
+        : "${_range(sold)} sold each time it's listed";
+    final share = previous.soldShare;
+    final offered = previous.averageOffered;
+    final putUp = _isWhole(offered)
+        ? 'about ${offered.round()} ${offered.round() == 1 ? 'item' : 'items'}'
+        : '${_range(offered)} items';
+    return _section(
+      'Previously Sold',
+      [
+        Text(
+          headline,
+          key: const ValueKey('previously-sold-headline'),
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.primary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Text(
+          share == null
+              ? 'You usually put up $putUp.'
+              : 'You usually put up $putUp, and '
+                    '${share == 0 && sold > 0 ? 'less than 1' : share}% of them '
+                    'sold.',
+          key: const ValueKey('previously-sold-detail'),
+          style: theme.textTheme.bodyMedium,
+        ),
+      ],
+      // Where the figures come from, in a bubble at the right of the
+      // heading.
+      trailing: Tooltip(
+        key: const ValueKey('previously-sold-info'),
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 6),
+        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        // Short, and without the item's name, which is already the page
+        // title and can be 80 characters long.
+        message:
+            'Based on the last '
+            '${previous.rounds == 1 ? 'time' : '${previous.rounds} times'} '
+            'you listed this item (or one with the same name) in the past 30 '
+            'days.',
+        child: const SizedBox.square(
+          dimension: 40,
+          child: Icon(
+            Icons.info_outline,
+            size: 20,
+            semanticLabel: 'About these figures',
+            color: AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
   }
 
   // Shows the latest listing, keeping a stock change the vendor hasn't saved.
@@ -262,8 +363,12 @@ class _VendorListingPageState extends State<VendorListingPage>
     );
   }
 
-  Widget _section(String title, List<Widget> children) {
+  Widget _section(String title, List<Widget> children, {Widget? trailing}) {
     final theme = Theme.of(context);
+    final heading = Text(
+      title,
+      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+    );
     return Container(
       margin: const EdgeInsets.only(top: AppSpacing.md),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -274,12 +379,15 @@ class _VendorListingPageState extends State<VendorListingPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+          if (trailing == null)
+            heading
+          else
+            Row(
+              children: [
+                Expanded(child: heading),
+                trailing,
+              ],
             ),
-          ),
           const SizedBox(height: AppSpacing.sm),
           ...children,
         ],
@@ -442,6 +550,7 @@ class _VendorListingPageState extends State<VendorListingPage>
               onPressed: canChange && _dirty ? _saveStock : null,
             ),
         ]),
+        if (_previous case final previous?) _previouslySold(listing, previous),
         _section('Availability', [
           SwitchListTile(
             key: const ValueKey('shown-switch'),

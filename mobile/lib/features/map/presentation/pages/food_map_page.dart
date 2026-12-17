@@ -230,7 +230,12 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
   }
 
   // A search here only changes the map, not the Search tab.
+  // The keyboard only comes back when the search box is tapped again, so a
+  // sheet closing doesn't hand focus back to the box.
+  void _hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
   void _search(String text) {
+    _hideKeyboard();
     final query = text.trim();
     if (query == _query) return;
     setState(() {
@@ -257,7 +262,12 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
     _changeFilters(next);
   }
 
-  void _openStall(MapStall stall) => showVendorPane(
+  void _openStall(MapStall stall) {
+    _hideKeyboard();
+    _showStall(stall);
+  }
+
+  void _showStall(MapStall stall) => showVendorPane(
     context,
     listing: stall.listing,
     allItems: true,
@@ -561,7 +571,7 @@ class _SearchCard extends StatelessWidget {
   }
 }
 
-// The look of the "Waking up the server" banner (SVS-39), for the map's own
+// The look of the "Waking up the server" banner, for the map's own
 // errors and empty results.
 class MapBanner extends StatelessWidget {
   const MapBanner({

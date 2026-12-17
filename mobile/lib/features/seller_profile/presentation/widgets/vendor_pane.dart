@@ -10,9 +10,16 @@ import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
+import '../../../reports/presentation/widgets/report_stall_line.dart';
 import '../../domain/vendor_info.dart';
 import 'pickup_info_row.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../domain/stall_photo.dart';
+import '../pages/stall_page.dart';
+import 'stall_photo_thumbnails.dart';
+import 'verified_badge.dart';
+import '../../../payments/data/card_payments.dart';
+import '../../../payments/domain/payment.dart';
 
 const String vendorGone = 'This stall is no longer available.';
 const String vendorLoadFailed = "Unable to load this stall's information.";
@@ -38,13 +45,39 @@ Future<void> showVendorPane(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (sheetContext) => VendorPane(
-      listing: listing,
-      onOpenListing: onOpenListing ?? (other) => _openDetails(context, other),
-      allItems: allItems,
-      first: first,
+    builder: (sheetContext) => _PaneMessages(
+      child: VendorPane(
+        listing: listing,
+        onOpenListing: onOpenListing ?? (other) => _openDetails(context, other),
+        allItems: allItems,
+        first: first,
+      ),
     ),
   );
+}
+
+// Messages sent from inside the pane, such as a report's thank-you, show at
+// the bottom of the pane and close with it, not on the page underneath.
+class _PaneMessages extends StatelessWidget {
+  const _PaneMessages({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaffoldMessenger(
+      child: Stack(
+        children: [
+          child,
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: Scaffold(backgroundColor: Colors.transparent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 Future<void> _openDetails(BuildContext context, Listing listing) async {
@@ -56,6 +89,11 @@ Future<void> _openDetails(BuildContext context, Listing listing) async {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
 }
+
+// How a stall can be paid: always Pay at Pickup, and Card when it takes cards.
+String paymentMethodsText({required bool acceptsCard}) => acceptsCard
+    ? '${PaymentMethod.payAtPickup.label}, ${PaymentMethod.card.label}'
+    : PaymentMethod.payAtPickup.label;
 
 class VendorPane extends StatefulWidget {
   const VendorPane({
@@ -82,6 +120,7 @@ class _VendorPaneState extends State<VendorPane> {
   String? _error;
   bool _gone = false;
   String? _linkError;
+  late bool _acceptsCard = widget.listing.acceptsCard;
 
   String get _listingId => widget.listing.id;
 
@@ -90,6 +129,7 @@ class _VendorPaneState extends State<VendorPane> {
     super.initState();
     _repository = context.read<ListingRepository>();
     _info = _repository.cachedVendorInfo(_listingId, all: widget.allItems);
+    if (context.read<CardPayments?>() != null) _checkCard();
     if (!_repository.isVendorInfoFresh(_listingId, all: widget.allItems)) {
       _loading = true;
       _fetch();
@@ -126,6 +166,19 @@ class _VendorPaneState extends State<VendorPane> {
     }
   }
 
+  // The vendor can turn card payments on or off at any time, so the row is
+  // read again from the server each time the pane opens.
+  Future<void> _checkCard() async {
+    try {
+      final now = await _repository.fetchDetails(_listingId);
+      if (mounted && now.acceptsCard != _acceptsCard) {
+        setState(() => _acceptsCard = now.acceptsCard);
+      }
+    } catch (_) {
+      // The listing's own value stays.
+    }
+  }
+
   static const int _stripSize = 4;
 
   // Search matches first, then the stall's other items, still up to 4.
@@ -147,6 +200,12 @@ class _VendorPaneState extends State<VendorPane> {
 
   Future<void> _openListing(Listing listing) async {
     await widget.onOpenListing(listing);
+    if (mounted) _load();
+  }
+
+  // The stall page opens on top of the pane, so Back returns to it.
+  Future<void> _openStall() async {
+    await openStallPage(context, widget.listing);
     if (mounted) _load();
   }
 
@@ -188,6 +247,7 @@ class _VendorPaneState extends State<VendorPane> {
     final placeId = info?.placeId ?? listing.pickupPlaceId;
     final description = info?.description;
     final others = _firstItems(info?.otherListings ?? const <Listing>[]);
+    final photos = info?.photos ?? const <StallPhoto>[];
     final error = _error;
     final linkError = _linkError;
 
@@ -223,6 +283,14 @@ class _VendorPaneState extends State<VendorPane> {
           actionKey: const ValueKey('pane-call'),
           onAction: () => _openLink(() => callPhone(phone), phoneFailed),
         ),
+      // How the stall can be paid, once the app takes cards.
+      if (!_gone && context.read<CardPayments?>() != null)
+        PickupInfoRow(
+          key: const ValueKey('pane-payment-methods'),
+          icon: Icons.payments_outlined,
+          label: 'Payment methods',
+          value: paymentMethodsText(acceptsCard: _acceptsCard),
+        ),
     ];
 
     return [
@@ -242,15 +310,29 @@ class _VendorPaneState extends State<VendorPane> {
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
-              name,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StallNameText(
+                  name,
+                  verified: info?.verified ?? false,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+      if (photos.isNotEmpty)
+        _FadeIn(
+          key: const ValueKey('pane-photos'),
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.md),
+            child: StallPhotoThumbnails(photos: photos, onTap: _openStall),
+          ),
+        ),
       if (description != null && description.isNotEmpty)
         _FadeIn(
           key: const ValueKey('about'),
@@ -283,6 +365,15 @@ class _VendorPaneState extends State<VendorPane> {
             border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
           child: Column(children: rows),
+        ),
+      ],
+      if (!_gone) ...[
+        const SizedBox(height: AppSpacing.md),
+        OutlinedButton.icon(
+          key: const ValueKey('pane-view-stall'),
+          onPressed: _openStall,
+          icon: const Icon(Icons.storefront_outlined),
+          label: const Text('View Stall'),
         ),
       ],
       if (linkError != null) ...[
@@ -345,6 +436,11 @@ class _VendorPaneState extends State<VendorPane> {
                 text: widget.allItems
                     ? 'On Sale at This Stall'
                     : 'More From This Stall',
+                trailing: TextButton(
+                  key: const ValueKey('pane-view-all'),
+                  onPressed: _openStall,
+                  child: const Text('View All'),
+                ),
               ),
               const SizedBox(height: AppSpacing.sm),
               // The Running Out Soon card and size, without the stall line.
@@ -373,6 +469,15 @@ class _VendorPaneState extends State<VendorPane> {
             ],
           ),
         ),
+      if (info != null)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.md),
+          child: ReportStallLine(
+            listingId: listing.id,
+            stallName: name,
+            linkKey: const ValueKey('pane-report-stall'),
+          ),
+        ),
     ];
   }
 }
@@ -383,11 +488,13 @@ class _PaneHeading extends StatelessWidget {
     required this.icon,
     required this.text,
     this.large = false,
+    this.trailing,
   });
 
   final IconData icon;
   final String text;
   final bool large;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -406,6 +513,7 @@ class _PaneHeading extends StatelessWidget {
                     ?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
+        ?trailing,
       ],
     );
   }

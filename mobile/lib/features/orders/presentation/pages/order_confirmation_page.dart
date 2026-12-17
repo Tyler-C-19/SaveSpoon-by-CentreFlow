@@ -12,10 +12,13 @@ import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
+import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
-import '../widgets/order_card.dart'
-    show OrderNote, cancelUntilLabel, payAtPickupLabel;
+import '../widgets/order_card.dart' show OrderNote, cancelUntilLabel;
 import 'order_cancelled_page.dart';
+import '../../../payments/presentation/pages/payment_processing_page.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 class OrderConfirmationPage extends StatefulWidget {
   const OrderConfirmationPage({
@@ -38,7 +41,10 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: OrderConfirmationPage.animationTime,
-  )..forward();
+  );
+
+  // Opened from the processing screen: its circle is already there.
+  bool _circleShown = false;
 
   late final Animation<double> _circle = CurvedAnimation(
     parent: _controller,
@@ -54,11 +60,74 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   );
 
   bool _cancelling = false;
+  // The orders as placed, updated as arrival times are saved.
+  late List<Order> _orders = widget.orders;
+  String? _savingArrivalFor;
+
+  // One arrival prompt per stall: the vendor sees a checkout's orders from
+  // their stall as one card, and one save covers all of them.
+  List<(String, List<Order>)> _byStall() {
+    final stalls = <String, List<Order>>{};
+    for (final order in _orders) {
+      stalls.putIfAbsent(order.stallName, () => []).add(order);
+    }
+    return [for (final entry in stalls.entries) (entry.key, entry.value)];
+  }
+
+  Future<void> _setArrival(String stall, List<Order> orders) async {
+    final now = DateTime.now();
+    final order = orders.firstWhere(
+      (item) => item.canSetArrivalAt(now),
+      orElse: () => orders.first,
+    );
+    final choice = await showArrivalTimeSheet(context, order);
+    if (choice == null || !mounted) return;
+    setState(() => _savingArrivalFor = stall);
+    try {
+      final result = await context.read<OrderRepository>().setArrival(
+        order.id,
+        choice.time,
+      );
+      if (!mounted) return;
+      setState(() {
+        _savingArrivalFor = null;
+        _orders = [
+          for (final item in _orders)
+            item.stallName == stall
+                ? item.withArrival(result.arriveAround, result.savesLeft)
+                : item,
+        ];
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _savingArrivalFor = null);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _controller.addStatusListener(_scheduleReminders);
+    // After a card payment the tick waits for the processing screen to go,
+    // so it plays in view.
+    if (ProcessingOverlay.showing.value == 0) {
+      _controller.forward();
+    } else {
+      // The processing screen ends on this same green circle, so the circle
+      // is already in place and only the tick draws in.
+      _circleShown = true;
+      ProcessingOverlay.whenGone().then((_) {
+        if (mounted) _controller.forward();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(OrderConfirmationPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.orders != widget.orders) _orders = widget.orders;
   }
 
   // Schedules the new order's pickup reminders once the tick has finished.
@@ -83,7 +152,7 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   );
 
   Future<void> _cancel() async {
-    final orders = widget.orders;
+    final orders = _orders;
     final choice = orders.length == 1
         ? await showCancelOrderDialog(context, orders.single)
         : await showCancelCheckoutDialog(context, orders);
@@ -119,7 +188,7 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final orders = widget.orders;
+    final orders = _orders;
     final total = orders.fold<double>(0, (sum, item) => sum + item.totalPrice);
     final several = orders.length > 1;
     final now = DateTime.now();
@@ -129,6 +198,21 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
         if (order.canCancelAt(now)) order.cancelUntil!,
     ]..sort();
     final cancelUntil = deadlines.isEmpty ? null : deadlines.first;
+    final stalls = _byStall();
+    final arrivalStalls = [
+      for (final (stall, stallOrders) in stalls)
+        if (stallOrders.where((order) => order.canSetArrivalAt(now))
+            case final open when open.isNotEmpty)
+          ArrivalStall(
+            name: stall,
+            arriveAround: open.first.arriveAround,
+            canChange: open.first.arrivalSavesLeft > 0,
+            busy: _savingArrivalFor == stall,
+            onSet: _savingArrivalFor != null
+                ? null
+                : () => _setArrival(stall, stallOrders),
+          ),
+    ];
 
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -140,12 +224,41 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Please collect within the pickup time.',
+          'Please collect within the pickup time and show your pickup QR in '
+          'My Orders.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: AppColors.textMuted,
           ),
         ),
+        // Placed is not yet confirmed: the vendor confirms each order. A
+        // quieter second line under the one above.
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            stalls.length > 1
+                ? "Waiting for the vendors to confirm. We'll let you know "
+                      'when they do.'
+                : "Waiting for the vendor to confirm. We'll let you know "
+                      'when they do.',
+            key: const ValueKey('order-placed-waiting'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+        // Asked near the top, before the items, so a long order can't hide
+        // it at the bottom, as one box for the whole checkout with a line
+        // per stall.
+        if (arrivalStalls.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          ArrivalPromptCard(
+            key: const ValueKey('order-placed-arrival'),
+            stalls: arrivalStalls,
+            named: stalls.length > 1,
+          ),
+        ],
         const SizedBox(height: AppSpacing.lg),
         for (final order in orders) OrderSummaryCard(order: order),
         Padding(
@@ -183,8 +296,11 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
               Flexible(
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: Text(
-                    payAtPickupLabel,
+                  child: PaymentMethodText(
+                    method: orders.first.paymentMethod,
+                    status: orders.first.paymentStatus,
+                    cardBrand: orders.first.cardBrand,
+                    cardLast4: orders.first.cardLast4,
                     textAlign: TextAlign.right,
                     style: theme.textTheme.bodyMedium,
                   ),
@@ -208,41 +324,47 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
       body: SafeArea(
         child: Column(
           children: [
+            // Fades above the buttons while there is more.
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                children: [
-                  const SizedBox(height: AppSpacing.lg),
-                  Center(
-                    child: ScaleTransition(
-                      scale: _circle,
-                      child: SizedBox.square(
-                        dimension: 80,
-                        child: AnimatedBuilder(
-                          animation: _tick,
-                          builder: (context, _) => CustomPaint(
-                            key: const ValueKey('order-placed-tick'),
-                            painter: _TickPainter(
-                              progress: _tick.value,
-                              circleColor: colors.primary,
-                              tickColor: colors.onPrimary,
+              child: ScrollEdgeFade(
+                maskKey: const ValueKey('order-placed-fade'),
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    const SizedBox(height: AppSpacing.lg),
+                    Center(
+                      child: ScaleTransition(
+                        scale: _circleShown
+                            ? kAlwaysCompleteAnimation
+                            : _circle,
+                        child: SizedBox.square(
+                          dimension: 80,
+                          child: AnimatedBuilder(
+                            animation: _tick,
+                            builder: (context, _) => CustomPaint(
+                              key: const ValueKey('order-placed-tick'),
+                              painter: _TickPainter(
+                                progress: _tick.value,
+                                circleColor: colors.primary,
+                                tickColor: colors.onPrimary,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _afterAnimation(
-                    SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.05),
-                        end: Offset.zero,
-                      ).animate(_content),
-                      child: details,
+                    const SizedBox(height: AppSpacing.md),
+                    _afterAnimation(
+                      SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.05),
+                          end: Offset.zero,
+                        ).animate(_content),
+                        child: details,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             _afterAnimation(
@@ -278,6 +400,211 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
       ),
     );
   }
+}
+
+// One stall's arrival time on Order Placed.
+class ArrivalStall {
+  const ArrivalStall({
+    required this.name,
+    required this.arriveAround,
+    required this.canChange,
+    required this.onSet,
+    this.busy = false,
+  });
+
+  final String name;
+  final DateTime? arriveAround;
+  final bool canChange;
+  final bool busy;
+  final VoidCallback? onSet;
+}
+
+// Asks when the customer will arrive, with a note that the food may not be
+// ready if they don't say. One box for the whole checkout: with one stall it
+// reads as a single prompt; with several,
+// each stall has its own line that says its time once set, and its own Set
+// Time or Change button. One save covers that stall's orders.
+class ArrivalPromptCard extends StatelessWidget {
+  const ArrivalPromptCard({
+    super.key,
+    required this.stalls,
+    this.named = false,
+  });
+
+  final List<ArrivalStall> stalls;
+  // Stalls are named when the checkout has more than one.
+  final bool named;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
+    );
+    final single = !named && stalls.length == 1;
+    final unset = stalls.where((stall) => stall.arriveAround == null).length;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm + AppSpacing.xs),
+      decoration: BoxDecoration(
+        color: AppColors.primaryPale,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.directions_walk, size: 22, color: colors.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'When will you arrive?',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                if (single)
+                  _SingleStall(stall: stalls.single, muted: muted)
+                else ...[
+                  if (unset > 0)
+                    Text(
+                      unset == 1 && stalls.length > 1
+                          ? 'Without a time, that vendor may not have your '
+                                'food ready when you arrive.'
+                          : 'Without a time, the vendors may not have your '
+                                'food ready when you arrive.',
+                      key: const ValueKey('order-placed-arrival-text'),
+                      style: muted,
+                    ),
+                  for (final stall in stalls)
+                    _StallLine(
+                      key: ValueKey('order-placed-arrival-${stall.name}'),
+                      stall: stall,
+                      muted: muted,
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SingleStall extends StatelessWidget {
+  const _SingleStall({required this.stall, required this.muted});
+
+  final ArrivalStall stall;
+  final TextStyle? muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = stall.arriveAround;
+    return Column(
+      key: ValueKey('order-placed-arrival-${stall.name}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          time == null
+              ? 'Without a time, the vendor may not have your food '
+                    'ready when you arrive.'
+              : "You'll arrive around ${arrivalTimeLabel(context, time)}.",
+          key: const ValueKey('order-placed-arrival-text'),
+          style: muted,
+        ),
+        if (stall.canChange)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _SetButton(
+              stall: stall,
+              label: time == null ? 'Set Arrival Time' : 'Change Arrival Time',
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// One stall in a checkout with several: its name, its time once set ("Not
+// set yet" before), and Set Time or Change.
+class _StallLine extends StatelessWidget {
+  const _StallLine({super.key, required this.stall, required this.muted});
+
+  final ArrivalStall stall;
+  final TextStyle? muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final time = stall.arriveAround;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  stall.name,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  time == null
+                      ? 'Not set yet'
+                      : 'Around ${arrivalTimeLabel(context, time)}',
+                  key: const ValueKey('order-placed-arrival-time'),
+                  style: time == null
+                      ? muted
+                      : theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                ),
+              ],
+            ),
+          ),
+          if (stall.canChange) ...[
+            const SizedBox(width: AppSpacing.xs),
+            _SetButton(
+              stall: stall,
+              label: time == null ? 'Set Time' : 'Change',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SetButton extends StatelessWidget {
+  const _SetButton({required this.stall, required this.label});
+
+  final ArrivalStall stall;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    key: const ValueKey('order-placed-arrival-set'),
+    style: TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+    ),
+    onPressed: stall.busy ? null : stall.onSet,
+    child: stall.busy
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Text(label),
+  );
 }
 
 class _TickPainter extends CustomPainter {

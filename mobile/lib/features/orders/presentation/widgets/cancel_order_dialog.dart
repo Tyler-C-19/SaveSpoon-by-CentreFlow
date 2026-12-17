@@ -70,6 +70,15 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
               _ItemLine('${item.quantity} x ${item.itemName}', item.stallName),
             const SizedBox(height: AppSpacing.xs),
             Text("This can't be undone.", style: muted),
+            // Paid by card: the money goes back.
+            if (orders.any((item) => item.paidByCard)) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                cancelPaymentNote(orders),
+                key: const ValueKey('cancel-refund-note'),
+                style: muted,
+              ),
+            ],
             if (others.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               Text(

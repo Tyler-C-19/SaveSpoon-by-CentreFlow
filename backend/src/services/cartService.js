@@ -78,6 +78,7 @@ function itemView({ item, listing, vendor }, now) {
     stallName: item.stallName,
     category: listing?.category ?? null,
     imageThumbUrl: listing?.imageThumbUrl ?? null,
+    acceptsCard: vendor?.acceptsCard === true,
     available: !problem,
     reason: problem ? REASONS.get(problem.code) : null,
     notices: [],
@@ -121,11 +122,18 @@ async function viewCart(cart, now = new Date()) {
   if (cart.items.some((item, index) => item.quantity !== before[index])) await cart.save();
 
   const liveEntries = entries.filter((entry, index) => items[index].available);
+  const total = roundMoney(items.reduce((sum, item) => sum + item.lineTotal, 0));
+  // Pay at Pickup always works; `cardNote` says why card can't be chosen.
+  const cardNote = liveEntries.length
+    ? require('./paymentService').cardProblem({ vendors: liveEntries.map(({ vendor }) => vendor), total })
+    : null;
   return {
     view: {
       items,
-      total: roundMoney(items.reduce((sum, item) => sum + item.lineTotal, 0)),
+      total,
       warnings: pickupWarnings(liveEntries),
+      cardAvailable: liveEntries.length > 0 && !cardNote,
+      cardNote,
     },
     entries: liveEntries,
   };
