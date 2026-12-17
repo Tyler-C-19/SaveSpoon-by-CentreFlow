@@ -388,6 +388,7 @@ void main() {
           onOpenSalesHistory: (_, period) async =>
               opened.add('history ${period.query}'),
           onOpenListing: (_, id) async => opened.add('listing $id'),
+          onScanPickup: (_) async => opened.add('scan'),
         ),
       );
 
@@ -404,8 +405,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('best-seller-2')));
       await tester.pumpAndSettle();
 
-      expect(opened, ['orders', 'history today', 'history 30d', 'listing l1']);
-      expect(find.text('Scan QR'), findsNothing, reason: 'added later');
+      // Scan QR is the third quick action, opening the scanner.
+      await tester.tap(find.byKey(const ValueKey('home-scan-qr')));
+      await tester.pumpAndSettle();
+
+      expect(opened, [
+        'orders',
+        'history today',
+        'history 30d',
+        'listing l1',
+        'scan',
+      ]);
+      expect(find.text('Scan QR'), findsOneWidget);
     });
 
     testWidgets("Today's Orders fades the page out, then switches tabs", (

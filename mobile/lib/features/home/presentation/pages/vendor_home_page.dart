@@ -15,6 +15,7 @@ import '../../../sales/domain/sales_summary.dart';
 import '../../../sales/presentation/pages/sales_history_page.dart';
 import '../../../sales/presentation/widgets/sales_widgets.dart';
 import '../../../seller_profile/presentation/widgets/profile_banner.dart';
+import '../../../vendor_orders/presentation/pages/scan_pickup_page.dart';
 
 void _openOrders(BuildContext context) => context.go(AppRoutes.vendorOrders);
 
@@ -28,6 +29,18 @@ Future<void> _openSalesHistory(BuildContext context, SalesPeriod period) =>
 Future<void> _openListing(BuildContext context, String id) =>
     context.push<void>(AppRoutes.vendorListingFor(id));
 
+// Scan QR: the same scanner as the Orders tab, full screen, then
+// the scanned order's details.
+Future<void> _scanPickup(BuildContext context) async {
+  final orderId = await Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(MaterialPageRoute<String>(builder: (_) => const ScanPickupPage()));
+  if (orderId != null && context.mounted) {
+    await context.push<void>(AppRoutes.vendorOrderFor(orderId));
+  }
+}
+
 // Vendor Home. How the stall is doing today and over 30 days, its best
 // sellers, and shortcuts. Today's orders and "RM to collect" stay in the
 // Orders tab, which Today's Orders opens.
@@ -37,12 +50,14 @@ class VendorHomePage extends StatefulWidget {
     this.onOpenOrders = _openOrders,
     this.onOpenSalesHistory = _openSalesHistory,
     this.onOpenListing = _openListing,
+    this.onScanPickup = _scanPickup,
   });
 
   final void Function(BuildContext context) onOpenOrders;
   final Future<void> Function(BuildContext context, SalesPeriod period)
   onOpenSalesHistory;
   final Future<void> Function(BuildContext context, String id) onOpenListing;
+  final Future<void> Function(BuildContext context) onScanPickup;
 
   @override
   State<VendorHomePage> createState() => _VendorHomePageState();
@@ -124,6 +139,12 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
     if (mounted) await _load(silent: true);
   }
 
+  // Today's figures change once an order is collected.
+  Future<void> _scan() async {
+    await widget.onScanPickup(context);
+    if (mounted) await _load(silent: true);
+  }
+
   Future<void> _openBestSeller(BestSeller item) async {
     await widget.onOpenListing(context, item.listingId!);
     if (mounted) await _load(silent: true);
@@ -146,6 +167,9 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
     }
   }
 
+  // The fade above the nav bar, the same as the Orders tab's.
+  static const double _fade = 32;
+
   @override
   Widget build(BuildContext context) {
     _watchPushes();
@@ -159,83 +183,121 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
         children: [
           const ProfileBanner(),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _load(silent: true),
-              child: ListView(
-                key: const ValueKey('vendor-home'),
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  navBar + AppSpacing.md,
-                ),
-                children: [
-                  _Welcome(
-                    name: firstNameOf(auth.user?.name ?? ''),
-                    stallName: today?.stallName ?? '',
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  const SalesSectionTitle(text: 'Quick Actions'),
-                  const SizedBox(height: AppSpacing.sm),
-                  // Room for a third action, such as Scan QR.
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: _QuickAction(
-                            key: const ValueKey('todays-orders'),
-                            icon: Icons.receipt_long_outlined,
-                            label: "Today's Orders",
-                            onTap: _openOrders,
-                          ),
+            child: Stack(
+              children: [
+                RefreshIndicator(
+                  onRefresh: () => _load(silent: true),
+                  child: ListView(
+                    key: const ValueKey('vendor-home'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      navBar + _fade + AppSpacing.md,
+                    ),
+                    children: [
+                      _Welcome(
+                        name: firstNameOf(auth.user?.name ?? ''),
+                        stallName: today?.stallName ?? '',
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      const SalesSectionTitle(text: 'Quick Actions'),
+                      const SizedBox(height: AppSpacing.sm),
+                      // Scan QR is the third action.
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _QuickAction(
+                                key: const ValueKey('todays-orders'),
+                                icon: Icons.receipt_long_outlined,
+                                label: "Today's Orders",
+                                onTap: _openOrders,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: _QuickAction(
+                                key: const ValueKey('sales-history'),
+                                icon: Icons.history,
+                                label: 'Sales History',
+                                onTap: () => _openHistory(SalesPeriod.today),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: _QuickAction(
+                                key: const ValueKey('home-scan-qr'),
+                                icon: Icons.qr_code_scanner,
+                                label: 'Scan QR',
+                                onTap: _scan,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: _QuickAction(
-                            key: const ValueKey('sales-history'),
-                            icon: Icons.history,
-                            label: 'Sales History',
-                            onTap: () => _openHistory(SalesPeriod.today),
-                          ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      if (_error != null && today == null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.lg),
+                          child: LoadError(message: _error!, onRetry: _load),
+                        )
+                      else if (today == null || month == null)
+                        const Padding(
+                          padding: EdgeInsets.all(AppSpacing.xl),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else ...[
+                        const SalesSectionTitle(
+                          text: 'Today',
+                          caption: 'Includes orders not yet collected.',
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        SalesFigureGrid(figures: periodFigures(today)),
+                        const SizedBox(height: AppSpacing.lg),
+                        _MonthSummary(summary: month),
+                        const SizedBox(height: AppSpacing.lg),
+                        BestSellersCard(
+                          items: month.bestSellers,
+                          onOpen: _openBestSeller,
+                          emptyText:
+                              'Nothing sold in the last 30 days yet. Your best '
+                              'sellers show here once customers order.',
+                          // All of the last 30 days, in Sales History.
+                          onViewAll: () => _openHistory(SalesPeriod.month),
                         ),
                       ],
+                    ],
+                  ),
+                ),
+                // Hides what scrolls behind the nav bar with a soft edge above
+                // it, like the Orders tab.
+                Positioned(
+                  key: const ValueKey('vendor-home-nav-fade'),
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: navBar + _fade,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            AppColors.page.withValues(alpha: 0),
+                            AppColors.page,
+                            AppColors.page,
+                          ],
+                          stops: [0, _fade / (navBar + _fade), 1],
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  if (_error != null && today == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.lg),
-                      child: LoadError(message: _error!, onRetry: _load),
-                    )
-                  else if (today == null || month == null)
-                    const Padding(
-                      padding: EdgeInsets.all(AppSpacing.xl),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else ...[
-                    const SalesSectionTitle(
-                      text: 'Today',
-                      caption: 'Includes orders not yet collected.',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    SalesFigureGrid(figures: periodFigures(today)),
-                    const SizedBox(height: AppSpacing.lg),
-                    _MonthSummary(summary: month),
-                    const SizedBox(height: AppSpacing.lg),
-                    BestSellersCard(
-                      items: month.bestSellers,
-                      onOpen: _openBestSeller,
-                      emptyText:
-                          'Nothing sold in the last 30 days yet. Your best '
-                          'sellers show here once customers order.',
-                      // All of the last 30 days, in Sales History.
-                      onViewAll: () => _openHistory(SalesPeriod.month),
-                    ),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
