@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="SaveSpoon by CentreFlow. Great Food Isn't Wasted. Neither Is Your Money.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0E2A1C"/>
+      <stop offset="0.6" stop-color="#143A27"/>
+      <stop offset="1" stop-color="#1B4A32"/>
+    </linearGradient>
+    <radialGradient id="corner" cx="0.85" cy="0.1" r="0.6">
+      <stop offset="0" stop-color="#1B8A3A" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#1B8A3A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#A6FFBB"/>
+      <stop offset="1" stop-color="#84DB59"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#A6FFBB" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#A6FFBB" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#FFFFFF" opacity="0.05"/>
+    </pattern>
+    <path id="leaf" d="M0 0 C10 -13 32 -13 44 0 C32 13 10 13 0 0 Z"/>
+    <style>
+      .float1 { animation: drift 7s ease-in-out infinite; }
+      .float2 { animation: drift 9s ease-in-out infinite reverse; }
+      .float3 { animation: drift 11s ease-in-out infinite; }
+      @keyframes drift {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-10px); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .float1, .float2, .float3 { animation: none; }
+      }
+      .sans { font-family: Roboto, 'Segoe UI', Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="400" rx="32" fill="url(#bg)"/>
+  <rect width="1280" height="400" rx="32" fill="url(#corner)"/>
+  <rect width="1280" height="400" rx="32" fill="url(#dots)"/>
+
+  <!-- Text -->
+  <text x="84" y="104" class="sans" font-size="16" font-weight="700" letter-spacing="5" fill="#A6FFBB">BY CENTREFLOW</text>
+  <text x="80" y="190" class="sans" font-size="92" font-weight="800" letter-spacing="-3" fill="#FFFFFF">Save<tspan fill="url(#accent)">Spoon</tspan></text>
+  <text x="84" y="240" class="sans" font-size="28" font-weight="700" letter-spacing="-0.5" fill="#FFFFFF">Great Food Isn't Wasted. <tspan fill="url(#accent)">Neither Is Your Money.</tspan></text>
+  <text x="84" y="274" class="sans" font-size="18" fill="#C9DACE">Campus surplus food, for less. Android app by students at UTM.</text>
+
+  <!-- Steps -->
+  <g class="sans" font-size="15" font-weight="600">
+    <rect x="84" y="302" width="138" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.18"/>
+    <text x="153" y="325" text-anchor="middle" fill="#FFFFFF">List surplus</text>
+    <text x="240" y="325" text-anchor="middle" fill="#A6FFBB">&#8594;</text>
+    <rect x="258" y="302" width="138" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.18"/>
+    <text x="327" y="325" text-anchor="middle" fill="#FFFFFF">Order and pay</text>
+    <text x="414" y="325" text-anchor="middle" fill="#A6FFBB">&#8594;</text>
+    <rect x="432" y="302" width="138" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.18"/>
+    <text x="501" y="325" text-anchor="middle" fill="#FFFFFF">Show your QR</text>
+  </g>
+
+  <!-- Plate -->
+  <circle cx="1010" cy="200" r="190" fill="url(#glow)"/>
+  <circle cx="1010" cy="200" r="126" fill="#FFFFFF" opacity="0.06"/>
+  <circle cx="1010" cy="200" r="94" fill="none" stroke="#A6FFBB" stroke-width="3" opacity="0.5"/>
+  <circle cx="1010" cy="200" r="126" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.22"/>
+
+  <!-- Spoon -->
+  <g transform="rotate(-38 1010 200)">
+    <rect x="1000" y="200" width="20" height="168" rx="10" fill="#FFFFFF"/>
+    <ellipse cx="1010" cy="154" rx="40" ry="58" fill="#FFFFFF"/>
+    <ellipse cx="1002" cy="142" rx="16" ry="30" fill="#A6FFBB" opacity="0.5"/>
+  </g>
+
+  <!-- Sprig -->
+  <g fill="#84DB59">
+    <path d="M890 304 C940 274 970 240 990 190" stroke="#84DB59" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <use href="#leaf" transform="translate(910 292) rotate(-120) scale(0.9)"/>
+    <use href="#leaf" transform="translate(916 290) rotate(-10) scale(0.85)"/>
+    <use href="#leaf" transform="translate(946 266) rotate(-125) scale(0.9)"/>
+    <use href="#leaf" transform="translate(952 262) rotate(-20) scale(0.85)"/>
+    <use href="#leaf" transform="translate(972 232) rotate(-130) scale(0.8)"/>
+    <use href="#leaf" transform="translate(976 226) rotate(-30) scale(0.75)"/>
+    <use href="#leaf" transform="translate(990 192) rotate(-80) scale(0.75)"/>
+  </g>
+
+  <!-- Floating leaves -->
+  <g class="float1"><use href="#leaf" fill="#A6FFBB" opacity="0.55" transform="translate(760 92) rotate(25) scale(0.7)"/></g>
+  <g class="float2"><use href="#leaf" fill="#84DB59" opacity="0.7" transform="translate(1190 74) rotate(-40) scale(0.8)"/></g>
+  <g class="float3"><use href="#leaf" fill="#84DB59" opacity="0.55" transform="translate(1200 300) rotate(150) scale(0.6)"/></g>
+  <g class="float2"><use href="#leaf" fill="#A6FFBB" opacity="0.4" transform="translate(690 138) rotate(-15) scale(0.5)"/></g>
+</svg>
