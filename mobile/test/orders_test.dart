@@ -202,7 +202,11 @@ void main() {
       findsNWidgets(2),
       reason: 'view chip and status chip',
     );
-    expect(find.text('Completed'), findsOneWidget);
+    expect(
+      find.text('Collected'),
+      findsNWidgets(2),
+      reason: 'the item named Collected and its status chip',
+    );
     expect(find.text('Pending'), findsNothing);
 
     expect(server.tabs, ['all', 'upcoming', 'history']);

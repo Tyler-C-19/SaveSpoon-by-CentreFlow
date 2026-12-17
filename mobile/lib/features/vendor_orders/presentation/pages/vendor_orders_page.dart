@@ -12,6 +12,7 @@ import '../../data/vendor_order_repository.dart';
 import '../../domain/order_group.dart';
 import '../../domain/vendor_order.dart';
 import '../widgets/today_summary.dart';
+import 'scan_pickup_page.dart';
 import '../widgets/vendor_cancel_dialog.dart';
 import '../widgets/vendor_order_card.dart';
 
@@ -135,6 +136,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    VendorOrderRepository.changed.addListener(_changedElsewhere);
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (_showing) _refresh();
@@ -181,8 +183,15 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     });
   }
 
+  // Changed on a page on top, such as an order's details: reload now, out of
+  // sight, so the cards are already right when the vendor comes back.
+  void _changedElsewhere() {
+    if (mounted && !_showing) _load(silent: true);
+  }
+
   @override
   void dispose() {
+    VendorOrderRepository.changed.removeListener(_changedElsewhere);
     _newTagTimer?.cancel();
     _liveSummary.dispose();
     _lifecycle.dispose();
@@ -325,17 +334,29 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   // back in view (didChangeDependencies), then animates.
   bool _opening = false;
 
-  Future<void> _open(OrderGroup group) async {
+  Future<void> _open(OrderGroup group) => _openOrder(group.first.id);
+
+  Future<void> _openOrder(String orderId) async {
     final open = widget.onOpenOrder;
     if (open == null) return;
     _opening = true;
-    await open(context, group.first.id);
+    await open(context, orderId);
     if (!mounted || !_opening) return;
     // Nothing covered the tab (it never went out of view), so reload now.
     if (_visible ?? true) {
       _opening = false;
       _refresh(animate: true);
     }
+  }
+
+  // Scan QR: full screen over the nav bar, then the scanned
+  // order's details, like tapping its card.
+  Future<void> _scan() async {
+    final orderId = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute<String>(builder: (_) => const ScanPickupPage()));
+    if (orderId != null && mounted) await _openOrder(orderId);
   }
 
   Future<void> _act(String key, Future<String?> Function() action) async {
@@ -819,11 +840,31 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
               navBar + _fade + AppSpacing.md,
             ),
             children: [
-              Text(
-                'All Orders',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+              // Scan QR at the title's right.
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'All Orders',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const ValueKey('vendor-scan-qr'),
+                    onPressed: _scan,
+                    // The theme's buttons are full width; this one fits
+                    // its label.
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner, size: 18),
+                    label: const Text('Scan QR'),
+                  ),
+                ],
               ),
               const SizedBox(height: AppSpacing.xs),
               AnimatedSwitcher(
