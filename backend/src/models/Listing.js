@@ -25,6 +25,11 @@ const listingSchema = new mongoose.Schema(
     imageHeight: { type: Number },
     imageCrop: { x: Number, y: Number, width: Number, height: Number },
     status: { type: String, enum: ['active', 'paused', 'sold_out', 'expired', 'cancelled'], default: 'active' },
+    // Weekdays (Monday 1 to Sunday 7) on which a new round goes on sale by itself, with this stock.
+    repeat: {
+      type: new mongoose.Schema({ days: { type: [Number], default: undefined }, quantity: Number }, { _id: false }),
+      default: undefined,
+    },
     // When this round went on sale; relisting moves it forward. Older listings fall back to createdAt.
     listedAt: { type: Date, default: Date.now },
     // Copied from the vendor when the listing is created, so "nearby" queries are simple
@@ -37,5 +42,6 @@ const listingSchema = new mongoose.Schema(
 );
 
 listingSchema.index({ location: '2dsphere' });
+listingSchema.index({ pickupEnd: 1 }, { partialFilterExpression: { repeat: { $exists: true } } });
 
 module.exports = mongoose.model('Listing', listingSchema);

@@ -66,11 +66,28 @@ function listingError(body = {}, now = new Date()) {
   }
   return pickupError(body.pickupStart, body.pickupEnd, now)
     || allergensError(body.allergens)
-    || otherAllergensError(body.otherAllergens);
+    || otherAllergensError(body.otherAllergens)
+    || (body.repeat === undefined || body.repeat === null ? null : repeatError(body.repeat));
 }
 
 const MAX_STOCK = 999;
 const isStock = (value) => Number.isInteger(value) && value >= 0 && value <= MAX_STOCK;
+
+// Weekdays are Monday 1 to Sunday 7. No days means the listing doesn't repeat.
+function repeatError(repeat) {
+  if (!repeat || typeof repeat !== 'object' || !Array.isArray(repeat.days)) return 'Choose the days to repeat on.';
+  const { days, quantity } = repeat;
+  if (!days.every((day) => Number.isInteger(day) && day >= 1 && day <= 7) || new Set(days).size !== days.length) {
+    return 'Repeat days must be Monday to Sunday, each once.';
+  }
+  if (days.length && (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_STOCK)) {
+    return `Stock each day must be a whole number from 1 to ${MAX_STOCK}.`;
+  }
+  return null;
+}
+
+const repeatFrom = (repeat) =>
+  repeat?.days?.length ? { days: [...repeat.days].sort((a, b) => a - b), quantity: repeat.quantity } : undefined;
 
 function stockChangeError(body = {}) {
   if (!isStock(body.quantity)) return `Stock must be a whole number from 0 to ${MAX_STOCK}.`;
@@ -102,4 +119,13 @@ function relistError(body = {}, now = new Date()) {
   return pickupError(body.pickupStart, body.pickupEnd, now);
 }
 
-module.exports = { listingError, listingEditError, titleError, stockChangeError, availabilityError, relistError };
+module.exports = {
+  listingError,
+  listingEditError,
+  titleError,
+  stockChangeError,
+  availabilityError,
+  relistError,
+  repeatError,
+  repeatFrom,
+};
