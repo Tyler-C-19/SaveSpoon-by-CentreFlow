@@ -20,6 +20,7 @@ const { sampleReports } = require('./sampleReports');
 const { sampleListings, STALL_NAMES } = require('./sampleListings');
 const { sampleOrders, sampleCart, SEED_REQUEST_PREFIX } = require('./sampleOrders');
 const { sampleSearchListings, sampleRefreshOps } = require('./sampleSearchListings');
+const { campusStallRecords, campusListings } = require('./campusStalls');
 const { applySeedImages, applySeedStallPhotos } = require('./sampleImages');
 const { SAMPLE_ACCOUNTS, missingAccounts, missingStalls } = require('./sampleAccounts');
 const photoService = require('../src/services/photoService');
@@ -122,9 +123,27 @@ async function seedListingsOnly() {
   console.log(`Seeded: ${listings.length} listings, 4 orders, ${records.length} sales records, 1 cart.`);
 }
 
+// Adds the campus stalls if they are missing (keeping any later changes), then restocks their items.
+async function seedCampusStalls() {
+  const after = { upsert: true, returnDocument: 'after' };
+  const listings = [];
+  for (const { user, stall, items } of campusStallRecords()) {
+    const account = await User.findOneAndUpdate({ email: user.email }, { $setOnInsert: user }, after);
+    const vendor = await Vendor.findOneAndUpdate(
+      { user: account._id },
+      { $setOnInsert: { ...stall, user: account._id, verificationChangedAt: new Date() } },
+      after
+    );
+    listings.push(...campusListings(vendor, items));
+  }
+  const result = await Listing.bulkWrite(sampleRefreshOps(listings));
+  console.log(`Campus stalls: ${result.upsertedCount} items added, ${result.matchedCount} refreshed.`);
+}
+
 async function seedSearchSamples() {
   await mongoose.connect(process.env.MONGODB_URI);
-  await Listing.init();
+  await Promise.all([User.init(), Vendor.init(), Listing.init()]);
+  await seedCampusStalls();
 
   const found = await Vendor.find({ stallName: { $in: STALL_NAMES } });
   const stalls = STALL_NAMES.map((name) => found.find((vendor) => vendor.stallName === name));

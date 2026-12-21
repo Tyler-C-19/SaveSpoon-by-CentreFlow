@@ -1,4 +1,4 @@
-// Extra listings for trying search and "Other stalls you might like".
+// Extra listings for trying search, its filters and "Other stalls you might like".
 function sampleSearchListings([stall1, stall2, stall3]) {
   const make = (stall, fields) => ({ vendor: stall._id, location: stall.location, isHalal: true, ...fields });
 
@@ -38,6 +38,22 @@ function sampleSearchListings([stall1, stall2, stall3]) {
     make(stall3, {
       title: 'Ayam Penyet', description: 'Smashed fried chicken with rice, tofu, tempeh and sambal',
       category: 'Rice', originalPrice: 9, discountedPrice: 5.5, quantityAvailable: 3, allergens: ['soy', 'belacan'],
+    }),
+    make(stall1, {
+      title: 'Mee Goreng Sayur', description: 'Fried noodles with mixed vegetables and tofu, made without egg',
+      category: 'Noodles', originalPrice: 6, discountedPrice: 3, quantityAvailable: 6, allergens: ['gluten', 'soy'],
+    }),
+    make(stall2, {
+      title: 'Chicken Rice', description: 'Steamed chicken with fragrant rice and chilli sauce',
+      category: 'Rice', originalPrice: 8, discountedPrice: 4.5, quantityAvailable: 5, allergens: ['soy', 'sesame'],
+    }),
+    make(stall3, {
+      title: 'Air Bandung', description: 'Rose syrup with milk over ice',
+      category: 'Drinks', originalPrice: 3, discountedPrice: 1.5, quantityAvailable: 8, allergens: ['milk'],
+    }),
+    make(stall3, {
+      title: 'Kuih Seri Muka', description: 'Glutinous rice topped with pandan custard',
+      category: 'Desserts', originalPrice: 3, discountedPrice: 1.5, quantityAvailable: 6, allergens: ['coconut', 'egg'],
     }),
   ];
 }
