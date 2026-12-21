@@ -2,6 +2,7 @@ const Cart = require('../models/Cart');
 const Order = require('../models/Order');
 const Listing = require('../models/Listing');
 const orderService = require('../services/orderService');
+const { isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 const payments = require('../services/paymentService');
 const notifications = require('../services/notificationService');
 const { viewCart, findOrCreateCart } = require('../services/cartService');
@@ -144,6 +145,7 @@ async function checkoutFailure({ item, listing }) {
 }
 
 async function checkout(req, res) {
+  if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('place new orders'));
   const { requestId, expectedTotal, paymentMethod } = req.body ?? {};
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });
   if (!Number.isFinite(expectedTotal)) {

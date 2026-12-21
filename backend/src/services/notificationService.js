@@ -7,6 +7,7 @@ const Favourite = require('../models/Favourite');
 const Listing = require('../models/Listing');
 const { LOW_STOCK_LIMIT } = require('../models/listingOptions');
 const pushService = require('./pushService');
+const { isOnSale } = require('./onSale');
 
 const TIME_ZONE = 'Asia/Kuala_Lumpur';
 // The phone reminds this long before pickup opens, and again before it ends.
@@ -362,6 +363,20 @@ async function pickupVerified(orders) {
   return saved;
 }
 
+// Orders cancelled because SaveSpoon removed their listing, with the reason it was removed.
+async function saveSpoonCancelled(orders, note) {
+  if (!orders.length) return [];
+  const reason = (note ?? '').trim().replace(/[.!]+$/, '');
+  const saved = await deliver(customerEntries(orders, (list) => ({
+    type: 'vendor_cancelled',
+    title: list.length === 1 ? 'Order cancelled by SaveSpoon' : `${list.length} orders cancelled by SaveSpoon`,
+    body: `Your order of ${itemsLabel(list)} from ${list[0].stallName} was cancelled because SaveSpoon removed the listing`
+      + `${reason ? `: ${reason}` : ''}.${refundLine(list)}`,
+  })));
+  await resync(orders.map((order) => order.customer));
+  return saved;
+}
+
 async function vendorCancelled(orders) {
   if (!orders.length) return [];
   const saved = await deliver(customerEntries(orders, (list) => {
@@ -432,7 +447,7 @@ async function itemChanged(before, after, vendor, now = new Date()) {
 
 // Tells customers who saved the item that it's back on sale or back in stock.
 async function favouriteBack(listing, vendor, kind, now = new Date()) {
-  if (listing.status !== 'active' || listing.quantityAvailable <= 0 || listing.pickupEnd <= now) return [];
+  if (!isOnSale(listing, now)) return [];
   const favourites = await Favourite.find({ listing: listing._id }).select('customer');
   if (!favourites.length) return [];
   const customers = favourites.map((favourite) => favourite.customer);
@@ -514,6 +529,7 @@ module.exports = {
   deliver,
   resync,
   stallOrdersChanged,
+  saveSpoonCancelled,
   orderPlaced,
   orderCancelled,
   orderConfirmed,

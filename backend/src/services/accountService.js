@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 const Listing = require('../models/Listing');
+const { onSaleFilter } = require('./onSale');
 
 const ACTIVE_ORDER_STATUSES = ['pending', 'confirmed'];
 
@@ -10,7 +11,7 @@ function activeOrderFilter(owner, now = new Date()) {
 
 // One a customer could still order.
 function activeListingFilter(vendorId, now = new Date()) {
-  return { vendor: vendorId, status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: now } };
+  return { vendor: vendorId, ...onSaleFilter(now) };
 }
 
 function countActiveOrders(owner) {

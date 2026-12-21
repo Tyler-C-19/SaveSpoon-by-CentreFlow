@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/presentation/pages/account_suspended_page.dart';
 import '../../features/auth/presentation/pages/complete_google_page.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -47,6 +48,7 @@ import '../widgets/page_messages.dart';
 abstract final class AppRoutes {
   static const String splash = '/';
   static const String login = '/login';
+  static const String accountSuspended = '/account-suspended';
   static const String register = '/register';
   static const String verifyEmail = '/verify-email';
   static const String forgotPassword = '/forgot-password';
@@ -115,9 +117,18 @@ String? resolveRedirect({
   required bool signedIn,
   String? role,
   bool needsVendorSetup = false,
+  bool suspendedNotice = false,
 }) {
   if (location == AppRoutes.splash) return null;
 
+  if (!signedIn && suspendedNotice) {
+    return location == AppRoutes.accountSuspended
+        ? null
+        : AppRoutes.accountSuspended;
+  }
+  if (!signedIn && location == AppRoutes.accountSuspended) {
+    return AppRoutes.login;
+  }
   if (!signedIn) {
     final inApp =
         location.startsWith('/customer/') || location.startsWith('/vendor/');
@@ -202,6 +213,7 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
     signedIn: auth.status == AuthStatus.authenticated,
     role: auth.user?.role,
     needsVendorSetup: auth.user?.needsVendorSetup ?? false,
+    suspendedNotice: auth.showSuspendedNotice,
   ),
   routes: [
     GoRoute(
@@ -219,6 +231,19 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               child: const LoginPage(sheetRises: false),
             )
           : _fadeInPage(state, const LoginPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.accountSuspended,
+      pageBuilder: (context, state) => _fadeInPage(
+        state,
+        AccountSuspendedPage(
+          message: auth.signedOutMessage ?? '',
+          onDone: () {
+            auth.dismissSuspendedNotice();
+            context.go(AppRoutes.login);
+          },
+        ),
+      ),
     ),
     GoRoute(
       path: AppRoutes.register,

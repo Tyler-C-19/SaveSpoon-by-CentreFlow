@@ -21,6 +21,8 @@ String? notificationLocation(NotificationLink link, String role) {
           ? AppRoutes.orderDetailsFor(orderId)
           : null;
     case NotificationType.stockLow:
+    case NotificationType.listingRemoved:
+    case NotificationType.listingRestored:
       final listingId = link.listingId;
       return role == 'vendor' && listingId != null
           ? AppRoutes.vendorListingFor(listingId)
@@ -32,6 +34,9 @@ String? notificationLocation(NotificationLink link, String role) {
           : null;
     case NotificationType.verification:
       return role == 'vendor' ? AppRoutes.vendorProfile : null;
+    // A tapped push opens the inbox, where the notice opens its details.
+    case NotificationType.accountNotice:
+      return AppRoutes.notificationsFor(role);
     // Newer order updates, such as a stall confirming, open the order.
     case NotificationType.other:
       final orderId = link.orderId;

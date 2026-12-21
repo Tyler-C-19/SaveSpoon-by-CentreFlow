@@ -11,6 +11,16 @@ import '../../domain/app_notification.dart';
 import '../../domain/pickup_reminders.dart';
 
 const _ordersChanged = 'orders_changed';
+// A silent push: an admin suspended this account, so the app checks its
+// session now instead of on the next request.
+const _accountSuspended = 'account_suspended';
+// Pushes after which a vendor's listings look different: removed, restored,
+// or hidden while the account's suspension waits.
+const _listingPushes = {
+  'listing_removed',
+  'listing_restored',
+  'account_notice',
+};
 // A silent push: something on a stall's orders changed that needs no alert,
 // such as a customer's arrival time.
 const _stallOrdersChanged = 'stall_orders_changed';
@@ -23,6 +33,8 @@ const _sentTo = {
   'order_cancelled': 'vendor',
   'stock_low': 'vendor',
   'verification': 'vendor',
+  'listing_removed': 'vendor',
+  'listing_restored': 'vendor',
   'order_placed': 'customer',
   'order_confirmed': 'customer',
   'vendor_cancelled': 'customer',
@@ -51,6 +63,10 @@ class NotificationsController extends ChangeNotifier
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
   final _verificationChanges = StreamController<void>.broadcast();
+  // Checks the signed-in session with the server; set by the app.
+  Future<void> Function()? onAccountCheck;
+  // Tells open listing screens to reload; set by the app.
+  VoidCallback? onListingsChanged;
   Future<bool>? _starting;
   String? _role;
   String? _token;
@@ -203,6 +219,10 @@ class NotificationsController extends ChangeNotifier
   Future<void> openSettings() => platform.openSettings();
 
   Future<void> _onReceived(PushMessage message) async {
+    if (message.type == _accountSuspended) {
+      await onAccountCheck?.call();
+      return;
+    }
     if (message.type == _ordersChanged) {
       // An open Order Details page reloads too (its pickup QR goes
       // away as soon as the order is cancelled).
@@ -223,6 +243,7 @@ class NotificationsController extends ChangeNotifier
       _notify();
     }
     await platform.show(message);
+    if (_listingPushes.contains(message.type)) onListingsChanged?.call();
     if (message.type == NotificationType.verification.value &&
         !_verificationChanges.isClosed) {
       _verificationChanges.add(null);

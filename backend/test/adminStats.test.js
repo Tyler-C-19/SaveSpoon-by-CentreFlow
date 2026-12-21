@@ -110,7 +110,9 @@ test('a range limits orders, sign-ups and cancellations to its period', async ()
   const start = '2026-11-07T16:00:00.000Z';
   assert.equal(iso(userCount.mock.calls[0].arguments[0].createdAt.$gte), start);
   assert.equal(iso(orderCount.mock.calls[0].arguments[0].createdAt.$gte), '2026-12-06T16:00:00.000Z');
-  assert.deepEqual(listingCount.mock.calls[0].arguments[0], { status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: NOW } });
+  assert.deepEqual(listingCount.mock.calls[0].arguments[0], {
+    status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: NOW }, vendorSuspended: { $ne: true },
+  });
 
   const pipelines = orderAggregate.mock.calls.map((entry) => entry.arguments[0]);
   const current = pipelines.filter((pipeline) => pipeline[0].$match.createdAt.$lt === undefined);
