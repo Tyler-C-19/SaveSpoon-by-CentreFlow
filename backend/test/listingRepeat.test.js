@@ -13,7 +13,7 @@ const Order = require('../src/models/Order');
 const notifications = require('../src/services/notificationService');
 const repeats = require('../src/services/listingRepeatService');
 const { signToken } = require('../src/services/tokenService');
-const { repeatError, repeatFrom } = require('../src/validators/listingValidators');
+const { repeatError, repeatFrom, listingError } = require('../src/validators/listingValidators');
 const { call, tomorrowAt } = require('./testServer');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
@@ -82,6 +82,22 @@ test('repeat settings are saved with the days in order, and no days means no rep
   assert.deepEqual(repeatFrom({ days: [5, 1, 3], quantity: 20 }), { days: [1, 3, 5], quantity: 20 });
   assert.equal(repeatFrom({ days: [] }), undefined);
   assert.equal(repeatFrom(undefined), undefined);
+});
+
+test('a new listing may come with repeat settings, which follow the same rules', () => {
+  const body = {
+    title: 'Nasi Lemak',
+    category: 'Rice',
+    isHalal: true,
+    originalPrice: 8,
+    discountedPrice: 4.5,
+    quantityAvailable: 6,
+    pickupStart: tomorrowAt(17).toISOString(),
+    pickupEnd: tomorrowAt(19).toISOString(),
+  };
+  assert.equal(listingError({ ...body, repeat: { days: [1], quantity: 6 } }), null);
+  assert.equal(listingError({ ...body, repeat: null }), null);
+  assert.match(listingError({ ...body, repeat: { days: [9], quantity: 6 } }), /Monday to Sunday/);
 });
 
 test('after the round ends, the next round is tomorrow at the same time with the repeat stock', () => {
@@ -297,4 +313,28 @@ test('PUT /:id/repeat with no days turns repeating off', async () => {
   assert.deepEqual(update.mock.calls[0].arguments[1], { $unset: { repeat: '' } });
   assert.equal(relistDue.mock.callCount(), 0);
   assert.equal(res.body.listing.repeat, undefined);
+});
+
+test('creating a listing saves its repeat settings', async () => {
+  const token = signedInAs(vendorUser);
+  mock.method(Vendor, 'findOne', async () => vendor);
+  mock.method(Listing, 'exists', async () => null);
+  const create = mock.method(Listing, 'create', async (doc) => doc);
+  const res = await call('/api/listings', {
+    method: 'POST',
+    token,
+    body: {
+      title: 'Nasi Lemak',
+      category: 'Rice',
+      isHalal: true,
+      originalPrice: 8,
+      discountedPrice: 4.5,
+      quantityAvailable: 6,
+      pickupStart: tomorrowAt(17).toISOString(),
+      pickupEnd: tomorrowAt(19).toISOString(),
+      repeat: { days: [3, 1], quantity: 6 },
+    },
+  });
+  assert.equal(res.status, 201);
+  assert.deepEqual(create.mock.calls[0].arguments[0].repeat, { days: [1, 3], quantity: 6 });
 });

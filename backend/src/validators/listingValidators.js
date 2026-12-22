@@ -1,21 +1,29 @@
 const { isText } = require('./authValidators');
-const { descriptionError } = require('./vendorValidators');
 const {
   CATEGORIES,
   ALLERGENS,
   OTHER_ALLERGEN_PATTERN,
   MAX_OTHER_ALLERGENS,
 } = require('../models/listingOptions');
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+const { dayOf } = require('../services/malaysiaDays');
 
 const isMoney = (value) =>
   Number.isFinite(value) && value > 0 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 
+const TITLE_MAX = 50;
+const DESCRIPTION_MAX = 200;
+
 const titleError = (title) =>
-  !isText(title) || title.trim().length < 2 || title.trim().length > 80
-    ? 'Item name must be 2 to 80 characters.'
+  !isText(title) || title.trim().length < 2 || title.trim().length > TITLE_MAX
+    ? `Item name must be 2 to ${TITLE_MAX} characters.`
     : null;
+
+function descriptionError(description) {
+  if (description === undefined || description === null) return null;
+  return !isText(description) || description.trim().length > DESCRIPTION_MAX
+    ? `Description must be ${DESCRIPTION_MAX} characters or fewer.`
+    : null;
+}
 
 function pickupError(pickupStart, pickupEnd, now) {
   const start = isText(pickupStart) ? new Date(pickupStart) : null;
@@ -25,7 +33,10 @@ function pickupError(pickupStart, pickupEnd, now) {
   }
   if (end <= start) return 'Pickup must end after it starts.';
   if (end <= now) return 'Pickup must end in the future.';
-  if (end.getTime() - now.getTime() > DAY_MS) return 'Pickup must end within 24 hours.';
+  const day = dayOf(start);
+  if (dayOf(end) !== day) return 'Pickup must start and end on the same day.';
+  const today = dayOf(now);
+  if (day !== today && day !== today + 1) return 'Pickup must be today or tomorrow.';
   return null;
 }
 
@@ -128,4 +139,5 @@ module.exports = {
   relistError,
   repeatError,
   repeatFrom,
+  TITLE_MAX,
 };

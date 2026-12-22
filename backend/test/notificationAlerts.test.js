@@ -405,6 +405,14 @@ test('a relist says back on sale', async () => {
   assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup until 6:00 PM.');
 });
 
+test('a round for tomorrow says pickup tomorrow', async () => {
+  mock.method(Favourite, 'find', () => selectable([{ customer }]));
+  mock.method(Notification, 'find', () => selectable([]));
+  const tomorrow = { pickupStart: new Date('2026-11-21T09:00:00Z'), pickupEnd: new Date('2026-11-21T10:00:00Z') };
+  await notifications.favouriteBack(listing(tomorrow), { stallName: 'Kak Ros' }, 'relisted', NOW);
+  assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup tomorrow until 6:00 PM.');
+});
+
 test('no favourite alert for a paused, empty or ended listing', async () => {
   mock.method(Favourite, 'find', () => assert.fail('no lookup needed'));
   for (const fields of [{ status: 'paused' }, { quantityAvailable: 0 }, { pickupEnd: NOW }]) {
