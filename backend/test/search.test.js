@@ -105,6 +105,7 @@ async function searchFor(query, docs = SAMPLES) {
 }
 
 const stage = (pipeline, name) => pipeline.find((item) => name in item)?.[name];
+const isStallsRow = (pipeline) => stage(pipeline, '$group')?.nameWords !== undefined;
 
 test('GET /api/listings/search returns 401 when not logged in', async () => {
   assert.equal((await call('/api/listings/search?q=nasi')).status, 401);
@@ -201,7 +202,10 @@ test('the best match comes first', async () => {
   assert.deepEqual(titles, ['Ayam Goreng Rice', 'Ayam Penyet', 'Nasi Lemak Ayam']);
 
   const goreng = (await searchFor('goreng')).titles;
-  assert.equal(goreng.at(-1), 'Nasigoreng Special', 'inside a word scores below a word start');
+  assert.ok(
+    goreng.indexOf('Nasigoreng Special') > Math.max(goreng.indexOf('Mee Goreng Mamak'), goreng.indexOf('Kuey Teow Goreng')),
+    'inside a word scores below a word start'
+  );
 
   const rice = (await searchFor('rice')).titles;
   assert.equal(rice[0], 'Ayam Goreng Rice', 'a name match beats category and description matches');
@@ -227,8 +231,8 @@ test('symbols are treated as plain text', async () => {
 
 test('search pages 20 at a time and only page 1 adds other stalls', async () => {
   const token = signedInAs(makeUser('customer'));
-  const aggregate = mock.method(Listing, 'aggregate', async () =>
-    Array.from({ length: 21 }, (_, index) => ({ _id: String(index), category: 'Rice' }))
+  const aggregate = mock.method(Listing, 'aggregate', async (pipeline) =>
+    isStallsRow(pipeline) ? [] : Array.from({ length: 21 }, (_, index) => ({ _id: String(index), category: 'Rice' }))
   );
 
   const first = await call('/api/listings/search?q=nasi', token);
@@ -254,6 +258,7 @@ test('other stalls use the top 3 results\' categories, skip matched stalls and p
   ];
   const calls = [];
   mock.method(Listing, 'aggregate', async (pipeline) => {
+    if (isStallsRow(pipeline)) return [];
     calls.push(pipeline);
     if (calls.length === 1) return results;
     if (calls.length === 2) return [{ vendors: ['v1', 'v2'] }];
@@ -278,18 +283,23 @@ test('other stalls use the top 3 results\' categories, skip matched stalls and p
 test('other stalls only show when the search names a stall', async () => {
   const token = signedInAs(makeUser('customer'));
   const results = [{ category: 'Rice', stallName: 'Warung Pak Din' }, { category: 'Rice', stallName: 'Kafe Cendana' }];
-  const aggregate = mock.method(Listing, 'aggregate', async () => results);
+  const otherStallCalls = [];
+  mock.method(Listing, 'aggregate', async (pipeline) => {
+    if (isStallsRow(pipeline)) return [];
+    otherStallCalls.push(pipeline);
+    return results;
+  });
 
   for (const query of ['sambal', 'a', 'pa']) {
-    const before = aggregate.mock.callCount();
+    const before = otherStallCalls.length;
     const res = await call(`/api/listings/search?q=${query}`, token);
     assert.deepEqual(res.body.otherStalls, [], query);
-    assert.equal(aggregate.mock.callCount(), before + 1, query);
+    assert.equal(otherStallCalls.length, before + 1, query);
   }
 
-  const before = aggregate.mock.callCount();
+  const before = otherStallCalls.length;
   await call('/api/listings/search?q=nasi%20cendana', token);
-  assert.equal(aggregate.mock.callCount(), before + 3, 'a stall word of 3 or more letters counts');
+  assert.equal(otherStallCalls.length, before + 3, 'a stall word of 3 or more letters counts');
 });
 
 test('no results means no other stalls and no extra queries', async () => {
@@ -298,6 +308,70 @@ test('no results means no other stalls and no extra queries', async () => {
 
   const res = await call('/api/listings/search?q=zzz', token);
 
-  assert.deepEqual(res.body, { listings: [], hasMore: false, otherStalls: [] });
+  assert.deepEqual(res.body, { listings: [], hasMore: false, otherStalls: [], stalls: [] });
   assert.equal(aggregate.mock.callCount(), 1);
+});
+
+test('a food word also finds its other language, as a whole word', async () => {
+  const docs = [
+    doc('Nasi Ayam Hainan', { createdAt: 1 }),
+    doc('Chicken Chop', { category: 'Other', createdAt: 2 }),
+    doc('Chickpea Curry', { category: 'Other', createdAt: 3 }),
+    doc('Milo Ais', { category: 'Drinks', createdAt: 4 }),
+  ];
+  assert.deepEqual((await searchFor('chicken', docs)).titles, ['Chicken Chop', 'Nasi Ayam Hainan']);
+  assert.deepEqual((await searchFor('ayam', docs)).titles, ['Nasi Ayam Hainan', 'Chicken Chop']);
+  assert.deepEqual((await searchFor('mee', docs)).titles, [], 'mi is matched as a whole word, not inside Milo');
+  assert.deepEqual((await searchFor('drink', docs)).titles, ['Milo Ais'], 'a translated category counts');
+});
+
+test('the Stalls row lists up to 3 named stalls with food on sale, most name words first', async () => {
+  const token = signedInAs(makeUser('customer'));
+  const pipelines = [];
+  mock.method(Listing, 'aggregate', async (pipeline) => {
+    pipelines.push(pipeline);
+    if (isStallsRow(pipeline)) {
+      return [
+        {
+          _id: 'v1',
+          itemsOnSale: 4,
+          listing: { _id: 'l1', title: 'Roti Bakar', stallName: 'Roti Bakar Kak Ina', imageThumbUrl: 'item.jpg', _nameWords: 2, _stall: 'v1', _verified: true, _stallPhoto: 'stall.jpg' },
+        },
+        {
+          _id: 'v2',
+          itemsOnSale: 1,
+          listing: { _id: 'l2', title: 'Kaya Toast', stallName: 'Kak Ina Kiosk', imageThumbUrl: 'toast.jpg', _nameWords: 1, _stall: 'v2', _verified: false },
+        },
+      ];
+    }
+    return [{ _id: 'l1', stallName: 'Roti Bakar Kak Ina', category: 'Snacks' }];
+  });
+
+  const res = await call('/api/listings/search?q=kak%20ina&halal=1', token);
+
+  assert.deepEqual(res.body.stalls, [
+    { stallName: 'Roti Bakar Kak Ina', verified: true, photoUrl: 'stall.jpg', itemsOnSale: 4, listing: { _id: 'l1', title: 'Roti Bakar', stallName: 'Roti Bakar Kak Ina', imageThumbUrl: 'item.jpg' } },
+    { stallName: 'Kak Ina Kiosk', verified: false, photoUrl: 'toast.jpg', itemsOnSale: 1, listing: { _id: 'l2', title: 'Kaya Toast', stallName: 'Kak Ina Kiosk', imageThumbUrl: 'toast.jpg' } },
+  ]);
+  const row = pipelines.find(isStallsRow);
+  assert.equal(row[0].$match.isHalal, true, 'the row keeps the chosen filters');
+  assert.equal(row[0].$match.status, 'active');
+  assert.equal(stage(row, '$limit'), 3);
+  assert.deepEqual(stage(row, '$sort'), { _listedAt: -1, _id: -1 });
+  assert.deepEqual(row.at(-2).$sort, { nameWords: -1, 'listing.stallName': 1, _id: 1 });
+  for (const hidden of ['phone', 'vendorProfile', 'user']) assert.equal(stage(row, '$project')[hidden], undefined, hidden);
+  const named = runSearchStages([row.find((item) => item.$addFields?._nameWords)], [{ vendorProfile: { stallName: 'Roti Bakar Kak Ina' } }, { vendorProfile: { stallName: 'Warung Pak Din' } }]);
+  assert.deepEqual(named.map((item) => item._nameWords), [2, 0]);
+});
+
+test('short words never name a stall, and later pages skip the Stalls row', async () => {
+  const token = signedInAs(makeUser('customer'));
+  const aggregate = mock.method(Listing, 'aggregate', async () => [{ _id: 'l1', category: 'Rice' }]);
+
+  const short = await call('/api/listings/search?q=pa', token);
+  assert.deepEqual(short.body.stalls, []);
+  assert.ok(!aggregate.mock.calls.some((item) => isStallsRow(item.arguments[0])));
+
+  const later = await call('/api/listings/search?q=pak%20din&page=2', token);
+  assert.equal(later.body.stalls, undefined);
 });

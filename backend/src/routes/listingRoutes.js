@@ -12,6 +12,7 @@ router.get('/', requireRole('customer'), listings.getAvailable);
 router.get('/running-out', requireRole('customer'), listings.getRunningOut);
 router.get('/favourites', requireRole('customer'), listings.getFavourites);
 router.get('/search', requireRole('customer'), listings.search);
+router.get('/smart-search', requireRole('customer'), listings.searchSentence);
 router.get('/map', requireRole('customer'), listings.getMap);
 router.get('/mine', requireRole('vendor'), listings.getMine);
 router.get('/mine/sales', requireRole('vendor'), sales.getSales);

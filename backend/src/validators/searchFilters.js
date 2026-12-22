@@ -3,7 +3,9 @@ const { CATEGORIES, ALLERGENS } = require('../models/listingOptions');
 const SORTS = ['best', 'newest', 'price_asc', 'price_desc', 'ending', 'sold', 'saving', 'nearest'];
 const MAX_PRICE_LIMIT = 999;
 const PRICE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
-const FILTER_KEYS = ['category', 'halal', 'maxPrice', 'avoid', 'favourites', 'openNow'];
+const FILTER_KEYS = ['category', 'halal', 'maxPrice', 'avoid', 'favourites', 'openNow', 'card', 'within'];
+const WITHIN_PATTERN = /^\d{3,4}$/;
+const WITHIN_LIMITS = { min: 100, max: 5000 };
 const COORDINATE_PATTERN = /^-?\d{1,3}(\.\d{1,6})?$/;
 // About 110 m, so the exact spot isn't used.
 const roundCoordinate = (value) => Math.round(value * 1000) / 1000;
@@ -47,6 +49,8 @@ function parseFilters(query) {
   if (favourites.error) return favourites;
   const openNow = flag(query.openNow, 'Pickup Open Now');
   if (openNow.error) return openNow;
+  const card = flag(query.card, 'Takes Card');
+  if (card.error) return card;
 
   let maxPrice = null;
   if (query.maxPrice !== undefined) {
@@ -67,20 +71,30 @@ function parseFilters(query) {
   if (near.error) return near;
   if (sort === 'nearest' && !near.point) return invalid('Nearest needs your location.');
 
+  // Metres from the location; farther food is left out.
+  let within = null;
+  if (query.within !== undefined) {
+    within = typeof query.within === 'string' && WITHIN_PATTERN.test(query.within) ? Number(query.within) : NaN;
+    if (!(within >= WITHIN_LIMITS.min && within <= WITHIN_LIMITS.max)) return invalid('Choose a valid distance.');
+    if (!near.point) return invalid('A distance needs a location.');
+  }
+
   return {
     categories: category.values,
     avoid: avoid.values,
     halal: halal.on,
     favourites: favourites.on,
     openNow: openNow.on,
+    takesCard: card.on,
     maxPrice,
     sort,
     near: near.point,
+    within,
     filtered: FILTER_KEYS.some((key) => query[key] !== undefined),
   };
 }
 
-// The extra listing conditions for the chosen filters (favourites are added by the caller).
+// The extra listing conditions for the chosen filters (favourites and Takes Card are added by the caller).
 function filterMatch(filters, now) {
   const match = {};
   if (filters.categories.length) match.category = { $in: filters.categories };
