@@ -111,6 +111,7 @@ class Order {
     this.imageThumbUrl,
     this.cancelledBy,
     this.cancelReason,
+    this.cancelNote,
     this.arriveAround,
     this.arrivalSavesLeft = 0,
     this.pickupCode,
@@ -147,6 +148,7 @@ class Order {
     ],
     cancelledBy: json['cancelledBy'] as String?,
     cancelReason: json['cancelReason'] as String?,
+    cancelNote: json['cancelNote'] as String?,
     arriveAround: _date(json['arriveAround']),
     arrivalSavesLeft: json['arrivalSavesLeft'] as int? ?? 0,
     pickupCode: json['pickupCode'] as String?,
@@ -186,6 +188,8 @@ class Order {
   final List<CheckoutItem> checkoutOrders;
   final String? cancelledBy;
   final String? cancelReason;
+  // Why SaveSpoon removed the listing, when it cancelled the order with it.
+  final String? cancelNote;
   // When the customer said they'd arrive, inside the pickup window.
   final DateTime? arriveAround;
   // Sent with a single order only.
@@ -236,6 +240,9 @@ class Order {
 
   bool get cancelledByStall => status == 'cancelled' && cancelledBy == 'vendor';
 
+  bool get cancelledBySaveSpoon =>
+      status == 'cancelled' && cancelledBy == 'admin';
+
   // "Sold out", "Vendor closing early", or null for no reason.
   String? get stallReasonLabel => switch (cancelReason) {
     'sold_out' => 'Sold out',
@@ -269,6 +276,7 @@ class Order {
     imageThumbUrl: imageThumbUrl,
     cancelledBy: cancelledBy,
     cancelReason: cancelReason,
+    cancelNote: cancelNote,
     arriveAround: time,
     arrivalSavesLeft: savesLeft,
     pickupCode: pickupCode,

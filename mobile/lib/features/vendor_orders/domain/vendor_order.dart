@@ -57,6 +57,7 @@ class VendorOrder {
     this.cancelledAt,
     this.cancelledBy,
     this.cancelReason,
+    this.cancelNote,
     this.arriveAround,
     this.canConfirm = false,
     this.canCancel = false,
@@ -84,6 +85,7 @@ class VendorOrder {
     cancelledAt: _date(json['cancelledAt']),
     cancelledBy: json['cancelledBy'] as String?,
     cancelReason: json['cancelReason'] as String?,
+    cancelNote: json['cancelNote'] as String?,
     arriveAround: _date(json['arriveAround']),
     canConfirm: json['canConfirm'] as bool? ?? false,
     canCancel: json['canCancel'] as bool? ?? false,
@@ -113,6 +115,8 @@ class VendorOrder {
   final DateTime? cancelledAt;
   final String? cancelledBy;
   final String? cancelReason;
+  // Why SaveSpoon removed the listing, when it cancelled the order with it.
+  final String? cancelNote;
   final DateTime? arriveAround;
   final bool canConfirm;
   final bool canCancel;
@@ -129,6 +133,8 @@ class VendorOrder {
   bool get isOpen => status == 'pending' || status == 'confirmed';
 
   bool get cancelledByStall => cancelledBy == 'vendor';
+
+  bool get cancelledBySaveSpoon => cancelledBy == 'admin';
 
   bool isActiveAt(DateTime now) => isOpen && pickupEnd.isAfter(now);
 
@@ -156,6 +162,7 @@ class VendorOrder {
   String? reasonText() {
     final reason = cancelReason;
     if (status != 'cancelled' || reason == null) return null;
+    if (cancelledBySaveSpoon) return cancelNote;
     return cancelledByStall
         ? stallReasonText[reason]
         : customerReasonText[reason];

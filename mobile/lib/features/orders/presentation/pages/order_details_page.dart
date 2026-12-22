@@ -536,6 +536,7 @@ class _CancelledBox extends StatelessWidget {
   final DateTime now;
 
   String? get _reason {
+    if (order.cancelledBySaveSpoon) return order.cancelNote;
     if (order.cancelledByStall) return stallReason;
     for (final reason in CancelReason.values) {
       if (reason.value == order.cancelReason) return reason.label;
@@ -621,7 +622,9 @@ class _CancelledBox extends StatelessWidget {
                   Text(paymentFailedNote, style: text),
                 ] else ...[
                   Text(
-                    order.cancelledByStall
+                    order.cancelledBySaveSpoon
+                        ? 'Cancelled by SaveSpoon: The listing was removed'
+                        : order.cancelledByStall
                         ? 'Cancelled by the vendor'
                         : 'You cancelled this order',
                     key: const ValueKey('order-cancelled-by'),
