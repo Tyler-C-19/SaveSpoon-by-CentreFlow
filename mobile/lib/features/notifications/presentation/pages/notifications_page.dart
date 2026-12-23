@@ -11,6 +11,7 @@ import '../../data/notification_repository.dart';
 import '../../domain/app_notification.dart';
 import '../notification_links.dart';
 import '../providers/notifications_controller.dart';
+import '../widgets/account_notice_sheet.dart';
 
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key, required this.role, this.clock});
@@ -146,7 +147,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
         // Shown as read here; the server catches up on the next open.
       }
     }
-    if (mounted) await openNotification(context, item.link, widget.role);
+    if (!mounted) return;
+    if (item.type == NotificationType.accountNotice) {
+      return showAccountNoticeSheet(context, item);
+    }
+    await openNotification(context, item.link, widget.role);
   }
 
   // Notification Settings closes with a message after a save.
@@ -302,6 +307,9 @@ IconData _iconFor(NotificationType type) => switch (type) {
   NotificationType.favouriteBack => Icons.favorite_border,
   NotificationType.stockLow => Icons.inventory_2_outlined,
   NotificationType.verification => Icons.verified,
+  NotificationType.listingRemoved => Icons.block_outlined,
+  NotificationType.listingRestored => Icons.restore,
+  NotificationType.accountNotice => Icons.gavel,
   NotificationType.other => Icons.notifications_outlined,
 };
 

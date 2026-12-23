@@ -98,6 +98,20 @@ const PATHS = {
       <path d="M9 8V6a3 3 0 0 1 6 0v2" />
     </>
   ),
+  gavel: (
+    <>
+      <path d="m13 3 7 7-4 4-7-7z" />
+      <path d="m11 12-7 7" />
+      <path d="M14 21h7" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m21 16-5-5-9 9" />
+    </>
+  ),
   receipt: (
     <>
       <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />

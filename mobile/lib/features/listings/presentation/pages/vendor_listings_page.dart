@@ -6,6 +6,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../providers/listing_changes.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
@@ -79,7 +80,7 @@ class VendorListingsPage extends StatefulWidget {
 }
 
 class _VendorListingsPageState extends State<VendorListingsPage>
-    with AutoRefresh {
+    with AutoRefresh, ReloadOnListingChanges {
   static const double _cardHeight = 250;
 
   List<Listing>? _listings;

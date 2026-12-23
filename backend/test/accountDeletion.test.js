@@ -75,9 +75,11 @@ test('a vendor deletion removes listings, profile, photo and user, and leaves or
     ['cart', { customer: user._id }],
     ['favourites', { customer: user._id }],
     ['notifications', { user: user._id }],
+    ['history', { user: user._id }, { $set: { userDeletedAt: deleted[7][2].$set.userDeletedAt } }],
     ['user', { _id: user._id }],
     ['photo', 'photo-1'],
   ]);
+  assert.ok(deleted[7][2].$set.userDeletedAt instanceof Date);
   assert.equal(orderDelete.mock.callCount(), 0);
 });
 
@@ -91,7 +93,7 @@ test("a vendor deletion also deletes their listings' photos, but not sample phot
   assert.deepEqual(deleted.filter(([what]) => what === 'photo'), [['photo', 'savespoon/listing-photos/a']]);
 });
 
-test('a customer deletion removes the cart, Favourites, notifications and user only', async () => {
+test('a customer deletion removes the cart, Favourites, notifications and user only, and marks their admin history', async () => {
   const user = makeUser('customer');
   const token = signedInAs(user);
   const vendorLookup = Vendor.findOne;
@@ -104,6 +106,7 @@ test('a customer deletion removes the cart, Favourites, notifications and user o
     ['cart', { customer: user._id }],
     ['favourites', { customer: user._id }],
     ['notifications', { user: user._id }],
+    ['history', { user: user._id }, { $set: { userDeletedAt: deleted[3][2].$set.userDeletedAt } }],
     ['user', { _id: user._id }],
   ]);
   assert.equal(vendorLookup.mock.callCount(), 0);
@@ -295,10 +298,10 @@ test('active orders are pending or confirmed with pickup still open', () => {
   });
 });
 
-test('active listings are listed, in stock and still open for pickup', () => {
+test('active listings are listed, in stock, still open for pickup and not from a suspended stall', () => {
   const now = new Date('2026-11-08T10:00:00Z');
   assert.deepEqual(accountService.activeListingFilter('v1', now), {
-    vendor: 'v1', status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: now },
+    vendor: 'v1', status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: now }, vendorSuspended: { $ne: true },
   });
 });
 

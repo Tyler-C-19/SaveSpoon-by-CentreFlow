@@ -81,8 +81,9 @@ function buildOtpEmail(name, code, purpose) {
   return { subject, text, html };
 }
 
-function buildNoticeEmail(name, subject, message) {
-  const notYou = "If this wasn't you, reset your password in the SaveSpoon app straight away.";
+const NOT_YOU = "If this wasn't you, reset your password in the SaveSpoon app straight away.";
+
+function buildNoticeEmail(name, subject, message, notYou = NOT_YOU) {
   const text = `Hi ${name},\n\n${message}\n\n${notYou}\n`;
 
   const html = `<!doctype html>
@@ -119,6 +120,24 @@ function buildEmailChangedEmail(name, newEmail) {
     name,
     'Your email was changed',
     `The email for your SaveSpoon account was just changed to ${newEmail}. This address will no longer receive account emails.`
+  );
+}
+
+function buildAccountSuspendedEmail(name, reason, supportEmail) {
+  return buildNoticeEmail(
+    name,
+    'Your SaveSpoon account has been suspended',
+    `Your SaveSpoon account has been suspended, so you can't sign in to the app. Reason: ${reason}`,
+    `If you think this is a mistake, email ${supportEmail} to appeal.`
+  );
+}
+
+function buildAccountRestoredEmail(name) {
+  return buildNoticeEmail(
+    name,
+    'Your SaveSpoon account is active again',
+    'Your SaveSpoon account is no longer suspended. You can sign in to the app again.',
+    'Thank you for using SaveSpoon.'
   );
 }
 
@@ -167,11 +186,19 @@ async function sendEmailChangedEmail(to, name, newEmail) {
   await send(to, buildEmailChangedEmail(name, newEmail));
 }
 
+async function sendAccountSuspendedEmail(to, name, reason, supportEmail) {
+  await send(to, buildAccountSuspendedEmail(name, reason, supportEmail));
+}
+
+async function sendAccountRestoredEmail(to, name) {
+  await send(to, buildAccountRestoredEmail(name));
+}
+
 async function sendAlertEmail(to, subject, text) {
   await send(to, { subject, text });
 }
 
 module.exports = {
   sendOtpEmail, buildOtpEmail, sendPasswordChangedEmail, buildPasswordChangedEmail, sendEmailChangedEmail, buildEmailChangedEmail,
-  sendAlertEmail,
+  sendAlertEmail, sendAccountSuspendedEmail, buildAccountSuspendedEmail, sendAccountRestoredEmail, buildAccountRestoredEmail,
 };

@@ -78,6 +78,12 @@ class _LoginSheetState extends State<LoginSheet> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _error = context.read<AuthProvider>().signedOutMessage;
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -86,6 +92,7 @@ class _LoginSheetState extends State<LoginSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    context.read<AuthProvider>().clearSignedOutMessage();
     setState(() {
       _isLoading = true;
       _error = null;
@@ -107,6 +114,7 @@ class _LoginSheetState extends State<LoginSheet> {
   }
 
   Future<void> _signInWithGoogle() async {
+    context.read<AuthProvider>().clearSignedOutMessage();
     setState(() {
       _isGoogleLoading = true;
       _error = null;

@@ -24,7 +24,7 @@ const NO_ORDER_FOR_CODE = {
 const PUBLIC_FIELDS = [
   '_id', 'listing', 'checkoutId', 'itemName', 'category', 'imageThumbUrl', 'stallName', 'pickupAddress',
   'pickupStart', 'pickupEnd', 'quantity', 'unitPrice', 'totalPrice', 'status', 'createdAt', 'confirmedAt',
-  'cancelledAt', 'cancelledBy', 'cancelReason', 'arriveAround', 'paymentMethod', 'paymentStatus',
+  'cancelledAt', 'cancelledBy', 'cancelReason', 'cancelNote', 'arriveAround', 'paymentMethod', 'paymentStatus',
 ];
 
 const isOpen = (order, now) => OPEN_STATUSES.includes(order.status) && new Date(order.pickupEnd) > now;
@@ -391,6 +391,29 @@ async function cancelForVendor({
   return { cancelled: cancelled.map((item) => publicOrder(item, now)) };
 }
 
+// SaveSpoon removed the listing: every open order for it is cancelled, its stock returned and any
+// card payment refunded, like a stall's own cancel. Customers are told why.
+async function cancelForRemovedListing({ listingId, note, now = new Date() }) {
+  const open = await Order.find({ listing: listingId, status: { $in: OPEN_STATUSES }, pickupEnd: { $gt: now } });
+  const cancelled = [];
+  for (const order of open) {
+    const done = await Order.findOneAndUpdate(
+      { _id: order._id, status: { $in: OPEN_STATUSES }, pickupEnd: { $gt: now } },
+      { $set: { status: 'cancelled', cancelledAt: now, cancelledBy: 'admin', cancelReason: 'listing_removed', cancelNote: note } },
+      { returnDocument: 'after' }
+    );
+    if (!done) continue;
+    await returnForVendor(done, 'listing_removed');
+    await payments.refundOrder(done);
+    cancelled.push(done);
+  }
+  if (cancelled.length) {
+    notifications.inBackground(() => notifications.saveSpoonCancelled(cancelled, note));
+    notifications.inBackground(() => notifications.stallOrdersChanged([...new Set(cancelled.map((order) => String(order.vendor)))]));
+  }
+  return cancelled;
+}
+
 // Cancel All on the Orders tab: every open order to collect today (the ones the
 // summary counts), with one reason for all. Each customer is told, like a single cancel.
 async function cancelAllToday({ vendorId, listingId = null, reason, now = new Date() }) {
@@ -426,6 +449,7 @@ module.exports = {
   cancelAllToday,
   returnForVendor,
   cancelForVendor,
+  cancelForRemovedListing,
   findByCode,
   collectOrder,
 };

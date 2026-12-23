@@ -87,6 +87,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
       client: widget.httpClient,
       tokenReader: storage.readToken,
       onUnauthorized: _auth.handleSessionExpired,
+      onSuspended: _auth.handleSuspended,
     );
     _api.wakeUp();
     _cart = CartProvider(CartRepository(_api));
@@ -107,6 +108,8 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
       orders: OrderRepository(_api),
     );
     _auth.beforeLogout = _notifications.beforeSignOut;
+    _notifications.onAccountCheck = _auth.checkSession;
+    _notifications.onListingsChanged = _listingChanges.markChanged;
     _auth.addListener(_followSignIn);
     _auth.attach(
       AuthRepository(api: _api, storage: storage),

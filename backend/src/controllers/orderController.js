@@ -3,6 +3,7 @@ const Vendor = require('../models/Vendor');
 const orderService = require('../services/orderService');
 const vendorOrderService = require('../services/vendorOrderService');
 const notifications = require('../services/notificationService');
+const { isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 const {
   isQuantity,
   isRequestId,
@@ -23,6 +24,7 @@ const {
 const PLACE_FAILED = "We couldn't place your order. Please try again.";
 
 async function createOrder(req, res) {
+  if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('place new orders'));
   const { listingId, quantity, requestId, paymentMethod } = req.body ?? {};
   if (!isQuantity(quantity)) return res.status(400).json({ error: QUANTITY_ERROR });
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });

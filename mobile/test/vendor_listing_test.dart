@@ -852,4 +852,73 @@ void main() {
     expect(ended.canChangeAt(_now), isFalse);
     expect(ended.canRelistAt(_now), isTrue);
   });
+
+  Map<String, dynamic> removed({Duration endsIn = const Duration(hours: 2)}) =>
+      {
+        ..._json(endsIn: endsIn),
+        'status': 'removed',
+        'removedReason': 'Food safety concern',
+      };
+
+  testWidgets('a removed listing shows why, with no stock, switch or edit', (
+    tester,
+  ) async {
+    await _pump(tester, _Server(removed()));
+
+    expect(find.byKey(const ValueKey('listing-status')), findsOneWidget);
+    expect(find.text('Removed by SaveSpoon'), findsNWidgets(2));
+    expect(
+      find.textContaining(
+        'SaveSpoon removed this listing: Food safety concern.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('support@savespoon.com'), findsOneWidget);
+    expect(find.text('Save Changes'), findsNothing);
+    expect(find.byKey(const ValueKey('shown-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('relist-button')), findsNothing);
+    expect(find.byKey(const ValueKey('edit-listing')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-listing')), findsOneWidget);
+  });
+
+  test('a removed listing is never on sale and is never relisted', () {
+    final listing = Listing.fromJson(removed());
+    expect(listing.isRemoved, isTrue);
+    expect(listing.isAvailableAt(_now), isFalse);
+    expect(listing.canChangeAt(_now), isFalse);
+    expect(listing.unlistedLabelAt(_now), 'Removed by SaveSpoon');
+
+    final ended = Listing.fromJson(removed(endsIn: const Duration(hours: -1)));
+    expect(ended.canRelistAt(_now), isFalse);
+    expect(ended.unlistedLabelAt(_now), 'Removed by SaveSpoon');
+  });
+
+  test('a removal reason ending in a full stop is not doubled', () {
+    final listing = Listing.fromJson({
+      ...removed(),
+      'removedReason': 'Photo shows another stall.',
+    });
+    expect(
+      listing.removedMessage,
+      'SaveSpoon removed this listing: Photo shows another stall.',
+    );
+    expect(
+      Listing.fromJson({...removed(), 'removedReason': null}).removedMessage,
+      'SaveSpoon removed this listing.',
+    );
+  });
+
+  testWidgets('a listing hidden while the account is being suspended says so', (
+    tester,
+  ) async {
+    await _pump(tester, _Server({..._json(), 'vendorSuspended': true}));
+
+    expect(find.text('Hidden by SaveSpoon'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('hidden-note')), findsOneWidget);
+    expect(find.textContaining('to appeal'), findsOneWidget);
+
+    final listing = Listing.fromJson({..._json(), 'vendorSuspended': true});
+    expect(listing.isAvailableAt(_now), isFalse);
+    expect(listing.unlistedLabelAt(_now), 'Hidden by SaveSpoon');
+  });
 }
