@@ -17,6 +17,7 @@ import '../widgets/allergen_picker.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/active_orders_note.dart';
 import '../widgets/listing_photo_field.dart';
+import '../widgets/pickup_day_choice.dart';
 import '../widgets/stock_changed_dialog.dart';
 
 typedef TimePicker = Future<TimeOfDay?> Function(
@@ -84,6 +85,7 @@ class _AddListingPageState extends State<AddListingPage> {
 
   String? _category;
   bool? _isHalal;
+  late PickupDay _day;
   late TimeOfDay _start;
   late TimeOfDay _end;
   String? _timeError;
@@ -117,7 +119,9 @@ class _AddListingPageState extends State<AddListingPage> {
     super.initState();
     final editing = widget.editing;
     if (editing == null) {
-      final start = PickupTimes.defaultStart(widget.now());
+      final now = widget.now();
+      _day = PickupTimes.defaultDay(now);
+      final start = PickupTimes.defaultStartOn(_day, now);
       _start = TimeOfDay.fromDateTime(start);
       _end = TimeOfDay.fromDateTime(PickupTimes.defaultEnd(start));
     } else {
@@ -149,6 +153,7 @@ class _AddListingPageState extends State<AddListingPage> {
     _isHalal = listing.isHalal;
     _allergens.addAll(listing.allergens);
     _otherAllergens.text = listing.otherAllergens.join(', ');
+    _day = PickupTimes.dayOf(listing.pickupStart, widget.now());
     _start = TimeOfDay.fromDateTime(listing.pickupStart);
     _end = TimeOfDay.fromDateTime(listing.pickupEnd);
   }
@@ -188,6 +193,7 @@ class _AddListingPageState extends State<AddListingPage> {
     double.tryParse(_originalPrice.text.trim()) ?? _originalPrice.text,
     double.tryParse(_discountedPrice.text.trim()) ?? _discountedPrice.text,
     int.tryParse(_stock.text.trim()) ?? _stock.text,
+    _day.name,
     _minutes(_start),
     _minutes(_end),
     (_allergens.toList()..sort()).join(','),
@@ -298,46 +304,55 @@ class _AddListingPageState extends State<AddListingPage> {
     super.dispose();
   }
 
-  DateTime _onDay(DateTime day, TimeOfDay time) =>
-      DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  DateTime _at(TimeOfDay time) {
+    final day = PickupTimes.dateOf(_day, widget.now());
+    return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  }
+
+  // An untouched window keeps its own dates.
+  bool get _sameWindow {
+    final editing = widget.editing;
+    return editing != null &&
+        _day == PickupTimes.dayOf(editing.pickupStart, widget.now()) &&
+        _start == TimeOfDay.fromDateTime(editing.pickupStart) &&
+        _end == TimeOfDay.fromDateTime(editing.pickupEnd);
+  }
 
   String? get _pickupError {
     final now = widget.now();
-    // An untouched window keeps its own dates, as it may end after midnight.
     final editing = widget.editing;
-    if (editing != null &&
-        _start == TimeOfDay.fromDateTime(editing.pickupStart) &&
-        _end == TimeOfDay.fromDateTime(editing.pickupEnd)) {
+    if (editing != null && _sameWindow) {
       return ListingValidators.pickup(
         editing.pickupStart,
         editing.pickupEnd,
         now,
       );
     }
-    return ListingValidators.pickup(
-      _onDay(now, _start),
-      _onDay(now, _end),
-      now,
-    );
+    return ListingValidators.pickup(_at(_start), _at(_end), now);
   }
+
+  void _chooseDay(PickupDay day) => setState(() {
+    _day = day;
+    _timeError = PickupTimes.startError(_at(_start), widget.now());
+  });
 
   Future<void> _chooseTime({required bool isStart}) async {
     final picked = await widget.timePicker(context, isStart ? _start : _end);
     if (picked == null || !mounted) return;
 
     final now = widget.now();
-    final chosen = _onDay(now, picked);
+    final chosen = _at(picked);
     setState(() {
       if (isStart) {
         _timeError = PickupTimes.startError(chosen, now);
         if (_timeError != null) return;
         _start = picked;
-        if (!_onDay(now, _end).isAfter(chosen)) {
+        if (!_at(_end).isAfter(chosen)) {
           _end = TimeOfDay.fromDateTime(PickupTimes.defaultEnd(chosen));
         }
         _timeError = _pickupError;
       } else {
-        _timeError = PickupTimes.endError(chosen, _onDay(now, _start), now);
+        _timeError = PickupTimes.endError(chosen, _at(_start), now);
         if (_timeError == null) _end = picked;
       }
     });
@@ -473,7 +488,6 @@ class _AddListingPageState extends State<AddListingPage> {
     if (_isEditing) return _saveEdit();
 
     setState(() => _isSaving = true);
-    final now = widget.now();
     try {
       final listing = await context.read<ListingRepository>().create(
         title: _title.text.trim(),
@@ -483,8 +497,8 @@ class _AddListingPageState extends State<AddListingPage> {
         originalPrice: double.parse(_originalPrice.text.trim()),
         discountedPrice: double.parse(_discountedPrice.text.trim()),
         quantityAvailable: int.parse(_stock.text.trim()),
-        pickupStart: _onDay(now, _start),
-        pickupEnd: _onDay(now, _end),
+        pickupStart: _at(_start),
+        pickupEnd: _at(_end),
         allergens: _allergens.toList(),
         otherAllergens: ListingValidators.splitOtherAllergens(
           _otherAllergens.text,
@@ -574,11 +588,8 @@ class _AddListingPageState extends State<AddListingPage> {
   Future<void> _saveEdit() async {
     if (!_detailsChanged) return _savePhotoOnly();
     final editing = widget.editing!;
-    final now = widget.now();
     // An untouched window is sent exactly as it was, so it doesn't count as moved.
-    final sameWindow =
-        _start == TimeOfDay.fromDateTime(editing.pickupStart) &&
-        _end == TimeOfDay.fromDateTime(editing.pickupEnd);
+    final sameWindow = _sameWindow;
     final stock = int.parse(_stock.text.trim());
     setState(() {
       _isSaving = true;
@@ -595,8 +606,8 @@ class _AddListingPageState extends State<AddListingPage> {
         discountedPrice: double.parse(_discountedPrice.text.trim()),
         quantityAvailable: stock,
         expectedQuantity: _expectedStock,
-        pickupStart: sameWindow ? editing.pickupStart : _onDay(now, _start),
-        pickupEnd: sameWindow ? editing.pickupEnd : _onDay(now, _end),
+        pickupStart: sameWindow ? editing.pickupStart : _at(_start),
+        pickupEnd: sameWindow ? editing.pickupEnd : _at(_end),
         allergens: _allergens.toList(),
         otherAllergens: ListingValidators.splitOtherAllergens(
           _otherAllergens.text,
@@ -624,6 +635,7 @@ class _AddListingPageState extends State<AddListingPage> {
         _error = e.message;
         if (e.code == 'PICKUP_LOCKED') {
           _activeOrders = _activeOrders > 0 ? _activeOrders : 1;
+          _day = PickupTimes.dayOf(editing.pickupStart, widget.now());
           _start = TimeOfDay.fromDateTime(editing.pickupStart);
           _end = TimeOfDay.fromDateTime(editing.pickupEnd);
         }
@@ -768,6 +780,7 @@ class _AddListingPageState extends State<AddListingPage> {
                   label: 'Item name',
                   icon: Icons.fastfood_outlined,
                   controller: _title,
+                  maxLength: ListingValidators.titleMax,
                   validator: ListingValidators.title,
                 ),
                 if (_shownSameName case final existing?)
@@ -778,6 +791,7 @@ class _AddListingPageState extends State<AddListingPage> {
                   icon: Icons.notes_outlined,
                   controller: _description,
                   maxLines: 3,
+                  maxLength: ListingValidators.descriptionMax,
                   keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
                   validator: ListingValidators.description,
@@ -804,34 +818,27 @@ class _AddListingPageState extends State<AddListingPage> {
                 _fieldError(_isHalal == null ? 'Choose Yes or No.' : null),
                 if (_activeOrders > 0 && _halalChanged) _orderedNote(),
                 _heading('Price and stock'),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: AppTextField(
-                        label: 'Original (RM)',
-                        controller: _originalPrice,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        validator: ListingValidators.originalPrice,
-                      ),
-                    ),
-                    sideGap,
-                    Expanded(
-                      child: AppTextField(
-                        label: 'Discounted (RM)',
-                        controller: _discountedPrice,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        validator: (value) => ListingValidators.discountedPrice(
-                          value,
-                          _originalPrice.text,
-                        ),
-                      ),
-                    ),
-                  ],
+                AppTextField(
+                  label: 'Original (RM)',
+                  icon: Icons.sell_outlined,
+                  controller: _originalPrice,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: ListingValidators.originalPrice,
+                ),
+                gap,
+                AppTextField(
+                  label: 'Price after discount (RM)',
+                  icon: Icons.local_offer_outlined,
+                  controller: _discountedPrice,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) => ListingValidators.discountedPrice(
+                    value,
+                    _originalPrice.text,
+                  ),
                 ),
                 gap,
                 AppTextField(
@@ -843,7 +850,12 @@ class _AddListingPageState extends State<AddListingPage> {
                       ? _editStockError
                       : ListingValidators.stock,
                 ),
-                _heading('Pickup time today'),
+                _heading('Pickup time'),
+                PickupDayChoice(
+                  day: _day,
+                  onChanged: _windowLocked ? null : _chooseDay,
+                ),
+                gap,
                 Row(
                   children: [
                     Expanded(child: _timeField('Start', _start, isStart: true)),

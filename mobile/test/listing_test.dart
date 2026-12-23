@@ -93,7 +93,10 @@ Future<void> _openForm(WidgetTester tester) async {
 Future<void> _fillForm(WidgetTester tester) async {
   await tester.enterText(find.bySemanticsLabel('Item name'), 'Nasi Lemak');
   await tester.enterText(find.bySemanticsLabel('Original (RM)'), '8');
-  await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.50');
+  await tester.enterText(
+    find.bySemanticsLabel('Price after discount (RM)'),
+    '4.50',
+  );
   await tester.enterText(find.bySemanticsLabel('Stock'), '6');
   await tester.tap(find.text('Rice'));
   await tester.tap(find.text('Yes'));
@@ -514,7 +517,7 @@ void main() {
         await _openForm(tester);
         await tapSuggest(tester);
         expect(
-          find.text('Item name must be 2 to 80 characters.'),
+          find.text('Item name must be 2 to 50 characters.'),
           findsOneWidget,
         );
         expect(sent, isNull);
