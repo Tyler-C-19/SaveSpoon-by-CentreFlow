@@ -2,9 +2,11 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AuthProvider from './core/auth/AuthProvider'
 import LoginPage from './features/auth/LoginPage'
 import AppLayout from './features/layout/AppLayout'
+import ListingsPage from './features/listings/ListingsPage'
 import OverviewPage from './features/overview/OverviewPage'
 import ServerPill from './features/server/ServerPill'
 import ServerWakeProvider from './features/server/ServerWakeProvider'
+import UsersPage from './features/users/UsersPage'
 import VendorsPage from './features/vendors/VendorsPage'
 
 export default function App() {
@@ -17,6 +19,8 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route index element={<OverviewPage />} />
               <Route path="vendors" element={<VendorsPage />} />
+              <Route path="users" element={<UsersPage />} />
+              <Route path="listings" element={<ListingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
