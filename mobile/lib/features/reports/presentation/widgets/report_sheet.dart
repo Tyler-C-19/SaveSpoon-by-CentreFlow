@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../data/report_repository.dart';
 import '../../domain/report_options.dart';
 
@@ -234,148 +238,194 @@ class _ReportSheetState extends State<ReportSheet> {
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: AppColors.textMuted,
     );
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
+    );
     final subject = _customerName ?? widget.subject;
     final error = _error;
     final reason = _reason;
     final needsDetails = reason?.needsDetails ?? false;
+    final title = SheetHeading(
+      _type.title,
+      key: const ValueKey('report-title'),
+      padding: EdgeInsets.zero,
+    );
+    // At large text with the keyboard open there is little room left, so the
+    // title scrolls away with the form.
+    final titleScrolls =
+        LargeText.isLarge(context) &&
+        MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Padding(
       // Keeps the details box and Send above the keyboard.
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        key: const ValueKey('report-sheet'),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          0,
-          AppSpacing.md,
-          AppSpacing.lg,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              _type.title,
-              key: const ValueKey('report-title'),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
+      // The form scrolls; the error and Send Report stay pinned under it.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // The heading stays pinned while the rest scrolls under it.
+          if (!titleScrolls)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: title,
+            ),
+          Flexible(
+            child: ScrollEdgeFade(
+              child: SingleChildScrollView(
+                key: const ValueKey('report-sheet'),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (titleScrolls) title,
+                    if (subject != null && subject.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        subject,
+                        key: const ValueKey('report-subject'),
+                        style: muted,
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      key: const ValueKey('report-anonymous'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FirstLineIcon(
+                          Icons.privacy_tip_outlined,
+                          size: 18,
+                          color: AppColors.textMuted,
+                          style: small,
+                        ),
+                        SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+                        Expanded(
+                          child: Text(_anonymousNote(_type), style: small),
+                        ),
+                      ],
+                    ),
+                    if (widget.types.length > 1) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      SegmentedButton<ReportType>(
+                        key: const ValueKey('report-type'),
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final type in widget.types)
+                            ButtonSegment(
+                              value: type,
+                              label: Text(_typeChoice(type)),
+                            ),
+                        ],
+                        selected: {_type},
+                        onSelectionChanged: _sending
+                            ? null
+                            : (selection) => _chooseType(selection.first),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    Text(_type.question, style: theme.textTheme.titleSmall),
+                    const SizedBox(height: AppSpacing.xs),
+                    RadioGroup<String>(
+                      groupValue: reason?.code,
+                      onChanged: (code) {
+                        if (_sending || code == null) return;
+                        setState(() {
+                          _reason = _type.reasons.firstWhere(
+                            (r) => r.code == code,
+                          );
+                          if (!_limited) _error = null;
+                        });
+                      },
+                      child: Column(
+                        children: [
+                          for (final option in _type.reasons)
+                            _ReasonRow(
+                              key: ValueKey('report-reason-${option.code}'),
+                              code: option.code,
+                              label: option.label,
+                              onTap: _sending
+                                  ? null
+                                  : () => setState(() {
+                                      _reason = option;
+                                      if (!_limited) _error = null;
+                                    }),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    TextField(
+                      key: const ValueKey('report-details'),
+                      controller: _details,
+                      enabled: !_sending,
+                      minLines: 2,
+                      maxLines: 5,
+                      maxLength: ReportLimits.detailsMax,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: (_) => setState(() {}),
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
+                      decoration: InputDecoration(
+                        // Required / Optional sit under the field, so a short
+                        // label never loses them at large text.
+                        labelText: needsDetails ? 'What happened?' : 'Details',
+                        helperText: needsDetails ? 'Required' : 'Optional',
+                        helperMaxLines: 2,
+                        alignLabelWithHint: true,
+                        // A thin outline so the box stands out from the sheet.
+                        enabledBorder: _outline(
+                          theme.colorScheme.outlineVariant,
+                        ),
+                        disabledBorder: _outline(
+                          theme.colorScheme.outlineVariant,
+                        ),
+                        focusedBorder: _outline(theme.colorScheme.primary, 1.5),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            if (subject != null && subject.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                subject,
-                key: const ValueKey('report-subject'),
-                style: muted,
-              ),
-            ],
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              key: const ValueKey('report-anonymous'),
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(
-                  Icons.privacy_tip_outlined,
-                  size: 18 * iconScale(context),
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    _anonymousNote(_type),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.textMuted,
+                if (error != null) ...[
+                  Text(
+                    error,
+                    key: const ValueKey('report-error'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                FilledButton(
+                  key: const ValueKey('report-send'),
+                  onPressed: _canSend ? _send : null,
+                  child: _sending
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Send Report'),
                 ),
               ],
             ),
-            if (widget.types.length > 1) ...[
-              const SizedBox(height: AppSpacing.md),
-              SegmentedButton<ReportType>(
-                key: const ValueKey('report-type'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final type in widget.types)
-                    ButtonSegment(value: type, label: Text(_typeChoice(type))),
-                ],
-                selected: {_type},
-                onSelectionChanged: _sending
-                    ? null
-                    : (selection) => _chooseType(selection.first),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            Text(_type.question, style: theme.textTheme.titleSmall),
-            const SizedBox(height: AppSpacing.xs),
-            RadioGroup<String>(
-              groupValue: reason?.code,
-              onChanged: (code) {
-                if (_sending || code == null) return;
-                setState(() {
-                  _reason = _type.reasons.firstWhere((r) => r.code == code);
-                  if (!_limited) _error = null;
-                });
-              },
-              child: Column(
-                children: [
-                  for (final option in _type.reasons)
-                    RadioListTile<String>(
-                      key: ValueKey('report-reason-${option.code}'),
-                      value: option.code,
-                      enabled: !_sending,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: Text(option.label),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              key: const ValueKey('report-details'),
-              controller: _details,
-              enabled: !_sending,
-              minLines: 2,
-              maxLines: 5,
-              maxLength: ReportLimits.detailsMax,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              onTapOutside: (_) =>
-                  FocusManager.instance.primaryFocus?.unfocus(),
-              decoration: InputDecoration(
-                labelText: needsDetails
-                    ? 'What happened? (required)'
-                    : 'Details (optional)',
-                alignLabelWithHint: true,
-                // A thin outline so the box stands out from the sheet.
-                enabledBorder: _outline(theme.colorScheme.outlineVariant),
-                disabledBorder: _outline(theme.colorScheme.outlineVariant),
-                focusedBorder: _outline(theme.colorScheme.primary, 1.5),
-              ),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                error,
-                key: const ValueKey('report-error'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            FilledButton(
-              key: const ValueKey('report-send'),
-              onPressed: _canSend ? _send : null,
-              child: _sending
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Send Report'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -389,7 +439,7 @@ class _ReportSheetState extends State<ReportSheet> {
   // Who is reported is never told who sent it; only admins see reports.
   String _anonymousNote(ReportType type) =>
       'Reports are anonymous: '
-      '${type == ReportType.user ? 'the customer' : 'the vendor'} '
+      '${type == ReportType.user ? 'the customer' : 'the stall'} '
       "won't be told who sent it. Only SaveSpoon admins can see reports.";
 
   String _typeChoice(ReportType type) => switch (type) {
@@ -398,4 +448,66 @@ class _ReportSheetState extends State<ReportSheet> {
     ReportType.vendor => 'The Stall',
     ReportType.user => 'The Customer',
   };
+}
+
+// A reason with its radio circle, which grows with the text and sits level
+// with the first line when the words wrap. The whole row picks it.
+class _ReasonRow extends StatelessWidget {
+  const _ReasonRow({
+    super.key,
+    required this.code,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String code;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyLarge;
+    final line = FirstLineIcon.lineHeight(context, style);
+    final scale = LargeText.iconScale(context);
+    final radio = 40 * scale;
+    final height = math.max(line, radio);
+    return MergeSemantics(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: radio,
+                  height: height,
+                  child: Center(
+                    child: Transform.scale(
+                      scale: scale,
+                      child: Radio<String>(
+                        value: code,
+                        enabled: onTap != null,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: (height - line) / 2),
+                    child: Text(label, style: style),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

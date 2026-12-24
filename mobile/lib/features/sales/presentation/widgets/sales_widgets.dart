@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/money_format.dart';
+import '../../../../core/widgets/page_messages.dart';
 
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../vendor_orders/presentation/widgets/vendor_layout.dart';
 import '../../domain/sales_summary.dart';
 
 // The pieces Vendor Home and Sales History share.
@@ -15,6 +18,7 @@ class SalesFigure {
     this.amount,
     this.format, {
     this.key,
+    this.spoken,
   });
 
   final IconData icon;
@@ -22,9 +26,15 @@ class SalesFigure {
   final double amount;
   final String Function(double amount) format;
   final String? key;
+  // What TalkBack reads when [format] shortens the amount.
+  final String Function(double amount)? spoken;
 }
 
-String countLabel(double count) => '${count.round()}';
+// "12,840".
+String countLabel(double count) => formatCount(count.round());
+
+// A short sales figure ("RM 1.3M") is read out in full.
+String salesSpoken(double amount) => formatMoney(amount);
 
 // The four figures of a period: Sales, Items Sold, Total Orders and Collected.
 List<SalesFigure> periodFigures(SalesSummary summary) => [
@@ -34,6 +44,7 @@ List<SalesFigure> periodFigures(SalesSummary summary) => [
     summary.sales,
     salesMoneyLabel,
     key: 'sales',
+    spoken: salesSpoken,
   ),
   SalesFigure(
     Icons.lunch_dining_outlined,
@@ -68,6 +79,7 @@ class RollingFigure extends StatefulWidget {
     required this.format,
     this.textKey,
     this.style,
+    this.spoken,
   });
 
   static const Duration duration = Duration(milliseconds: 500);
@@ -76,6 +88,7 @@ class RollingFigure extends StatefulWidget {
   final String Function(double amount) format;
   final Key? textKey;
   final TextStyle? style;
+  final String Function(double amount)? spoken;
 
   @override
   State<RollingFigure> createState() => _RollingFigureState();
@@ -96,6 +109,7 @@ class _RollingFigureState extends State<RollingFigure> {
     rising: _rising,
     oneLine: true,
     textKey: widget.textKey,
+    semanticsLabel: widget.spoken?.call(widget.amount),
     // Digits of equal width, so the shared start keeps its place.
     style: (widget.style ?? const TextStyle()).copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -114,6 +128,7 @@ class RollingLabel extends StatefulWidget {
     this.oneLine = false,
     this.textKey,
     this.style,
+    this.semanticsLabel,
   });
 
   final String text;
@@ -121,6 +136,7 @@ class RollingLabel extends StatefulWidget {
   final bool oneLine;
   final Key? textKey;
   final TextStyle? style;
+  final String? semanticsLabel;
 
   @override
   State<RollingLabel> createState() => _RollingLabelState();
@@ -166,11 +182,12 @@ class _RollingLabelState extends State<RollingLabel>
 
   @override
   Widget build(BuildContext context) {
+    // Wraps rather than cutting a figure that is wider than its space.
     final current = Text(
       _text,
       key: widget.textKey,
-      maxLines: widget.oneLine ? 1 : null,
       style: widget.style,
+      semanticsLabel: widget.semanticsLabel,
     );
     return AnimatedBuilder(
       animation: _controller,
@@ -199,16 +216,15 @@ class _RollingLabelState extends State<RollingLabel>
                       maxLines: 1,
                       style: widget.style,
                     ),
-                  // A figure may sit in a FittedBox, where the width is
-                  // unbounded; wrapping text needs the bounded width.
-                  if (widget.oneLine)
-                    _roll(
-                      old.substring(same),
-                      _text.substring(same),
-                      _controller.value,
-                    )
-                  else
-                    Flexible(child: _roll(old, _text, _controller.value)),
+                  Flexible(
+                    child: widget.oneLine
+                        ? _roll(
+                            old.substring(same),
+                            _text.substring(same),
+                            _controller.value,
+                          )
+                        : _roll(old, _text, _controller.value),
+                  ),
                 ],
               ),
             ),
@@ -229,14 +245,24 @@ class _RollingLabelState extends State<RollingLabel>
             translation: Offset(0, away * slide),
             child: Opacity(
               opacity: (1 - slide * 1.6).clamp(0.0, 1.0),
-              child: Text(from, maxLines: lines, style: widget.style),
+              child: Text(
+                from,
+                maxLines: lines,
+                softWrap: lines == null,
+                style: widget.style,
+              ),
             ),
           ),
           FractionalTranslation(
             translation: Offset(0, -away * (1 - slide)),
             child: Opacity(
               opacity: ((slide - 0.2) / 0.8).clamp(0.0, 1.0),
-              child: Text(to, maxLines: lines, style: widget.style),
+              child: Text(
+                to,
+                maxLines: lines,
+                softWrap: lines == null,
+                style: widget.style,
+              ),
             ),
           ),
         ],
@@ -246,14 +272,35 @@ class _RollingLabelState extends State<RollingLabel>
 }
 
 // Figures two to a row; each row is as tall as its tallest tile, so large
-// text grows the tiles instead of overflowing.
+// text grows the tiles instead of overflowing. Narrow screens and large text
+// get one figure per row, so labels and amounts are never broken or shrunk.
 class SalesFigureGrid extends StatelessWidget {
   const SalesFigureGrid({super.key, required this.figures});
 
   final List<SalesFigure> figures;
 
+  static bool oneColumn(BuildContext context, double width) =>
+      MediaQuery.textScalerOf(context).scale(1) >= 1.3 || width < 300;
+
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          oneColumn(context, constraints.maxWidth)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, figure) in figures.indexed) ...[
+                  if (index > 0) const SizedBox(height: AppSpacing.sm),
+                  _FigureTile(figure: figure),
+                ],
+              ],
+            )
+          : _twoColumns(),
+    );
+  }
+
+  Widget _twoColumns() {
     return Column(
       children: [
         for (var i = 0; i < figures.length; i += 2) ...[
@@ -295,37 +342,26 @@ class _FigureTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                figure.icon,
-                size: 18 * iconScale(context),
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  figure.label,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ],
+          IconNote(
+            icon: figure.icon,
+            iconSize: 18,
+            color: theme.colorScheme.primary,
+            text: figure.label,
+            // The usual grey is too faint on the pale green.
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: RollingFigure(
-              figure.amount,
-              format: figure.format,
-              textKey: figure.key == null
-                  ? null
-                  : ValueKey('figure-${figure.key}'),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+          RollingFigure(
+            figure.amount,
+            format: figure.format,
+            spoken: figure.spoken,
+            textKey: figure.key == null
+                ? null
+                : ValueKey('figure-${figure.key}'),
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -599,13 +635,20 @@ class BestSellersCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.emoji_events_outlined,
-                size: 22 * iconScale(context),
-                color: AppColors.endingSoon,
+              SizedBox(
+                height: lineHeightOf(
+                  context,
+                  theme.textTheme.titleMedium,
+                ).clamp(LargeText.icon(context, 22), double.infinity),
+                child: Icon(
+                  Icons.emoji_events_outlined,
+                  size: LargeText.icon(context, 22),
+                  color: AppColors.endingSoon,
+                ),
               ),
-              const SizedBox(width: AppSpacing.xs),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -645,7 +688,7 @@ class BestSellersCard extends StatelessWidget {
                       emptyText!,
                       key: const ValueKey('best-sellers-empty'),
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textMuted,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   )
@@ -654,16 +697,28 @@ class BestSellersCard extends StatelessWidget {
                     _BestSellerRow(
                       rank: index + 1,
                       item: item,
-                      onTap: item.listingId == null || onOpen == null
+                      // Every row looks and acts alike; one whose listing is
+                      // gone says so.
+                      onTap: onOpen == null
                           ? null
+                          : item.listingId == null
+                          ? () => PageMessages.show(
+                              ScaffoldMessenger.of(context),
+                              const SnackBar(
+                                content: Text('This item is no longer listed.'),
+                              ),
+                            )
                           : () => onOpen!(item),
                     ),
                 if (shown.isNotEmpty && onViewAll != null) ...[
                   const Divider(height: AppSpacing.md),
                   TextButton(
                     key: const ValueKey('best-sellers-view-all'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
                     onPressed: onViewAll,
-                    child: const Text('View All'),
+                    child: const Text('View All', textAlign: TextAlign.center),
                   ),
                 ],
               ],
@@ -690,59 +745,63 @@ class _BestSellerRow extends StatelessWidget {
       key: ValueKey('best-seller-$rank'),
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
-          children: [
-            Container(
-              width: 28 * iconScale(context),
-              height: 28 * iconScale(context),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: rank == 1 ? AppColors.endingSoonPale : AppColors.field,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$rank',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: rank == 1 ? AppColors.endingSoon : colors.onSurface,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Row(
+            children: [
+              Container(
+                width: LargeText.icon(context, 28),
+                height: LargeText.icon(context, 28),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: rank == 1 ? AppColors.endingSoonPale : AppColors.field,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '$rank',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: rank == 1 ? AppColors.endingSoon : colors.onSurface,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            // The count sits under the name, so a long name or a big number
-            // never squeezes the other.
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.itemName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
+              const SizedBox(width: AppSpacing.sm),
+              // The count sits under the name, so a long name or a big number
+              // never squeezes the other.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Long names differ at the end, so most show in full.
+                    Text(
+                      item.itemName,
+                      maxLines: LargeText.isLarge(context) ? 4 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  RollingFigure(
-                    item.sold.toDouble(),
-                    format: (sold) => 'Sold ${sold.round()}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w700,
+                    RollingFigure(
+                      item.sold.toDouble(),
+                      format: (sold) => 'Sold ${sold.round()}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            if (onTap != null)
-              Icon(
-                Icons.chevron_right,
-                size: 20 * iconScale(context),
-                color: AppColors.textMuted,
-              ),
-          ],
+              if (onTap != null)
+                Icon(
+                  Icons.chevron_right,
+                  size: LargeText.icon(context, 20),
+                  color: AppColors.textMuted,
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -54,7 +54,7 @@ class ReportStallLine extends StatelessWidget {
                 listingId: listingId,
                 subject: reportSubject(null, stallName),
               ),
-              child: const Text('Report it'),
+              child: const Text('Report it', textAlign: TextAlign.center),
             ),
           ],
         ),
