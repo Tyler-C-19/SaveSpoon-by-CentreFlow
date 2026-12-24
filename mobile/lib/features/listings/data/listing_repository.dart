@@ -3,6 +3,7 @@ import '../../profile/domain/photo_crop.dart';
 import '../../seller_profile/domain/vendor_info.dart';
 import '../domain/listing.dart';
 import '../domain/search_filters.dart';
+import '../domain/smart_search.dart';
 import '../../map/domain/map_stall.dart';
 import '../../seller_profile/domain/geo_point.dart';
 import '../../seller_profile/domain/stall_details.dart';
@@ -30,11 +31,23 @@ class SearchResults {
     required this.listings,
     required this.hasMore,
     this.otherStalls = const [],
+    this.stalls = const [],
   });
 
   final List<Listing> listings;
   final bool hasMore;
   final List<Listing> otherStalls;
+  final List<NamedStall> stalls;
+}
+
+class SmartSearchResults {
+  const SmartSearchResults({
+    required this.understanding,
+    required this.results,
+  });
+
+  final SearchUnderstanding understanding;
+  final SearchResults results;
 }
 
 // A vendor's own listing plus the items sold in its earlier rounds.
@@ -97,6 +110,7 @@ class ListingRepository {
     int page = 1,
     SearchFilters filters = SearchFilters.none,
     GeoPoint? near,
+    int? within,
   }) async {
     final keyword = query.trim();
     final params = Uri(
@@ -104,14 +118,48 @@ class ListingRepository {
         if (keyword.isNotEmpty) 'q': keyword,
         ...filters.forKeyword(hasKeyword: keyword.isNotEmpty).toQuery(),
         ..._nearQuery(near),
+        if (near != null && within != null) 'within': '$within',
         'page': '$page',
       },
     ).query;
-    final data = await api.get('/api/listings/search?$params');
-    return SearchResults(
-      listings: _parseListings(data),
-      hasMore: data['hasMore'] as bool? ?? false,
-      otherStalls: _parseListings({'listings': data['otherStalls']}),
+    return _parseResults(await api.get('/api/listings/search?$params'));
+  }
+
+  SearchResults _parseResults(dynamic data) => SearchResults(
+    listings: _parseListings(data),
+    hasMore: data['hasMore'] as bool? ?? false,
+    otherStalls: _parseListings({'listings': data['otherStalls']}),
+    stalls: [
+      for (final item in data['stalls'] as List? ?? const [])
+        NamedStall.fromJson(item as Map<String, dynamic>),
+    ],
+  );
+
+  // A sentence read into filters by the server, without running the search.
+  Future<SearchUnderstanding> understandSearch(
+    String text, {
+    GeoPoint? here,
+  }) async {
+    final params = Uri(
+      queryParameters: {'q': text.trim(), ..._nearQuery(here), 'results': '0'},
+    ).query;
+    final data = await api.get('/api/listings/smart-search?$params');
+    return SearchUnderstanding.fromJson(
+      data['understood'] as Map<String, dynamic>,
+    );
+  }
+
+  // A sentence read into filters by the server, with the first page of what
+  // they find. [here] is only used for "near me".
+  Future<SmartSearchResults> smartSearch(String text, {GeoPoint? here}) async {
+    final params = Uri(queryParameters: {'q': text.trim(), ..._nearQuery(here)})
+        .query;
+    final data = await api.get('/api/listings/smart-search?$params');
+    return SmartSearchResults(
+      understanding: SearchUnderstanding.fromJson(
+        data['understood'] as Map<String, dynamic>,
+      ),
+      results: _parseResults(data),
     );
   }
 
@@ -128,14 +176,61 @@ class ListingRepository {
   Future<List<MapStall>> fetchMap({
     String query = '',
     SearchFilters filters = SearchFilters.none,
-  }) async {
+    GeoPoint? near,
+    int? within,
+  }) {
+    final params = _mapParams(query, filters, near, within);
+    final ahead = _mapAhead;
+    _mapAhead = null;
+    if (ahead != null &&
+        ahead.params == params &&
+        DateTime.now().difference(ahead.at) < mapAheadFor) {
+      return ahead.stalls;
+    }
+    return _getMap(params);
+  }
+
+  // How long stalls loaded ahead stay good for the map.
+  static const Duration mapAheadFor = Duration(minutes: 1);
+
+  ({String params, DateTime at, Future<List<MapStall>> stalls})? _mapAhead;
+
+  // Starts loading the map's stalls for a search, so the map opens with them.
+  void preloadMap({
+    String query = '',
+    SearchFilters filters = SearchFilters.none,
+    GeoPoint? near,
+    int? within,
+  }) {
+    final params = _mapParams(query, filters, near, within);
+    if (_mapAhead?.params == params) return;
+    _mapAhead = (
+      params: params,
+      at: DateTime.now(),
+      stalls: _getMap(params)..ignore(),
+    );
+  }
+
+  String _mapParams(
+    String query,
+    SearchFilters filters,
+    GeoPoint? near,
+    int? within,
+  ) {
     final keyword = query.trim();
-    final params = Uri(
+    return Uri(
       queryParameters: {
         if (keyword.isNotEmpty) 'q': keyword,
         ...filters.copyWith(sort: null).toQuery(),
+        if (near != null && within != null) ...{
+          ..._nearQuery(near),
+          'within': '$within',
+        },
       },
     ).query;
+  }
+
+  Future<List<MapStall>> _getMap(String params) async {
     final data = await api.get(
       params.isEmpty ? '/api/listings/map' : '/api/listings/map?$params',
     );

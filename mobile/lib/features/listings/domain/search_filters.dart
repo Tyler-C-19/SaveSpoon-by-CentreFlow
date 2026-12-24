@@ -24,8 +24,33 @@ class SearchFilters {
     this.avoid = const {},
     this.favouritesOnly = false,
     this.openNow = false,
+    this.takesCard = false,
     this.sort,
   });
+
+  // The filters in a search query, as the server sends them back. Unknown
+  // values are left out.
+  factory SearchFilters.fromQuery(Map<String, String> query) {
+    Set<String> listOf(String? raw, List<String> allowed) => {
+      for (final item in (raw ?? '').split(','))
+        if (allowed.contains(item)) item,
+    };
+    final price = double.tryParse(query['maxPrice'] ?? '');
+    return SearchFilters(
+      categories: listOf(query['category'], ListingOptions.categories),
+      halalOnly: query['halal'] == '1',
+      maxPrice: price == null || price <= 0 || price >= highestMaxPrice
+          ? null
+          : price,
+      avoid: listOf(query['avoid'], ListingOptions.allergens),
+      favouritesOnly: query['favourites'] == '1',
+      openNow: query['openNow'] == '1',
+      takesCard: query['card'] == '1',
+      sort: SearchSort.values
+          .where((item) => item.value == query['sort'])
+          .firstOrNull,
+    );
+  }
 
   static const SearchFilters none = SearchFilters();
 
@@ -39,6 +64,7 @@ class SearchFilters {
   final Set<String> avoid;
   final bool favouritesOnly;
   final bool openNow;
+  final bool takesCard;
   // Empty means the default: Best Match with a keyword, Newest without.
   final SearchSort? sort;
 
@@ -48,7 +74,8 @@ class SearchFilters {
       maxPrice != null ||
       avoid.isNotEmpty ||
       favouritesOnly ||
-      openNow;
+      openNow ||
+      takesCard;
 
   bool get isEmpty => !hasFilters && sort == null;
 
@@ -60,6 +87,7 @@ class SearchFilters {
       (maxPrice != null ? 1 : 0) +
       (favouritesOnly ? 1 : 0) +
       (openNow ? 1 : 0) +
+      (takesCard ? 1 : 0) +
       (sort != null ? 1 : 0);
 
   SearchSort sortFor({required bool hasKeyword}) =>
@@ -80,6 +108,7 @@ class SearchFilters {
       'avoid': ListingOptions.allergens.where(avoid.contains).join(','),
     if (favouritesOnly) 'favourites': '1',
     if (openNow) 'openNow': '1',
+    if (takesCard) 'card': '1',
     if (sort != null) 'sort': sort!.value,
   };
 
@@ -92,6 +121,7 @@ class SearchFilters {
     Set<String>? avoid,
     bool? favouritesOnly,
     bool? openNow,
+    bool? takesCard,
     Object? sort = _keep,
   }) => SearchFilters(
     categories: categories ?? this.categories,
@@ -100,6 +130,7 @@ class SearchFilters {
     avoid: avoid ?? this.avoid,
     favouritesOnly: favouritesOnly ?? this.favouritesOnly,
     openNow: openNow ?? this.openNow,
+    takesCard: takesCard ?? this.takesCard,
     sort: identical(sort, _keep) ? this.sort : sort as SearchSort?,
   );
 
@@ -115,6 +146,7 @@ class SearchFilters {
       _sameSet(avoid, other.avoid) &&
       favouritesOnly == other.favouritesOnly &&
       openNow == other.openNow &&
+      takesCard == other.takesCard &&
       sort == other.sort;
 
   @override
@@ -125,6 +157,7 @@ class SearchFilters {
     Object.hashAllUnordered(avoid),
     favouritesOnly,
     openNow,
+    takesCard,
     sort,
   );
 }

@@ -80,10 +80,15 @@ class _Server {
   List<Map<String, dynamic>> results = [_listing()];
   bool hasMore = false;
   final List<Uri> searches = [];
+  final List<Uri> maps = [];
 
   Future<http.Response> handle(http.Request request) async {
     if (request.url.path == '/api/favourites/ids') {
       return jsonResponse({'listingIds': []});
+    }
+    if (request.url.path == '/api/listings/map') {
+      maps.add(request.url);
+      return jsonResponse({'stalls': []});
     }
     searches.add(request.url);
     final firstPage = request.url.queryParameters['page'] == '1';

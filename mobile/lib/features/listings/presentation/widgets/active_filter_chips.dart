@@ -9,13 +9,17 @@ import 'filter_sheet.dart';
 import 'icon_scale.dart';
 
 // One removable chip per active filter or chosen sort, under the search box,
-// in a single row that scrolls sideways and ends with Clear All.
+// in a single row that scrolls sideways and ends with Clear All. A [keyword]
+// read from a sentence gets its own chip first.
 class ActiveFilterChips extends StatefulWidget {
   const ActiveFilterChips({
     super.key,
     required this.filters,
     required this.hasKeyword,
     required this.onChanged,
+    this.keyword,
+    this.onKeywordRemoved,
+    this.nearLabel,
   });
 
   static const double fadeWidth = 24;
@@ -24,6 +28,11 @@ class ActiveFilterChips extends StatefulWidget {
   final SearchFilters filters;
   final bool hasKeyword;
   final ValueChanged<SearchFilters> onChanged;
+  final String? keyword;
+  // Called just before [onChanged] when the keyword chip goes.
+  final VoidCallback? onKeywordRemoved;
+  // Names the Nearest sort's starting point, such as "Near FC".
+  final String? nearLabel;
 
   @override
   State<ActiveFilterChips> createState() => _ActiveFilterChipsState();
@@ -46,7 +55,10 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
   @override
   void didUpdateWidget(ActiveFilterChips oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.filters != widget.filters) _leaving.clear();
+    if (oldWidget.filters != widget.filters ||
+        oldWidget.keyword != widget.keyword) {
+      _leaving.clear();
+    }
   }
 
   @override
@@ -63,6 +75,7 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
       // Several quick taps remove every chip that was tapped; removing them
       // all is the same as Clear All.
       var next = widget.filters.forKeyword(hasKeyword: widget.hasKeyword);
+      if (_leaving.contains('keyword')) widget.onKeywordRemoved?.call();
       if (_leaving.containsAll([for (final (key, _, _) in _chips(next)) key])) {
         widget.onChanged(SearchFilters.none);
         return;
@@ -91,8 +104,16 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
   }
 
   List<(String, String, SearchFilters)> _chips(SearchFilters shown) => [
+    if (widget.keyword case final keyword? when keyword.isNotEmpty)
+      ('keyword', '"$keyword"', shown),
     if (shown.sort != null)
-      ('sort', shown.sort!.label, shown.copyWith(sort: null)),
+      (
+        'sort',
+        shown.sort == SearchSort.nearest && widget.nearLabel != null
+            ? widget.nearLabel!
+            : shown.sort!.label,
+        shown.copyWith(sort: null),
+      ),
     for (final category in ListingOptions.categories)
       if (shown.categories.contains(category))
         (
@@ -119,6 +140,8 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
       ('favourites', 'Favourites', shown.copyWith(favouritesOnly: false)),
     if (shown.openNow)
       ('open-now', 'Pickup Open Now', shown.copyWith(openNow: false)),
+    if (shown.takesCard)
+      ('takes-card', 'Takes Card', shown.copyWith(takesCard: false)),
   ];
 
   @override

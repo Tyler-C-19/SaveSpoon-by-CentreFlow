@@ -212,6 +212,13 @@ class _FilterSheetState extends State<FilterSheet> {
                         onSelected: (value) =>
                             _update(_draft.copyWith(openNow: value)),
                       ),
+                      FilterChip(
+                        key: const ValueKey('filter-takes-card'),
+                        label: const Text('Takes Card'),
+                        selected: _draft.takesCard,
+                        onSelected: (value) =>
+                            _update(_draft.copyWith(takesCard: value)),
+                      ),
                     ],
                   ),
                   _Heading('Max Price: ${maxPriceLabel(_draft.maxPrice)}'),
