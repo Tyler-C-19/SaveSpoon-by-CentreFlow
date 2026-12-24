@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
 const { CATEGORIES, ALLERGENS } = require('./listingOptions');
+const { LISTING_REASON_CODES } = require('./moderationOptions');
+
+const VENDOR_STATUSES = ['active', 'paused', 'sold_out', 'expired', 'cancelled'];
 
 const listingSchema = new mongoose.Schema(
   {
@@ -24,12 +27,21 @@ const listingSchema = new mongoose.Schema(
     imageWidth: { type: Number },
     imageHeight: { type: Number },
     imageCrop: { x: Number, y: Number, width: Number, height: Number },
-    status: { type: String, enum: ['active', 'paused', 'sold_out', 'expired', 'cancelled'], default: 'active' },
     // Weekdays (Monday 1 to Sunday 7) on which a new round goes on sale by itself, with this stock.
     repeat: {
       type: new mongoose.Schema({ days: { type: [Number], default: undefined }, quantity: Number }, { _id: false }),
       default: undefined,
     },
+    // "removed" is set only by an admin; "cancelled" is the vendor's own.
+    status: { type: String, enum: [...VENDOR_STATUSES, 'removed'], default: 'active' },
+    removedReasonCode: { type: String, enum: LISTING_REASON_CODES },
+    removedReason: { type: String, trim: true },
+    removedAt: { type: Date },
+    removedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // The status it goes back to if an admin restores it.
+    removedFrom: { type: String, enum: VENDOR_STATUSES },
+    // Set while the stall's owner is suspended; the listing's own status is kept for when it ends.
+    vendorSuspended: { type: Boolean },
     // When this round went on sale; relisting moves it forward. Older listings fall back to createdAt.
     listedAt: { type: Date, default: Date.now },
     // Copied from the vendor when the listing is created, so "nearby" queries are simple
@@ -38,10 +50,19 @@ const listingSchema = new mongoose.Schema(
       coordinates: { type: [Number], required: true },
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: {
+      transform(doc, ret) {
+        delete ret.removedBy;
+        return ret;
+      },
+    },
+  }
 );
 
 listingSchema.index({ location: '2dsphere' });
 listingSchema.index({ pickupEnd: 1 }, { partialFilterExpression: { repeat: { $exists: true } } });
 
 module.exports = mongoose.model('Listing', listingSchema);
+module.exports.VENDOR_STATUSES = VENDOR_STATUSES;

@@ -4,6 +4,7 @@ const Vendor = require('../models/Vendor');
 const Order = require('../models/Order');
 const notifications = require('./notificationService');
 const { withPickupCodes } = require('./pickupCodeService');
+const { onSaleFilter } = require('./onSale');
 
 const LISTING_GONE = 'LISTING_GONE';
 const SOLD_OUT = 'SOLD_OUT';
@@ -36,7 +37,7 @@ const roundMoney = (value) => Math.round(value * 100) / 100;
 const isDuplicateKey = (err) => err?.code === 11000;
 
 function unavailableProblem(listing, now = new Date()) {
-  if (!listing || !['active', 'sold_out'].includes(listing.status)) return GONE;
+  if (!listing || !['active', 'sold_out'].includes(listing.status) || listing.vendorSuspended === true) return GONE;
   if (listing.pickupEnd <= now) return pickupEnded(listing.title);
   if (listing.status === 'sold_out' || listing.quantityAvailable <= 0) return soldOut(listing.title);
   return null;
@@ -58,12 +59,7 @@ async function findLiveListing(listingId) {
 // Stock and the sales count change in one atomic update, so concurrent orders can't oversell.
 function reserveStock(listingId, quantity, now = new Date()) {
   return Listing.findOneAndUpdate(
-    {
-      _id: listingId,
-      status: 'active',
-      quantityAvailable: { $gte: quantity },
-      pickupEnd: { $gt: now },
-    },
+    { _id: listingId, ...onSaleFilter(now, { $gte: quantity }) },
     { $inc: { quantityAvailable: -quantity, soldCount: quantity } },
     { returnDocument: 'after' }
   );
@@ -147,7 +143,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
+const ORDER_FIELDS = 'itemName category imageThumbUrl stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason cancelNote confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -206,12 +202,7 @@ async function orderAgainListings(customer, now = new Date()) {
 
   const ids = ordered.map((item) => String(item._id));
   const listings = await Listing.find(
-    {
-      _id: { $in: ids },
-      status: 'active',
-      quantityAvailable: { $gt: 0 },
-      pickupEnd: { $gt: now },
-    },
+    { _id: { $in: ids }, ...onSaleFilter(now) },
     CARD_FIELDS,
     { lean: true }
   );

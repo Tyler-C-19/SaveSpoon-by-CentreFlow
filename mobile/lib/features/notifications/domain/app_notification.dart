@@ -6,6 +6,9 @@ enum NotificationType {
   favouriteBack('favourite_back'),
   stockLow('stock_low'),
   verification('verification'),
+  listingRemoved('listing_removed'),
+  listingRestored('listing_restored'),
+  accountNotice('account_notice'),
   other('');
 
   const NotificationType(this.value);

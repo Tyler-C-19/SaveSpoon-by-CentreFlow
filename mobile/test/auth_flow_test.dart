@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:savespoon/features/auth/presentation/pages/account_suspended_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/complete_google_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/reset_password_page.dart';
@@ -450,5 +451,98 @@ void main() {
     await tapButton(tester, 'Log Out');
     expect(find.byType(LoginPage), findsOneWidget);
     expect(storage.token, isNull);
+  });
+
+  const suspended =
+      'This account has been suspended: Repeated no-shows.\n\nIf you think '
+      'this is a mistake, email support@savespoon.com to appeal.';
+
+  testWidgets('a suspended account sees why at login and stays on login', (
+    tester,
+  ) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(),
+      onRequest: (_) async =>
+          jsonResponse({'error': suspended, 'code': 'ACCOUNT_SUSPENDED'}, 403),
+    );
+
+    await tester.enterText(field('Email'), 'person@example.com');
+    await tester.enterText(field('Password'), 'Secret123');
+    await tapButton(tester, 'Login');
+    expect(find.text(suspended), findsOneWidget);
+    expect(find.byType(LoginPage), findsOneWidget);
+  });
+
+  testWidgets(
+    'an app signed out by a suspension shows Account Suspended, then login',
+    (tester) async {
+      final storage = FakeTokenStorage(token: 'saved');
+      await startApp(
+        tester,
+        storage: storage,
+        onRequest: (_) async => jsonResponse({
+          'error': suspended,
+          'code': 'ACCOUNT_SUSPENDED',
+        }, 401),
+      );
+      expect(find.byType(AccountSuspendedPage), findsOneWidget);
+      expect(find.text('Account Suspended'), findsOneWidget);
+      expect(find.text('Reason: Repeated no-shows'), findsOneWidget);
+      expect(
+        find.text(
+          'If you think this is a mistake, email support@savespoon.com to appeal.',
+        ),
+        findsOneWidget,
+      );
+      expect(storage.token, isNull);
+
+      await tapButton(tester, 'Log Out');
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.textContaining('suspended'), findsNothing);
+
+      await tester.enterText(field('Email'), 'person@example.com');
+      await tester.enterText(field('Password'), 'Secret123');
+      await tapButton(tester, 'Login');
+      expect(find.text(suspended), findsOneWidget);
+    },
+  );
+
+  testWidgets('a suspension at login shows the reason without the screen', (
+    tester,
+  ) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(),
+      onRequest: (_) async =>
+          jsonResponse({'error': suspended, 'code': 'ACCOUNT_SUSPENDED'}, 403),
+    );
+    await tester.enterText(field('Email'), 'person@example.com');
+    await tester.enterText(field('Password'), 'Secret123');
+    await tapButton(tester, 'Login');
+    expect(find.byType(AccountSuspendedPage), findsNothing);
+    expect(find.text(suspended), findsOneWidget);
+  });
+
+  testWidgets('an expired session shows no suspension message', (tester) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(token: 'expired'),
+      onRequest: (_) async => jsonResponse({'error': 'Expired'}, 401),
+    );
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(find.textContaining('suspended'), findsNothing);
+  });
+
+  test('the suspension message splits into the reason and the help line', () {
+    final parts = suspensionParts(suspended);
+    expect(parts.reason, 'Repeated no-shows');
+    expect(
+      parts.rest,
+      'If you think this is a mistake, email support@savespoon.com to appeal.',
+    );
+    final other = suspensionParts('Something else.');
+    expect(other.reason, isNull);
+    expect(other.rest, 'Something else.');
   });
 }

@@ -28,6 +28,8 @@ const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
 const sales = require('../services/salesInsightsService');
 const repeats = require('../services/listingRepeatService');
+const { onSaleFilter } = require('../services/onSale');
+const { removedBody, isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
 
@@ -51,7 +53,7 @@ const SEARCH_POINTS = { titleWordStart: 10, titleInside: 6, stall: 4, address: 4
 const STALL_WORD_MIN = 3;
 
 const availableMatch = (now, stock = { $gt: 0 }) => ({
-  $match: { status: 'active', quantityAvailable: stock, pickupEnd: { $gt: now } },
+  $match: onSaleFilter(now, stock),
 });
 
 const withStall = [
@@ -435,6 +437,7 @@ async function getStall(req, res) {
 }
 
 async function createListing(req, res) {
+  if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('add listings'));
   const invalid = listingError(req.body);
   if (invalid) return res.status(400).json({ error: invalid });
 
@@ -482,6 +485,8 @@ async function getMine(req, res) {
 const LISTING_NOT_FOUND = { code: 'LISTING_NOT_FOUND', error: 'Listing not found.' };
 const PICKUP_OVER = { code: 'PICKUP_ENDED', error: 'Pickup has ended.' };
 const EDITABLE_STATUSES = ['active', 'paused'];
+// Why a listing can't be changed: an admin removed it, or its pickup is over.
+const closedBody = (listing) => (listing?.status === 'removed' ? removedBody(listing) : PICKUP_OVER);
 
 // The vendor and their own listing, or null (after replying) when either is missing.
 async function findOwnListing(req, res) {
@@ -561,7 +566,7 @@ async function updateStock(req, res) {
   const current = await Listing.findById(listing._id);
   if (!current) return res.status(404).json(LISTING_NOT_FOUND);
   if (current.pickupEnd <= now || !EDITABLE_STATUSES.includes(current.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(current));
   }
   return res.status(409).json(stockChanged(expectedQuantity, current.quantityAvailable));
 }
@@ -578,7 +583,7 @@ async function updateAvailability(req, res) {
     { $set: { status: req.body.paused ? 'paused' : 'active' } },
     { returnDocument: 'after' }
   );
-  if (!updated) return res.status(409).json(PICKUP_OVER);
+  if (!updated) return res.status(409).json(closedBody(listing));
   if (listing.status === 'paused' && updated.status === 'active') {
     notifications.inBackground(() => notifications.favouriteBack(updated, vendor, 'relisted'));
   }
@@ -597,6 +602,7 @@ async function relist(req, res) {
   const found = await findOwnListing(req, res);
   if (!found) return undefined;
   const { listing, vendor } = found;
+  if (listing.status === 'removed') return res.status(409).json(removedBody(listing));
   if (listing.pickupEnd > now) return res.status(409).json(PICKUP_STILL_OPEN);
 
   const relisted = await repeats.relistRound(listing, vendor, req.body, now);
@@ -633,7 +639,7 @@ async function updateListing(req, res) {
   const { listing, vendor } = found;
   const now = new Date();
   if (listing.pickupEnd <= now || !EDITABLE_STATUSES.includes(listing.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(listing));
   }
 
   const invalid = listingEditError(req.body, now);
@@ -694,7 +700,7 @@ async function updateListing(req, res) {
   const current = await Listing.findById(listing._id);
   if (!current) return res.status(404).json(LISTING_NOT_FOUND);
   if (current.pickupEnd <= now || !EDITABLE_STATUSES.includes(current.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(current));
   }
   return res.status(409).json(stockChanged(expectedQuantity, current.quantityAvailable));
 }
@@ -790,4 +796,5 @@ module.exports = {
   findOwnListing,
   EDITABLE_STATUSES,
   PICKUP_OVER,
+  closedBody,
 };

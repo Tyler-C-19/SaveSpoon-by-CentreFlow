@@ -19,6 +19,7 @@ import 'package:savespoon/features/notifications/presentation/pages/notification
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_bell.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_settings_section.dart';
+import 'package:savespoon/features/notifications/presentation/widgets/account_notice_sheet.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
 
@@ -267,6 +268,41 @@ void main() {
       expect(notificationLocation(link, 'customer'), isNull);
     });
 
+    test('a tapped account notice push opens the inbox', () {
+      final link = NotificationLink.fromData({'type': 'account_notice'});
+      expect(link.type, NotificationType.accountNotice);
+      expect(notificationLocation(link, 'vendor'), '/vendor/notifications');
+      expect(notificationLocation(link, 'customer'), '/customer/notifications');
+    });
+
+    test('an account notice splits into the reason and the rest', () {
+      final parts = accountNoticeParts(
+        'Reason: Unsafe or spoiled food.\n\nSaveSpoon is suspending your '
+        'account once your current orders are completed.\n\nIf you think '
+        'this is a mistake, email support@savespoon.com to appeal.',
+      );
+      expect(parts.reason, 'Unsafe or spoiled food');
+      expect(
+        parts.rest,
+        'SaveSpoon is suspending your account once your current orders are '
+        'completed.\n\nIf you think this is a mistake, email '
+        'support@savespoon.com to appeal.',
+      );
+      expect(accountNoticeParts('No reason here.').reason, isNull);
+    });
+
+    test('a removed or restored listing opens that listing for its vendor', () {
+      for (final type in ['listing_removed', 'listing_restored']) {
+        final link = NotificationLink.fromData({
+          'type': type,
+          'listingId': 'l1',
+        });
+        expect(link.type, isNot(NotificationType.other));
+        expect(notificationLocation(link, 'vendor'), '/vendor/listings/l1');
+        expect(notificationLocation(link, 'customer'), isNull);
+      }
+    });
+
     test('vendor order alerts lead nowhere until vendors can view orders', () {
       for (final type in [
         NotificationType.newOrder,
@@ -398,6 +434,50 @@ void main() {
       });
       expect(setup.server.called('PUT', '/api/notifications/devices'), isEmpty);
       expect(setup.push.scheduled, hasLength(2));
+      setup.controller.dispose();
+    });
+
+    testWidgets('a listing removed or restored by SaveSpoon reloads listings', (
+      tester,
+    ) async {
+      final setup = _controller(now: now);
+      var reloads = 0;
+      setup.controller.onListingsChanged = () => reloads++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('vendor');
+        await _settle();
+        for (final type in [
+          'listing_removed',
+          'listing_restored',
+          'account_notice',
+          'stock_low',
+        ]) {
+          setup.push.receivedController.add(
+            PushMessage(data: {'type': type, 'listingId': 'l1'}, title: type),
+          );
+          await _settle();
+        }
+      });
+      expect(reloads, 3);
+      setup.controller.dispose();
+    });
+
+    testWidgets('a suspension push checks the session and shows nothing', (
+      tester,
+    ) async {
+      final setup = _controller(now: now);
+      var checks = 0;
+      setup.controller.onAccountCheck = () async => checks++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('customer');
+        await _settle();
+        setup.push.receivedController.add(
+          const PushMessage(data: {'type': 'account_suspended'}),
+        );
+        await _settle();
+      });
+      expect(checks, 1);
+      expect(setup.push.shown, isEmpty);
       setup.controller.dispose();
     });
 

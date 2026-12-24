@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ServerStatusPanel from './ServerStatusPanel'
 import { useServerWakeState } from './serverWakeContext'
 import './server.css'
+
+const CLOSE_MS = 180
 
 const LABELS = {
   checking: 'Connecting',
@@ -11,15 +13,31 @@ const LABELS = {
 export default function ServerPill({ withDetails = false }) {
   const { stage, seconds, retry } = useServerWakeState()
   const [open, setOpen] = useState(false)
+  // The details fade and lift away before they are removed.
+  const [closing, setClosing] = useState(false)
   const box = useRef(null)
+
+  const close = useCallback(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setOpen(false)
+    else setClosing(true)
+  }, [])
+
+  useEffect(() => {
+    if (!closing) return undefined
+    const timer = setTimeout(() => {
+      setOpen(false)
+      setClosing(false)
+    }, CLOSE_MS + 50)
+    return () => clearTimeout(timer)
+  }, [closing])
 
   useEffect(() => {
     if (!open) return undefined
     function handlePointer(event) {
-      if (!box.current?.contains(event.target)) setOpen(false)
+      if (!box.current?.contains(event.target)) close()
     }
     function handleKey(event) {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') close()
     }
     document.addEventListener('pointerdown', handlePointer)
     document.addEventListener('keydown', handleKey)
@@ -27,7 +45,7 @@ export default function ServerPill({ withDetails = false }) {
       document.removeEventListener('pointerdown', handlePointer)
       document.removeEventListener('keydown', handleKey)
     }
-  }, [open])
+  }, [open, close])
 
   let content
   if (stage === 'waking') {
@@ -70,7 +88,13 @@ export default function ServerPill({ withDetails = false }) {
             className={className}
             aria-expanded={open}
             aria-haspopup="dialog"
-            onClick={() => setOpen((shown) => !shown)}
+            onClick={() => {
+              if (open && !closing) close()
+              else {
+                setClosing(false)
+                setOpen(true)
+              }
+            }}
           >
             {content}
           </button>
@@ -85,7 +109,7 @@ export default function ServerPill({ withDetails = false }) {
       </div>
 
       {canOpen && open && (
-        <div className="server-popover fade-in" role="dialog" aria-label="Server status">
+        <div className={`server-popover${closing ? ' is-closing' : ''}`} role="dialog" aria-label="Server status">
           <ServerStatusPanel />
         </div>
       )}

@@ -1,0 +1,268 @@
+/* The Users and Listings pages use the Vendors layout; these are their extra pieces. */
+.moderation-tools .vendor-search {
+  flex-basis: 100%;
+}
+
+.status-chip.is-admin,
+.status-chip.is-muted {
+  background: var(--field);
+  color: var(--text-soft);
+}
+
+.status-chip.is-waiting svg {
+  color: var(--amber);
+}
+
+.moderation-count {
+  margin: 0 0 var(--space-sm);
+}
+
+.moderation-more {
+  display: block;
+  margin: var(--space-md) auto 0;
+}
+
+.moderation-warning {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--amber-pale);
+  color: var(--amber);
+  font-size: 14px;
+}
+
+.moderation-by {
+  display: block;
+  margin-top: 4px;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.listing-row-thumb {
+  flex: none;
+  width: 56px;
+  height: 42px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--field);
+}
+
+.listing-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+  background: var(--field);
+}
+
+.listing-price {
+  font-weight: 700;
+}
+
+.listing-price s {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.listing-row-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* One line of text with links in it; the shared facts list stacks each piece otherwise. */
+.vendor-facts dd.is-inline {
+  display: block;
+}
+
+.vendor-facts dd.is-inline a {
+  display: inline;
+}
+
+.picture-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.picture-placeholder svg {
+  width: 40%;
+  max-width: 48px;
+  height: auto;
+}
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar.is-small {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+
+.avatar.is-large {
+  width: 56px;
+  height: 56px;
+  font-size: 18px;
+}
+
+.moderation-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The gavel comes down once when an admin suspends the account. */
+.status-chip.is-struck svg {
+  transform-origin: 20% 80%;
+  animation: gavel-strike 0.7s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+
+.status-chip.is-struck {
+  animation: chip-thud 0.7s ease-out both;
+}
+
+@keyframes gavel-strike {
+  0% { transform: rotate(-55deg); }
+  45% { transform: rotate(12deg); }
+  60% { transform: rotate(-6deg); }
+  100% { transform: rotate(0); }
+}
+
+@keyframes chip-thud {
+  0%, 40% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-chip.is-struck,
+  .status-chip.is-struck svg {
+    animation: none;
+  }
+}
+
+.moderation-state {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.status-filter-track {
+  display: contents;
+}
+
+/* Phones: a short filter shares the width; a long one keeps its rounded bar and scrolls its
+   buttons sideways inside it, fading them at an edge with more past it. */
+@media (max-width: 520px) {
+  .status-filter.is-fit {
+    grid-template-columns: repeat(var(--options), minmax(0, 1fr));
+  }
+
+  .status-filter.is-scroll {
+    display: block;
+    border-radius: 999px;
+  }
+
+  .status-filter.is-scroll .status-filter-track {
+    position: relative;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    border-radius: 999px;
+  }
+
+  .status-filter.is-scroll .status-filter-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .status-filter.is-scroll button {
+    flex: none;
+    flex-direction: row;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 14px;
+  }
+
+  .status-filter.is-scroll button > span:first-child {
+    max-width: none;
+  }
+
+  .status-filter.is-scroll .status-pill {
+    border-radius: 999px;
+  }
+
+  .status-filter.is-scroll .has-more-after {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+
+  .status-filter.is-scroll .has-more-before {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+  }
+
+  .status-filter.is-scroll .has-more-before.has-more-after {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  }
+}
+
+.moderation-warning p,
+.moderation-paragraphs p {
+  margin: 0;
+}
+
+.moderation-warning p + p,
+.moderation-paragraphs p + p {
+  margin-top: 8px;
+}
+
+.moderation-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moderation-option input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--error);
+}
+
+.moderation-option.is-locked {
+  cursor: default;
+}
+
+.moderation-option-why {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}

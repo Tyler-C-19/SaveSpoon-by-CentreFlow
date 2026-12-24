@@ -2,10 +2,11 @@ export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000')
 export const REQUEST_TIMEOUT_MS = 75000
 
 export class ApiError extends Error {
-  constructor(message, status, code) {
+  constructor(message, status, code, data = null) {
     super(message)
     this.status = status
     this.code = code
+    this.data = data
   }
 }
 
@@ -54,7 +55,7 @@ export async function apiRequest(path, { method = 'GET', body, token, fetcher = 
 
   if (!response.ok) {
     if (response.status === 401 && token && unauthorizedHandler) unauthorizedHandler()
-    throw new ApiError(data?.error || 'Something went wrong. Try again.', response.status, data?.code)
+    throw new ApiError(data?.error || 'Something went wrong. Try again.', response.status, data?.code, data)
   }
   return data
 }

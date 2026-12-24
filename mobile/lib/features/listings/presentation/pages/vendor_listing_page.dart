@@ -5,6 +5,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../providers/listing_changes.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../../../sales/domain/sales_summary.dart';
@@ -48,7 +49,7 @@ class VendorListingPage extends StatefulWidget {
 }
 
 class _VendorListingPageState extends State<VendorListingPage>
-    with AutoRefresh {
+    with AutoRefresh, ReloadOnListingChanges {
   late Listing? _listing = widget.initial;
   late int _draft = widget.initial?.quantityAvailable ?? 0;
   int? _pastSold;
@@ -498,82 +499,105 @@ class _VendorListingPageState extends State<VendorListingPage>
             ),
           ],
         ),
-        _section('Stock', [
-          Row(
-            children: [
-              if (ended)
-                _figure(
-                  'Stock Left',
-                  listing.quantityAvailable,
-                  key: 'stock-left',
-                  alignStart: true,
-                )
-              else
-                StockEditor(
-                  value: _draft,
-                  onChanged: canChange && !_savingStock
-                      ? (value) => setState(() => _draft = value)
-                      : null,
-                ),
-              const Spacer(),
-              _figure('Sold Today', listing.soldCount, key: 'sold-today'),
-              const SizedBox(width: AppSpacing.md),
-              _figure(
-                'Total Sold',
-                (_pastSold ?? 0) + listing.soldCount,
-                key: 'total-sold',
+        if (listing.vendorSuspended && !listing.isRemoved)
+          _section(Listing.hiddenLabel, [
+            KeyedSubtree(
+              key: const ValueKey('hidden-note'),
+              child: _note(Listing.hiddenMessage, icon: Icons.gavel),
+            ),
+          ]),
+        if (listing.isRemoved)
+          _section(Listing.removedLabel, [
+            KeyedSubtree(
+              key: const ValueKey('removed-note'),
+              child: _note(
+                '${listing.removedMessage} Customers can no longer see or '
+                'order it.\n\nOrders already placed still need to be '
+                'prepared and collected.\n\nIf you think this is a mistake, '
+                'email support@savespoon.com to appeal.',
+                icon: Icons.block_outlined,
               ),
-            ],
-          ),
-          if (ended)
-            _note(
-              'Pickup window has ended for today. Relist to put it back on sale.',
-              icon: Icons.event_busy_outlined,
-            )
-          else if (listing.quantityAvailable <= 0)
-            _note(
-              'Adding stock puts this item back on sale until pickup ends at '
-              '$endTime.',
             ),
-          const SizedBox(height: AppSpacing.md),
-          if (ended)
-            FilledButton.icon(
-              key: const ValueKey('relist-button'),
-              onPressed: _relist,
-              icon: const Icon(Icons.replay),
-              label: const Text('Relist'),
-            )
-          else
-            AppButton(
-              label: 'Save Changes',
-              isLoading: _savingStock,
-              onPressed: canChange && _dirty ? _saveStock : null,
+          ])
+        else ...[
+          _section('Stock', [
+            Row(
+              children: [
+                if (ended)
+                  _figure(
+                    'Stock Left',
+                    listing.quantityAvailable,
+                    key: 'stock-left',
+                    alignStart: true,
+                  )
+                else
+                  StockEditor(
+                    value: _draft,
+                    onChanged: canChange && !_savingStock
+                        ? (value) => setState(() => _draft = value)
+                        : null,
+                  ),
+                const Spacer(),
+                _figure('Sold Today', listing.soldCount, key: 'sold-today'),
+                const SizedBox(width: AppSpacing.md),
+                _figure(
+                  'Total Sold',
+                  (_pastSold ?? 0) + listing.soldCount,
+                  key: 'total-sold',
+                ),
+              ],
             ),
-        ]),
-        if (_previous case final previous?) _previouslySold(listing, previous),
-        _section('Availability', [
-          SwitchListTile(
-            key: const ValueKey('shown-switch'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Show to Customers'),
-            subtitle: Text(
-              listing.isPaused
-                  ? 'Turned off. Customers cannot see or order this.'
-                  : 'Customers can find and order this while it has stock.',
+            if (ended)
+              _note(
+                'Pickup window has ended for today. Relist to put it back on sale.',
+                icon: Icons.event_busy_outlined,
+              )
+            else if (listing.quantityAvailable <= 0)
+              _note(
+                'Adding stock puts this item back on sale until pickup ends at '
+                '$endTime.',
+              ),
+            const SizedBox(height: AppSpacing.md),
+            if (ended)
+              FilledButton.icon(
+                key: const ValueKey('relist-button'),
+                onPressed: _relist,
+                icon: const Icon(Icons.replay),
+                label: const Text('Relist'),
+              )
+            else
+              AppButton(
+                label: 'Save Changes',
+                isLoading: _savingStock,
+                onPressed: canChange && _dirty ? _saveStock : null,
+              ),
+          ]),
+          if (_previous case final previous?)
+            _previouslySold(listing, previous),
+          _section('Availability', [
+            SwitchListTile(
+              key: const ValueKey('shown-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show to Customers'),
+              subtitle: Text(
+                listing.isPaused
+                    ? 'Turned off. Customers cannot see or order this.'
+                    : 'Customers can find and order this while it has stock.',
+              ),
+              value: !listing.isPaused,
+              onChanged: canChange && !_switching ? _setShown : null,
             ),
-            value: !listing.isPaused,
-            onChanged: canChange && !_switching ? _setShown : null,
-          ),
-          if (ended)
-            _note(
-              'Pickup window has ended for today.',
-              icon: Icons.event_busy_outlined,
-            )
-          else if (listing.isPaused)
-            _note(
-              'Orders already placed still need to be prepared and collected.',
-            ),
-        ]),
+            if (ended)
+              _note(
+                'Pickup window has ended for today.',
+                icon: Icons.event_busy_outlined,
+              )
+            else if (listing.isPaused)
+              _note(
+                'Orders already placed still need to be prepared and collected.',
+              ),
+          ]),
+        ],
         _section('Details', [
           _InfoRow(
             icon: Icons.schedule,

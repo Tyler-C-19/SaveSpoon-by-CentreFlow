@@ -21,6 +21,14 @@ export default function Sidebar({ open, onClose }) {
           <span>Vendors</span>
           <CountBadge count={waiting} className="nav-badge" aria-label={`${waiting} waiting for verification`} />
         </NavLink>
+        <NavLink to="/users" className="nav-item">
+          <Icon name="users" />
+          <span>Users</span>
+        </NavLink>
+        <NavLink to="/listings" className="nav-item">
+          <Icon name="tag" />
+          <span>Listings</span>
+        </NavLink>
       </nav>
     </>
   )
