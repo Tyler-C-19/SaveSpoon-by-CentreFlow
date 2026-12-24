@@ -450,7 +450,7 @@ void main() {
       expect(was.style?.decoration, TextDecoration.lineThrough);
       expect(was.style?.color, AppColors.textMuted);
       expect(find.text('Allergens: Egg'), findsOneWidget);
-      expect(find.text('Pickup time today'), findsOneWidget);
+      expect(find.text('Pickup time'), findsOneWidget);
       expect(
         find.text('Other details can be edited while the listing is live.'),
         findsOneWidget,
@@ -615,7 +615,10 @@ void main() {
         ' nasi  LEMAK ',
       );
       await tester.enterText(find.bySemanticsLabel('Original (RM)'), '8');
-      await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.50');
+      await tester.enterText(
+        find.bySemanticsLabel('Price after discount (RM)'),
+        '4.50',
+      );
       await tester.enterText(find.bySemanticsLabel('Stock'), '6');
       await tester.tap(find.text('Rice'));
       await tester.tap(find.text('Yes'));

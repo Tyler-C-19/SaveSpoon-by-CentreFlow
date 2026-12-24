@@ -159,11 +159,17 @@ void main() {
       expect(find.text('Save Listing'), findsNothing);
       expect(_save(tester).onPressed, isNull);
 
-      await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.00');
+      await tester.enterText(
+        find.bySemanticsLabel('Price after discount (RM)'),
+        '4.00',
+      );
       await tester.pump();
       expect(_save(tester).onPressed, isNotNull);
 
-      await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.5');
+      await tester.enterText(
+        find.bySemanticsLabel('Price after discount (RM)'),
+        '4.5',
+      );
       await tester.pump();
       expect(_save(tester).onPressed, isNull);
     },
@@ -261,7 +267,10 @@ void main() {
     await _pump(tester, server);
 
     await tester.enterText(find.bySemanticsLabel('Stock'), '9');
-    await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4');
+    await tester.enterText(
+      find.bySemanticsLabel('Price after discount (RM)'),
+      '4',
+    );
     await tester.pump();
     await _tapSave(tester);
     await tester.tap(find.text('Keep 3'));
@@ -313,7 +322,10 @@ void main() {
   ) async {
     final opened = await _pump(tester, _Server()..activeOrders = 1);
 
-    await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4');
+    await tester.enterText(
+      find.bySemanticsLabel('Price after discount (RM)'),
+      '4',
+    );
     await tester.pump();
     await tester.tap(find.text('View Active Orders'));
     await tester.pumpAndSettle();
@@ -333,7 +345,10 @@ void main() {
   testWidgets('Back with unsaved changes asks first', (tester) async {
     final opened = await _pump(tester, _Server());
 
-    await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4');
+    await tester.enterText(
+      find.bySemanticsLabel('Price after discount (RM)'),
+      '4',
+    );
     await tester.pump();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();

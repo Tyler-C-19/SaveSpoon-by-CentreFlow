@@ -299,6 +299,7 @@ class _VendorListingsPageState extends State<VendorListingsPage>
       ),
       itemCount: listings.length,
       itemBuilder: (context, index) => ListingCard(
+        key: ValueKey(listings[index].id),
         listing: listings[index],
         onTap: () => _openListing(listings[index]),
         relisted: _relistedIds.contains(listings[index].id),

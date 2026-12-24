@@ -12,6 +12,8 @@ const {
   stockChangeError,
   availabilityError,
   relistError,
+  repeatError,
+  repeatFrom,
 } = require('../validators/listingValidators');
 const SalesRecord = require('../models/SalesRecord');
 const Favourite = require('../models/Favourite');
@@ -27,6 +29,7 @@ const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
 const sales = require('../services/salesInsightsService');
+const repeats = require('../services/listingRepeatService');
 const { onSaleFilter } = require('../services/onSale');
 const { removedBody, isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 
@@ -303,6 +306,7 @@ async function runSearch(user, query) {
     return { status: 400, body: { error: 'Best Match needs a keyword.' } };
   }
 
+  await repeats.relistAllDue();
   const now = new Date();
   const match = await searchMatch(filters, user, now);
   const sort = filters.sort ?? (hasKeyword ? 'best' : 'newest');
@@ -363,6 +367,7 @@ async function getMap(req, res) {
     }
   }
 
+  await repeats.relistAllDue();
   const now = new Date();
   const match = await searchMatch(filters, req.user, now);
   const words = hasKeyword ? searchWords(q) : null;
@@ -382,6 +387,7 @@ async function getFavourites(req, res) {
   const saved = await Favourite.find({ customer: req.user._id }).sort({ createdAt: -1, _id: -1 }).select('listing');
   const ids = saved.map((item) => item.listing);
   if (!ids.length) return res.json({ listings: [], hasMore: false });
+  await repeats.relistAllDue();
 
   const found = await Listing.aggregate([
     { $match: { ...availableMatch(new Date()).$match, _id: { $in: ids } } },
@@ -402,6 +408,7 @@ async function getAvailable(req, res) {
     return res.status(400).json({ error: 'Page must be a whole number.' });
   }
 
+  await repeats.relistAllDue();
   const found = await Listing.aggregate(
     availablePipeline({
       now: new Date(),
@@ -414,6 +421,7 @@ async function getAvailable(req, res) {
 }
 
 async function getRunningOut(req, res) {
+  await repeats.relistAllDue();
   const listings = await Listing.aggregate(
     availablePipeline({
       now: new Date(),
@@ -426,6 +434,7 @@ async function getRunningOut(req, res) {
 }
 
 async function getDetails(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -433,7 +442,7 @@ async function getDetails(req, res) {
   }
 
   const {
-    vendor: vendorId, location, imageId, imageOriginalUrl, imageWidth, imageHeight, imageCrop, ...details
+    vendor: vendorId, location, imageId, imageOriginalUrl, imageWidth, imageHeight, imageCrop, repeat, ...details
   } = listing.toObject();
   return res.json({
     listing: {
@@ -449,6 +458,7 @@ async function getDetails(req, res) {
 }
 
 async function getVendorInfo(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -500,6 +510,7 @@ const bestSellersOf = (listings, soldByItem) => listings
 
 // The stall page: the stall of the given listing, its photos and everything it has on sale.
 async function getStall(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -551,6 +562,7 @@ async function createListing(req, res) {
     pickupStart: new Date(req.body.pickupStart),
     pickupEnd: new Date(req.body.pickupEnd),
     ...normaliseAllergens(req.body.allergens, req.body.otherAllergens),
+    repeat: repeatFrom(req.body.repeat),
     location: { type: 'Point', coordinates: vendor.location.coordinates },
   });
   return res.status(201).json({ listing });
@@ -560,6 +572,7 @@ async function getMine(req, res) {
   const vendor = await Vendor.findOne({ user: req.user._id });
   if (!vendor) return res.status(404).json(NO_PROFILE);
 
+  await repeats.relistDue({ vendor: vendor._id });
   const listings = await Listing.find({ vendor: vendor._id }).sort({ createdAt: -1 });
   const listedTime = (item) => new Date(item.listedAt ?? item.createdAt ?? 0).getTime();
   listings.sort((a, b) => listedTime(b) - listedTime(a));
@@ -599,8 +612,11 @@ async function pastSoldFor(listingId) {
 }
 
 async function getMineOne(req, res) {
-  const found = await findOwnListing(req, res);
+  let found = await findOwnListing(req, res);
   if (!found) return undefined;
+  if (await repeats.relistDue({ _id: found.listing._id })) {
+    found = { ...found, listing: (await Listing.findById(found.listing._id)) ?? found.listing };
+  }
   const [pastSold, activeOrderCount] = await Promise.all([
     pastSoldFor(found.listing._id),
     countActiveOrders({ listing: found.listing._id }),
@@ -674,26 +690,6 @@ async function updateAvailability(req, res) {
 const PICKUP_STILL_OPEN = { code: 'PICKUP_NOT_ENDED', error: 'You can relist this once pickup has ended.' };
 const ALREADY_RELISTED = { code: 'ALREADY_RELISTED', error: 'This item has already been relisted.' };
 
-function salesRecordFrom(listing, vendor) {
-  const sold = listing.soldCount ?? 0;
-  const leftover = Math.max(listing.quantityAvailable, 0);
-  return {
-    listing: listing._id,
-    vendor: vendor._id,
-    stallName: vendor.stallName,
-    pickupAddress: vendor.address,
-    itemName: listing.title,
-    category: listing.category,
-    originalPrice: listing.originalPrice,
-    discountedPrice: listing.discountedPrice,
-    pickupStart: listing.pickupStart,
-    pickupEnd: listing.pickupEnd,
-    stockOffered: sold + leftover,
-    sold,
-    leftover,
-  };
-}
-
 // Saves the finished round as a sales record, then puts the same listing back on sale.
 async function relist(req, res) {
   const now = new Date();
@@ -706,45 +702,29 @@ async function relist(req, res) {
   if (listing.status === 'removed') return res.status(409).json(removedBody(listing));
   if (listing.pickupEnd > now) return res.status(409).json(PICKUP_STILL_OPEN);
 
-  // Matching the old pickup end means two relists of the same round can't both succeed.
-  const before = await Listing.findOneAndUpdate(
-    { _id: listing._id, pickupEnd: listing.pickupEnd },
-    {
-      $set: {
-        quantityAvailable: req.body.quantityAvailable,
-        pickupStart: new Date(req.body.pickupStart),
-        pickupEnd: new Date(req.body.pickupEnd),
-        soldCount: 0,
-        status: req.body.paused === true ? 'paused' : 'active',
-        listedAt: now,
-      },
-    },
-    { returnDocument: 'before' }
-  );
-  if (!before) return res.status(409).json(ALREADY_RELISTED);
-
-  try {
-    await SalesRecord.create(salesRecordFrom(before, vendor));
-  } catch (err) {
-    await Listing.updateOne(
-      { _id: before._id, listedAt: now },
-      {
-        $set: {
-          quantityAvailable: before.quantityAvailable,
-          pickupStart: before.pickupStart,
-          pickupEnd: before.pickupEnd,
-          soldCount: before.soldCount,
-          status: before.status,
-          listedAt: before.listedAt ?? before.createdAt,
-        },
-      }
-    );
-    throw err;
-  }
-
-  const relisted = await Listing.findById(listing._id);
-  if (relisted) notifications.inBackground(() => notifications.favouriteBack(relisted, vendor, 'relisted'));
+  const relisted = await repeats.relistRound(listing, vendor, req.body, now);
+  if (!relisted) return res.status(409).json(ALREADY_RELISTED);
   return res.json({ listing: relisted, pastSold: await pastSoldFor(listing._id) });
+}
+
+// Turns repeating on or changes it, or turns it off with no days. A round already due goes on sale now.
+async function setRepeat(req, res) {
+  const invalid = repeatError(req.body);
+  if (invalid) return res.status(400).json({ error: invalid });
+
+  const found = await findOwnListing(req, res);
+  if (!found) return undefined;
+  const repeat = repeatFrom(req.body);
+  const updated = await Listing.findOneAndUpdate(
+    { _id: found.listing._id },
+    repeat ? { $set: { repeat } } : { $unset: { repeat: '' } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) return res.status(404).json(LISTING_NOT_FOUND);
+  if (repeat && (await repeats.relistDue({ _id: updated._id }))) {
+    return res.json({ listing: (await Listing.findById(updated._id)) ?? updated });
+  }
+  return res.json({ listing: updated });
 }
 
 const PICKUP_LOCKED = { code: 'PICKUP_LOCKED', error: "Pickup time can't change while you have active orders." };
@@ -824,7 +804,7 @@ async function updateListing(req, res) {
 
 // The current round up to now, kept when the listing is deleted.
 function deletionRecordFrom(listing, vendor, now) {
-  const record = salesRecordFrom(listing, vendor);
+  const record = repeats.salesRecordFrom(listing, vendor);
   const pickupEnd = listing.pickupEnd < now ? listing.pickupEnd : now;
   return {
     ...record,
@@ -907,6 +887,7 @@ module.exports = {
   updateStock,
   updateAvailability,
   relist,
+  setRepeat,
   updateListing,
   deleteListing,
   suggestAllergens,

@@ -464,7 +464,8 @@ async function favouriteBack(listing, vendor, kind, now = new Date()) {
       user: customer,
       type: 'favourite_back',
       title: `${listing.title} is back`,
-      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup until ${timeLabel(listing.pickupEnd)}.`,
+      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup `
+        + `${dayKey(listing.pickupStart) === dayKey(now) ? '' : 'tomorrow '}until ${timeLabel(listing.pickupEnd)}.`,
       listingId: String(listing._id),
     }));
   return deliver(entries);

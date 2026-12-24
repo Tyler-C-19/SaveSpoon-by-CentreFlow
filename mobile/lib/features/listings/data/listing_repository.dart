@@ -2,6 +2,7 @@ import '../../../core/network/api_client.dart';
 import '../../profile/domain/photo_crop.dart';
 import '../../seller_profile/domain/vendor_info.dart';
 import '../domain/listing.dart';
+import '../domain/listing_repeat.dart';
 import '../domain/search_filters.dart';
 import '../domain/smart_search.dart';
 import '../../map/domain/map_stall.dart';
@@ -306,6 +307,7 @@ class ListingRepository {
     required DateTime pickupEnd,
     required List<String> allergens,
     required List<String> otherAllergens,
+    ListingRepeat? repeat,
   }) async {
     final data = await api.post(
       '/api/listings',
@@ -321,7 +323,17 @@ class ListingRepository {
         'pickupEnd': pickupEnd.toUtc().toIso8601String(),
         'allergens': allergens,
         'otherAllergens': otherAllergens,
+        'repeat': ?repeat?.toJson(),
       },
+    );
+    return Listing.fromJson(data['listing'] as Map<String, dynamic>);
+  }
+
+  // Null turns repeating off.
+  Future<Listing> setRepeat(String id, ListingRepeat? repeat) async {
+    final data = await api.put(
+      '/api/listings/$id/repeat',
+      body: repeat?.toJson() ?? {'days': <int>[]},
     );
     return Listing.fromJson(data['listing'] as Map<String, dynamic>);
   }

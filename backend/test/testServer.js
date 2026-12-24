@@ -2,6 +2,7 @@
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
 
 const app = require('../src/app');
+const { dayOf, dayStart } = require('../src/services/malaysiaDays');
 
 // A resolved query that also supports .select(), like Mongoose.
 function query(doc) {
@@ -28,4 +29,11 @@ async function call(url, { method = 'GET', body, token, form } = {}) {
   }
 }
 
-module.exports = { query, call };
+// A time on a Malaysia day counted from today, so pickup windows stay valid at any hour.
+function malaysiaAt(daysFromToday, hour, minute = 0) {
+  return new Date(dayStart(dayOf(new Date()) + daysFromToday).getTime() + (hour * 60 + minute) * 60 * 1000);
+}
+
+const tomorrowAt = (hour, minute = 0) => malaysiaAt(1, hour, minute);
+
+module.exports = { query, call, malaysiaAt, tomorrowAt };

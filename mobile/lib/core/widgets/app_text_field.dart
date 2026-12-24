@@ -14,6 +14,7 @@ class AppTextField extends StatefulWidget {
     this.autofillHints,
     this.textInputAction = TextInputAction.next,
     this.maxLines = 1,
+    this.maxLength,
   });
 
   final String label;
@@ -27,6 +28,8 @@ class AppTextField extends StatefulWidget {
   final Iterable<String>? autofillHints;
   final TextInputAction textInputAction;
   final int maxLines;
+  // Stops typing at this many characters and shows a live count.
+  final int? maxLength;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -45,6 +48,7 @@ class _AppTextFieldState extends State<AppTextField> {
       autofillHints: widget.autofillHints,
       textInputAction: widget.textInputAction,
       maxLines: widget.maxLines,
+      maxLength: widget.maxLength,
       autocorrect: !widget.isPassword,
       enableSuggestions: !widget.isPassword,
       decoration: InputDecoration(

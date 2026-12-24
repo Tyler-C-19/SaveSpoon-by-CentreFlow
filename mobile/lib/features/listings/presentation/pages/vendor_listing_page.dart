@@ -14,6 +14,8 @@ import '../widgets/active_orders_note.dart';
 import '../widgets/delete_listing_flow.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/listing_image.dart';
+import '../widgets/repeat_sheet.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
 import '../widgets/stock_changed_dialog.dart';
 import '../widgets/stock_editor.dart';
 
@@ -271,6 +273,21 @@ class _VendorListingPageState extends State<VendorListingPage>
     final relisted = await widget.onRelist(context, _listing!);
     if (relisted == null || !mounted) return;
     _message('${relisted.title} is back on sale.');
+    await _load();
+  }
+
+  Future<void> _changeRepeat() async {
+    final saved = await showRepeatSheet(
+      context,
+      listing: _listing!,
+      repository: _repository,
+    );
+    if (saved == null || !mounted) return;
+    _message(
+      saved.repeat == null
+          ? '${saved.title} no longer repeats.'
+          : '${saved.title} repeats: ${saved.repeat!.daysLabel}.',
+    );
     await _load();
   }
 
@@ -547,7 +564,13 @@ class _VendorListingPageState extends State<VendorListingPage>
                 ),
               ],
             ),
-            if (ended)
+            if (ended && listing.repeat != null)
+              _note(
+                'Pickup has ended. It goes back on sale by itself on the next '
+                'repeat day, or relist it now.',
+                icon: Icons.event_repeat,
+              )
+            else if (ended)
               _note(
                 'Pickup window has ended for today. Relist to put it back on sale.',
                 icon: Icons.event_busy_outlined,
@@ -579,10 +602,13 @@ class _VendorListingPageState extends State<VendorListingPage>
               key: const ValueKey('shown-switch'),
               contentPadding: EdgeInsets.zero,
               title: const Text('Show to Customers'),
-              subtitle: Text(
-                listing.isPaused
-                    ? 'Turned off. Customers cannot see or order this.'
-                    : 'Customers can find and order this while it has stock.',
+              subtitle: FoldSwitcher(
+                child: Text(
+                  listing.isPaused
+                      ? 'Turned off. Customers cannot see or order this.'
+                      : 'Customers can find and order this while it has stock.',
+                  key: ValueKey(listing.isPaused),
+                ),
               ),
               value: !listing.isPaused,
               onChanged: canChange && !_switching ? _setShown : null,
@@ -597,6 +623,46 @@ class _VendorListingPageState extends State<VendorListingPage>
                 'Orders already placed still need to be prepared and collected.',
               ),
           ]),
+          _section(
+            'Repeat',
+            [
+              InkWell(
+                key: const ValueKey('repeat-row'),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: _deleting ? null : _changeRepeat,
+                child: FoldSwitcher(
+                  child: Column(
+                    key: ValueKey(listing.repeat?.label),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _InfoRow(
+                        icon: Icons.event_repeat,
+                        label: 'Repeat on set days',
+                        value: listing.repeat?.label ?? 'Off',
+                      ),
+                      _note(
+                        listing.repeat == null
+                            ? 'Relist it yourself after each pickup ends.'
+                            : 'Goes back on sale by itself after each pickup '
+                                  'ends, at the same times.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            trailing: TextButton(
+              key: const ValueKey('change-repeat'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              ),
+              onPressed: _deleting ? null : _changeRepeat,
+              child: Text(listing.repeat == null ? 'Set Up' : 'Change'),
+            ),
+          ),
         ],
         _section('Details', [
           _InfoRow(

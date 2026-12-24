@@ -21,6 +21,7 @@ router.get('/mine/:id', requireRole('vendor'), listings.getMineOne);
 router.patch('/:id/stock', requireRole('vendor'), listings.updateStock);
 router.patch('/:id/availability', requireRole('vendor'), listings.updateAvailability);
 router.post('/:id/relist', requireRole('vendor'), listings.relist);
+router.put('/:id/repeat', requireRole('vendor'), listings.setRepeat);
 router.put('/:id/photo', requireRole('vendor'), listingPhotoUpload, photos.setPhoto);
 router.patch('/:id/photo', requireRole('vendor'), photos.reframePhoto);
 router.delete('/:id/photo', requireRole('vendor'), photos.removePhoto);

@@ -3,6 +3,7 @@ const Listing = require('../models/Listing');
 const Vendor = require('../models/Vendor');
 const { NO_PROFILE } = require('./vendorController');
 const sales = require('../services/salesInsightsService');
+const repeats = require('../services/listingRepeatService');
 
 const LISTING_NOT_FOUND = { code: 'LISTING_NOT_FOUND', error: 'Listing not found.' };
 const BAD_PERIOD = { error: 'Period must be today, 7d or 30d.' };
@@ -15,6 +16,7 @@ async function getSales(req, res) {
 
   const vendor = await Vendor.findOne({ user: req.user._id });
   if (!vendor) return res.status(404).json(NO_PROFILE);
+  await repeats.relistDue({ vendor: vendor._id });
   return res.json({ stallName: vendor.stallName, ...(await sales.salesSummary({ vendorId: vendor._id, period })) });
 }
 
