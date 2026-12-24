@@ -2,6 +2,7 @@ const express = require('express');
 const admin = require('../controllers/adminController');
 const vendors = require('../controllers/adminVendorController');
 const moderation = require('../controllers/adminModerationController');
+const reports = require('../controllers/adminReportController');
 const { requireRole } = require('../middleware/auth');
 const { createEmailRateLimit } = require('../middleware/emailRateLimit');
 
@@ -29,5 +30,9 @@ router.get('/listings', requireRole('admin'), moderation.listListings);
 router.get('/listings/:id', requireRole('admin'), moderation.listingDetails);
 router.post('/listings/:id/remove', requireRole('admin'), moderation.removeListing);
 router.post('/listings/:id/restore', requireRole('admin'), moderation.restoreListing);
+router.get('/reports', requireRole('admin'), reports.list);
+router.get('/reports/:id', requireRole('admin'), reports.details);
+router.post('/reports/:id/resolve', requireRole('admin'), reports.resolve);
+router.post('/reports/:id/dismiss', requireRole('admin'), reports.dismiss);
 
 module.exports = router;

@@ -86,7 +86,7 @@ function tellQuietly(notice) {
 }
 
 // Suspends the account now: it is signed out everywhere, its stall's listings are hidden and it is emailed.
-async function suspendNow({ user, stall, reasonCode, reason, adminId, adminName, now, from }) {
+async function suspendNow({ user, stall, reasonCode, reason, adminId, adminName, now, from, reportId }) {
   const tokens = await deviceTokensOf(user._id);
   const updated = await User.findOneAndUpdate(
     { _id: user._id, role: { $ne: 'admin' }, status: from },
@@ -98,10 +98,13 @@ async function suspendNow({ user, stall, reasonCode, reason, adminId, adminName,
   );
   if (!updated) return null;
   await signOutDevicesQuietly(tokens);
-  if (stall) await Listing.updateMany({ vendor: stall._id }, { $set: { vendorSuspended: true } });
+  if (stall) {
+    await Listing.updateMany({ vendor: stall._id }, { $set: { vendorSuspended: true } });
+    notificationService.listingsChangedQuietly();
+  }
   await AdminAction.create({
     targetType: 'user', action: 'suspend', admin: adminId, adminName,
-    user: user._id, userName: user.name, stallName: stall?.stallName, reasonCode, reason,
+    user: user._id, userName: user.name, stallName: stall?.stallName, reasonCode, reason, report: reportId,
   });
   sendQuietly(() => emailService.sendAccountSuspendedEmail(user.email, user.name, reason, SUPPORT_EMAIL));
   return updated;
@@ -124,7 +127,7 @@ async function applyDueSuspension(user, now = new Date()) {
 }
 
 // whenOrdersEnd: with active orders, schedule the suspension instead of refusing it.
-async function suspendUser({ id, admin, reasonCode, note, whenOrdersEnd = false, now = new Date() }) {
+async function suspendUser({ id, admin, reasonCode, note, whenOrdersEnd = false, reportId, now = new Date() }) {
   if (!mongoose.isValidObjectId(id)) return { status: 404 };
   const user = await User.findById(id);
   if (!user) return { status: 404 };
@@ -162,10 +165,13 @@ async function suspendUser({ id, admin, reasonCode, note, whenOrdersEnd = false,
       { returnDocument: 'after' }
     );
     if (!scheduled) return { status: 409, error: 'This account changed. Open it again and retry.' };
-    if (stall) await Listing.updateMany({ vendor: stall._id }, { $set: { vendorSuspended: true } });
+    if (stall) {
+      await Listing.updateMany({ vendor: stall._id }, { $set: { vendorSuspended: true } });
+      notificationService.listingsChangedQuietly();
+    }
     await AdminAction.create({
       targetType: 'user', action: 'schedule_suspension', admin: admin._id, adminName: admin.name,
-      user: user._id, userName: user.name, stallName: stall?.stallName, reasonCode, reason,
+      user: user._id, userName: user.name, stallName: stall?.stallName, reasonCode, reason, report: reportId,
     });
     tellQuietly(scheduledNotice(user, reason));
     return { status: 200 };
@@ -173,7 +179,7 @@ async function suspendUser({ id, admin, reasonCode, note, whenOrdersEnd = false,
 
   const updated = await suspendNow({
     user, stall, reasonCode, reason, adminId: admin._id, adminName: admin.name, now,
-    from: { $ne: 'suspended' },
+    from: { $ne: 'suspended' }, reportId,
   });
   if (!updated) return { status: 409, error: 'This account is already suspended.' };
   return { status: 200 };
@@ -207,7 +213,10 @@ async function unsuspendUser({ id, admin, note }) {
 
   const wasScheduled = before.status === 'suspension_scheduled';
   const stall = await ownStall(before);
-  if (stall) await Listing.updateMany({ vendor: stall._id }, { $unset: { vendorSuspended: 1 } });
+  if (stall) {
+    await Listing.updateMany({ vendor: stall._id }, { $unset: { vendorSuspended: 1 } });
+    notificationService.listingsChangedQuietly();
+  }
   await AdminAction.create({
     targetType: 'user', action: wasScheduled ? 'cancel_suspension' : 'unsuspend', admin: admin._id, adminName: admin.name,
     user: before._id, userName: before.name, stallName: stall?.stallName, reason: note?.trim() || undefined,

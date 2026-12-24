@@ -189,6 +189,22 @@ async function stallOrdersChanged(vendorIds) {
   }
 }
 
+// A silent push to the phones of every customer who isn't suspended: a listing was removed or came back, so open food
+// screens drop or show it at once. Nothing is shown and nothing is saved.
+async function listingsChanged() {
+  const users = await User.find({ role: 'customer', status: { $ne: 'suspended' }, 'deviceTokens.0': { $exists: true } })
+    .select('+deviceTokens');
+  const tokens = users.flatMap((user) => user.deviceTokens);
+  const dead = await pushService.sendToTokens(tokens, { silent: true, data: { type: 'listings_changed' } });
+  if (dead.length) {
+    await User.updateMany({ _id: { $in: users.map((user) => user._id) } }, { $pull: { deviceTokens: { $in: dead } } });
+  }
+}
+
+function listingsChangedQuietly() {
+  module.exports.inBackground(() => module.exports.listingsChanged());
+}
+
 function firstName(name) {
   return String(name ?? '').trim().split(/\s+/)[0] || 'A customer';
 }
@@ -529,6 +545,8 @@ module.exports = {
   deliver,
   resync,
   stallOrdersChanged,
+  listingsChanged,
+  listingsChangedQuietly,
   saveSpoonCancelled,
   orderPlaced,
   orderCancelled,

@@ -566,6 +566,26 @@ test('a stall change sends its phones a silent push with nothing saved', async (
   assert.deepEqual(pushes[0].message, { silent: true, data: { type: 'stall_orders_changed' } });
 });
 
+test("a listing change sends every customer's phones one silent push and drops dead tokens", async () => {
+  let asked;
+  User.find.mock.mockImplementation((filter) => {
+    asked = filter;
+    return selectable([{ _id: 'c1', deviceTokens: ['p1', 'p2'] }, { _id: 'c2', deviceTokens: ['p3'] }]);
+  });
+  const sent = [];
+  pushService.sendToTokens.mock.mockImplementation(async (tokens, message) => {
+    sent.push([tokens, message]);
+    return ['p2'];
+  });
+  const pulled = mock.method(User, 'updateMany', async () => ({}));
+
+  await notifications.listingsChanged();
+
+  assert.deepEqual(asked, { role: 'customer', status: { $ne: 'suspended' }, 'deviceTokens.0': { $exists: true } });
+  assert.deepEqual(sent, [[['p1', 'p2', 'p3'], { silent: true, data: { type: 'listings_changed' } }]]);
+  assert.deepEqual(pulled.mock.calls[0].arguments[1], { $pull: { deviceTokens: { $in: ['p2'] } } });
+});
+
 test("setting or clearing an arrival time tells the stall's phones", async () => {
   const row = order({ status: 'pending', createdAt: NOW });
   mock.method(Order, 'findOne', async () => row);

@@ -29,6 +29,8 @@ const adminActionSchema = new mongoose.Schema(
     listingTitle: { type: String, trim: true },
     reasonCode: { type: String, enum: [...new Set([...REASON_CODES, ...ACCOUNT_REASON_CODES, ...LISTING_REASON_CODES])] },
     reason: { type: String, trim: true },
+    // The report the admin acted on, when the action was taken from one.
+    report: { type: mongoose.Schema.Types.ObjectId, ref: 'Report' },
     // details_changed only: each checked detail that changed, before and after. A moved pin is
     // "lat, lng". Removed when the vendor deletes their account.
     changes: {
@@ -46,5 +48,6 @@ const adminActionSchema = new mongoose.Schema(
 adminActionSchema.index({ vendor: 1, createdAt: -1 });
 adminActionSchema.index({ user: 1, createdAt: -1 }, { sparse: true });
 adminActionSchema.index({ listing: 1, createdAt: -1 }, { sparse: true });
+adminActionSchema.index({ report: 1, createdAt: -1 }, { sparse: true });
 
 module.exports = mongoose.model('AdminAction', adminActionSchema);

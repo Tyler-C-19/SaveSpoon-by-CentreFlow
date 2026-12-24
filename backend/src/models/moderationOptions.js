@@ -35,7 +35,7 @@ const LISTING_REMOVED = 'LISTING_REMOVED';
 
 // Admin actions on accounts and listings, kept in the same audit log as verification.
 const MODERATION_ACTIONS = [
-  'suspend', 'unsuspend', 'remove_listing', 'restore_listing', 'schedule_suspension', 'cancel_suspension',
+  'suspend', 'unsuspend', 'remove_listing', 'restore_listing', 'schedule_suspension', 'cancel_suspension', 'warn',
 ];
 const TARGET_TYPES = ['vendor', 'user', 'listing'];
 
