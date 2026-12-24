@@ -306,6 +306,10 @@ test('confirming tells each customer once per stall, with the pickup time', asyn
   const visible = pushes.filter((push) => !push.message.silent);
   assert.deepEqual(visible.map((push) => push.tokens), [['c-phone'], ['o-phone']], 'no switch turns these off');
   assert.equal(visible[0].message.data.type, 'order_confirmed');
+  // Open order pages on their phones reload at once.
+  const silent = pushes.filter((push) => push.message.silent);
+  assert.deepEqual(silent.map((push) => push.tokens), [['c-phone'], ['o-phone']]);
+  assert.deepEqual(silent[0].message.data, { type: 'orders_changed' });
 });
 
 test('a stall cancel tells the customer why and re-syncs their reminders', async () => {

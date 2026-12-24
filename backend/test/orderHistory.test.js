@@ -94,36 +94,46 @@ test('All holds every order of the customer, newest first', () => {
   assert.deepEqual(orderTabQuery('all', customer), { filter: { customer }, sort: { createdAt: -1, _id: -1 } });
 });
 
-test('GET /api/orders returns only the customer\'s own orders, 20 at a time', async () => {
+const bundleRow = (order) => ({ _id: `order:${order._id}`, orders: [order] });
+
+test('GET /api/orders returns only the customer\'s own orders, 20 bundles at a time', async () => {
   const customer = makeUser('customer');
   const token = signedInAs(customer);
-  const rows = Array.from({ length: PAGE_SIZE + 1 }, () => orderRow());
-  const find = mock.method(Order, 'find', async () => rows);
+  const rows = Array.from({ length: PAGE_SIZE + 1 }, () =>
+    bundleRow(orderRow({ customer: customer._id, vendor: newId(), requestId: 'request-1' })));
+  const aggregate = mock.method(Order, 'aggregate', async () => rows);
 
   const res = await call('/api/orders?tab=upcoming&page=2', { token });
 
   assert.equal(res.status, 200);
+  assert.equal(res.body.bundles.length, PAGE_SIZE);
   assert.equal(res.body.orders.length, PAGE_SIZE);
   assert.equal(res.body.hasMore, true);
-  const [filter, fields, options] = find.mock.calls[0].arguments;
-  assert.equal(String(filter.customer), customer.id);
-  assert.deepEqual(filter.status, { $in: ['pending', 'confirmed'] });
-  assert.equal(options.skip, PAGE_SIZE);
-  assert.equal(options.limit, PAGE_SIZE + 1);
-  assert.doesNotMatch(fields, /\bcustomer\b|\brequestId\b|\bvendor\b/);
+  const [match, , , , skip, limit] = aggregate.mock.calls[0].arguments[0];
+  assert.equal(String(match.$match.customer), customer.id);
+  assert.deepEqual(match.$match.status, { $in: ['pending', 'confirmed'] });
+  assert.equal(skip.$skip, PAGE_SIZE);
+  assert.equal(limit.$limit, PAGE_SIZE + 1);
+  for (const order of res.body.orders) {
+    assert.equal(order.customer, undefined);
+    assert.equal(order.requestId, undefined);
+    assert.equal(order.vendor, undefined);
+    assert.equal(order.vendorId, undefined);
+  }
 });
 
 test('GET /api/orders defaults to the All tab and says when there are no more', async () => {
   const token = signedInAs(makeUser('customer'));
-  const find = mock.method(Order, 'find', async () => [orderRow()]);
+  const aggregate = mock.method(Order, 'aggregate', async () => [bundleRow(orderRow({ vendor: newId() }))]);
 
   const res = await call('/api/orders', { token });
 
   assert.equal(res.status, 200);
   assert.equal(res.body.orders.length, 1);
   assert.equal(res.body.hasMore, false);
-  assert.equal(find.mock.calls[0].arguments[0].$or, undefined);
-  assert.equal(find.mock.calls[0].arguments[2].skip, 0);
+  const pipeline = aggregate.mock.calls[0].arguments[0];
+  assert.equal(pipeline[0].$match.$or, undefined);
+  assert.equal(pipeline[4].$skip, 0);
 });
 
 test('GET /api/orders/:id returns the customer\'s own order', async () => {

@@ -64,7 +64,9 @@ function mockOrders(rows, { stuck = [], recentCancels = [] } = {}) {
     return { ...row, ...changes.$set };
   });
   const find = mock.method(Order, 'find', async (filter) =>
-    rows.filter((row) => row.checkoutId === filter.checkoutId && String(row._id) !== String(filter._id.$ne)));
+    rows.filter((row) => row.checkoutId === filter.checkoutId
+      && (!filter.vendor || String(row.vendor) === String(filter.vendor))
+      && String(row._id) !== String(filter._id.$ne)));
   const returnStock = mock.method(Listing, 'updateOne', async () => ({ matchedCount: 1, modifiedCount: 1 }));
   return { findOne, aggregate, update, find, returnStock };
 }
@@ -269,6 +271,34 @@ test('cancelling a whole checkout skips orders that can no longer be cancelled',
   assert.deepEqual(filter.status, { $in: ['pending', 'confirmed'] });
 });
 
+test('cancelling a whole bundle cancels only that stall\'s open orders from the checkout', async () => {
+  const customer = makeUser('customer');
+  const token = signedInAs(customer);
+  const stall = newId();
+  const order = orderRow(customer._id, { checkoutId: 'checkout-1', vendor: stall });
+  const sameStall = orderRow(customer._id, { checkoutId: 'checkout-1', vendor: stall, itemName: 'Teh Tarik' });
+  const otherStall = orderRow(customer._id, { checkoutId: 'checkout-1', itemName: 'Roti Canai' });
+  const { find } = mockOrders([order, sameStall, otherStall]);
+
+  const res = await call(`/api/orders/${order._id}/cancel`, {
+    method: 'POST', body: { wholeBundle: true }, token,
+  });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.cancelled.map((item) => item.itemName), ['Nasi Lemak', 'Teh Tarik']);
+  assert.equal(String(find.mock.calls[0].arguments[0].vendor), String(stall));
+});
+
+test('a non-boolean wholeBundle is rejected', async () => {
+  const token = signedInAs(makeUser('customer'));
+  const { findOne } = mockOrders([]);
+
+  const res = await call(`/api/orders/${newId()}/cancel`, { method: 'POST', body: { wholeBundle: 1 }, token });
+
+  assert.equal(res.status, 400);
+  assert.equal(findOne.mock.callCount(), 0);
+});
+
 test('without wholeCheckout only the one order is cancelled', async () => {
   const customer = makeUser('customer');
   const token = signedInAs(customer);
@@ -366,12 +396,12 @@ test('the Cancelled tab holds only cancelled orders, newest placed first', () =>
 
 test('GET /api/orders accepts the Cancelled tab', async () => {
   const token = signedInAs(makeUser('customer'));
-  const find = mock.method(Order, 'find', async () => []);
+  const aggregate = mock.method(Order, 'aggregate', async () => []);
 
   const res = await call('/api/orders?tab=cancelled', { token });
 
   assert.equal(res.status, 200);
-  assert.equal(find.mock.calls[0].arguments[0].status, 'cancelled');
+  assert.equal(aggregate.mock.calls[0].arguments[0][0].$match.status, 'cancelled');
 });
 
 test('the seed\'s cancelled order says when and by whom', () => {
