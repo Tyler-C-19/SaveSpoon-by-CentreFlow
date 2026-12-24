@@ -1,6 +1,7 @@
 import '../../profile/domain/photo_crop.dart';
 import '../../seller_profile/domain/geo_point.dart';
 import '../../seller_profile/domain/vendor_info.dart';
+import 'listing_repeat.dart';
 
 // Keep in sync with backend listingOptions.js.
 abstract final class ListingOptions {
@@ -68,6 +69,7 @@ class Listing {
     this.pickupPlaceId,
     this.vendorPhone,
     this.acceptsCard = false,
+    this.repeat,
     this.removedReason,
     this.vendorSuspended = false,
   });
@@ -109,6 +111,7 @@ class Listing {
     pickupPlaceId: json['pickupPlaceId'] as String?,
     vendorPhone: json['vendorPhone'] as String?,
     acceptsCard: json['acceptsCard'] == true,
+    repeat: ListingRepeat.fromJson(json['repeat']),
     removedReason: json['removedReason'] as String?,
     vendorSuspended: json['vendorSuspended'] == true,
   );
@@ -144,6 +147,8 @@ class Listing {
   final String? vendorPhone;
   // The stall takes card payments in the app; sent on Food Details.
   final bool acceptsCard;
+  // Vendor only: the days a new round goes on sale by itself.
+  final ListingRepeat? repeat;
   // Vendor only: why SaveSpoon removed it, when status is removed.
   final String? removedReason;
 

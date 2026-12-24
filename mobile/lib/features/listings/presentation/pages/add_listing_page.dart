@@ -18,6 +18,7 @@ import '../widgets/category_picker.dart';
 import '../widgets/active_orders_note.dart';
 import '../widgets/listing_photo_field.dart';
 import '../widgets/pickup_day_choice.dart';
+import '../widgets/repeat_settings.dart';
 import '../widgets/stock_changed_dialog.dart';
 
 typedef TimePicker = Future<TimeOfDay?> Function(
@@ -91,6 +92,7 @@ class _AddListingPageState extends State<AddListingPage> {
   String? _timeError;
   final Set<String> _allergens = {};
   ListingPhotoDraft _photo = ListingPhotoDraft.keep;
+  late final RepeatDraft _repeat = RepeatDraft(widget.editing?.repeat);
 
   bool _submitted = false;
   bool _isSaving = false;
@@ -134,6 +136,7 @@ class _AddListingPageState extends State<AddListingPage> {
         _discountedPrice,
         _stock,
         _otherAllergens,
+        _repeat.stock,
       ]) {
         field.addListener(_edited);
       }
@@ -209,7 +212,13 @@ class _AddListingPageState extends State<AddListingPage> {
 
   bool get _detailsChanged => _snapshot() != _initial;
 
-  bool get _dirty => _detailsChanged || _photo.isChange;
+  bool get _repeatChanged =>
+      _isEditing &&
+      (_repeat.on != (widget.editing!.repeat != null) ||
+          _repeat.changedFrom(widget.editing!.repeat) ||
+          (_repeat.on && !_repeat.isValid));
+
+  bool get _dirty => _detailsChanged || _photo.isChange || _repeatChanged;
 
   bool get _windowLocked => _isEditing && _activeOrders > 0;
 
@@ -301,6 +310,7 @@ class _AddListingPageState extends State<AddListingPage> {
     _discountedPrice.dispose();
     _stock.dispose();
     _otherAllergens.dispose();
+    _repeat.dispose();
     super.dispose();
   }
 
@@ -464,6 +474,7 @@ class _AddListingPageState extends State<AddListingPage> {
         _category != null &&
         _isHalal != null &&
         _pickupError == null &&
+        _repeat.isValid &&
         (!_usedAi || _allergensConfirmed);
     setState(() {
       _submitted = true;
@@ -503,6 +514,7 @@ class _AddListingPageState extends State<AddListingPage> {
         otherAllergens: ListingValidators.splitOtherAllergens(
           _otherAllergens.text,
         ),
+        repeat: _repeat.value,
       );
       final withPhoto = await _savePhotoAfter(listing);
       if (mounted) context.pop(withPhoto);
@@ -511,6 +523,15 @@ class _AddListingPageState extends State<AddListingPage> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  // Saved on its own after the details, so a refused repeat leaves them saved.
+  Future<Listing> _saveRepeatAfter(Listing listing) async {
+    if (!_repeatChanged) return listing;
+    return context.read<ListingRepository>().setRepeat(
+      listing.id,
+      _repeat.value,
+    );
   }
 
   Future<Listing> _applyPhoto(Listing listing) {
@@ -586,7 +607,8 @@ class _AddListingPageState extends State<AddListingPage> {
   }
 
   Future<void> _saveEdit() async {
-    if (!_detailsChanged) return _savePhotoOnly();
+    if (!_detailsChanged && !_repeatChanged) return _savePhotoOnly();
+    if (!_detailsChanged) return _saveRepeatOnly();
     final editing = widget.editing!;
     // An untouched window is sent exactly as it was, so it doesn't count as moved.
     final sameWindow = _sameWindow;
@@ -613,7 +635,9 @@ class _AddListingPageState extends State<AddListingPage> {
           _otherAllergens.text,
         ),
       );
-      final withPhoto = await _savePhotoAfter(listing);
+      if (!mounted) return;
+      final withRepeat = await _saveRepeatAfter(listing);
+      final withPhoto = await _savePhotoAfter(withRepeat);
       if (mounted) context.pop(withPhoto);
     } on StockChangedException catch (e) {
       if (!mounted) return;
@@ -640,6 +664,22 @@ class _AddListingPageState extends State<AddListingPage> {
           _end = TimeOfDay.fromDateTime(editing.pickupEnd);
         }
       });
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _saveRepeatOnly() async {
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      final listing = await _saveRepeatAfter(widget.editing!);
+      final withPhoto = await _savePhotoAfter(listing);
+      if (mounted) context.pop(withPhoto);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -883,6 +923,14 @@ class _AddListingPageState extends State<AddListingPage> {
                         ? null
                         : _viewOrders,
                   ),
+                const SizedBox(height: AppSpacing.sm),
+                RepeatSettings(
+                  draft: _repeat,
+                  fallbackStock: () => _stock.text,
+                  enabled: !_isSaving,
+                  showErrors: _submitted,
+                  onChanged: () => setState(() {}),
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 AllergenPicker(
                   selected: _allergens,

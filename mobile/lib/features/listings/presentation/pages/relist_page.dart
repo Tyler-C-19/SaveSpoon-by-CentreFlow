@@ -14,6 +14,7 @@ import '../../domain/pickup_times.dart';
 import '../widgets/food_thumbnail.dart';
 import '../widgets/listing_image.dart';
 import '../widgets/pickup_day_choice.dart';
+import '../widgets/repeat_settings.dart';
 import '../../../orders/presentation/widgets/fold_switcher.dart';
 import 'add_listing_page.dart' show TimePicker;
 
@@ -44,6 +45,7 @@ class RelistPage extends StatefulWidget {
 class _RelistPageState extends State<RelistPage> {
   final _formKey = GlobalKey<FormState>();
   final _stock = TextEditingController();
+  late final RepeatDraft _repeat = RepeatDraft(widget.listing.repeat);
   late PickupDay _day;
   late TimeOfDay _start;
   late TimeOfDay _end;
@@ -66,6 +68,7 @@ class _RelistPageState extends State<RelistPage> {
   @override
   void dispose() {
     _stock.dispose();
+    _repeat.dispose();
     super.dispose();
   }
 
@@ -106,7 +109,10 @@ class _RelistPageState extends State<RelistPage> {
 
   Future<void> _submit() async {
     if (_isSaving) return;
-    final complete = _formKey.currentState!.validate() && _pickupError == null;
+    final complete =
+        _formKey.currentState!.validate() &&
+        _pickupError == null &&
+        _repeat.isValid;
     setState(() {
       _submitted = true;
       _error = complete ? null : 'Check the highlighted fields.';
@@ -123,7 +129,10 @@ class _RelistPageState extends State<RelistPage> {
         pickupEnd: _at(_end),
         paused: !_shown,
       );
-      if (mounted) context.pop(relisted.listing);
+      final listing = _repeat.changedFrom(widget.listing.repeat)
+          ? await repository.setRepeat(widget.listing.id, _repeat.value)
+          : relisted.listing;
+      if (mounted) context.pop(listing);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -273,6 +282,14 @@ class _RelistPageState extends State<RelistPage> {
                       style: TextStyle(color: theme.colorScheme.error),
                     ),
                   ),
+                const SizedBox(height: AppSpacing.sm),
+                RepeatSettings(
+                  draft: _repeat,
+                  fallbackStock: () => _stock.text,
+                  enabled: !_isSaving,
+                  showErrors: _submitted,
+                  onChanged: () => setState(() {}),
+                ),
                 Padding(
                   padding: const EdgeInsets.only(
                     top: AppSpacing.lg,

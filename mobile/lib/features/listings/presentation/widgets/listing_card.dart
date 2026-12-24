@@ -289,7 +289,9 @@ class ListingCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     _InfoLine(
-                      icon: Icons.schedule,
+                      icon: listing.repeat == null
+                          ? Icons.schedule
+                          : Icons.event_repeat,
                       text: pickupLabel(context, listing),
                     ),
                     if (!showBadges || inStallPane)
@@ -443,7 +445,19 @@ class _InfoLine extends StatelessWidget {
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         children: [
-          Icon(icon, size: 13 * iconScale(context), color: AppColors.textMuted),
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 350),
+            // The new icon fades in where the old one was.
+            layoutBuilder: (current, previous) => current ?? const SizedBox(),
+            child: Icon(
+              icon,
+              key: ValueKey(icon),
+              size: 13 * iconScale(context),
+              color: AppColors.textMuted,
+            ),
+          ),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text.rich(
