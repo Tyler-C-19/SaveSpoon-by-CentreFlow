@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../domain/report_options.dart';
 import 'report_sheet.dart';
 
@@ -26,7 +26,7 @@ class ReportMenuButton extends StatelessWidget {
     return PopupMenuButton<ReportType>(
       key: const ValueKey('report-menu'),
       tooltip: 'More options',
-      iconSize: 24 * iconScale(context),
+      iconSize: LargeText.icon(context, 24),
       onSelected: (type) => showReportSheet(
         context,
         types: [type],
@@ -42,8 +42,8 @@ class ReportMenuButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.outlined_flag, size: 20),
-                const SizedBox(width: 12),
+                Icon(Icons.outlined_flag, size: LargeText.icon(context, 20)),
+                SizedBox(width: LargeText.gap(context, 12)),
                 Flexible(child: Text(type.title)),
               ],
             ),

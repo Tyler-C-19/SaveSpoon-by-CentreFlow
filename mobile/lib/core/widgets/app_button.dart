@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dialog_buttons.dart';
+
 class AppButton extends StatelessWidget {
   const AppButton({
     super.key,
@@ -21,7 +23,16 @@ class AppButton extends StatelessWidget {
               dimension: 22,
               child: CircularProgressIndicator(strokeWidth: 2.5),
             )
-          : Text(label),
+          : Text(label, textAlign: TextAlign.center),
     );
   }
 }
+
+// A dialog's two buttons, laid out by [DialogButtons].
+List<Widget> dialogActions(
+  BuildContext context, {
+  required Widget secondary,
+  required Widget primary,
+}) => [
+  DialogButtons(mainFirst: [primary, secondary]),
+];

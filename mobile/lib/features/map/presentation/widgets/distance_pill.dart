@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'dart:math' as math;
+
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
 import '../../../seller_profile/domain/geo_point.dart';
 import '../../domain/distance.dart';
 import '../providers/user_location_provider.dart';
@@ -24,11 +26,16 @@ class DistancePill extends StatelessWidget {
           ?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700);
 
   // Size of a photo pill with [text], such as the Save pill beside this one.
-  static Size pillSize(BuildContext context, String text) {
+  // [scaler] measures it as it will be drawn, when that differs from here.
+  static Size pillSize(
+    BuildContext context,
+    String text, {
+    TextScaler? scaler,
+  }) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: textStyle(context)),
       textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: scaler ?? MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
     final size = Size(
@@ -61,7 +68,7 @@ class DistancePill extends StatelessWidget {
           children: [
             Icon(
               Icons.near_me_outlined,
-              size: 12 * iconScale(context),
+              size: LargeText.icon(context, 12),
               color: AppColors.primary,
             ),
             const SizedBox(width: 2),
@@ -81,18 +88,41 @@ class DistancePill extends StatelessWidget {
 
 // Puts the distance pill in a photo's bottom-left corner, leaving room for a
 // pill on the right ([besideText], such as "Save 44%"). When there is no room
-// beside it, it sits just above that pill instead; it shrinks rather than
-// overlap. Goes straight in the photo's Stack.
+// beside it, it sits just above that pill instead, and when the photo is too
+// short for that too it is left out: it is never shrunk. [topReserved] is how
+// far down the photo's top badges reach. Goes straight in the photo's Stack.
 class PhotoDistance extends StatelessWidget {
-  const PhotoDistance({super.key, required this.pin, this.besideText});
-
-  static const double _minWidth = 32;
+  const PhotoDistance({
+    super.key,
+    required this.pin,
+    this.besideText,
+    this.topReserved = 0,
+  });
 
   final GeoPoint? pin;
   final String? besideText;
+  final double topReserved;
+
+  // How wide the pill is with [distance] in it.
+  static double widthFor(
+    BuildContext context,
+    String distance, {
+    TextScaler? scaler,
+  }) {
+    final scale = scaler == null
+        ? LargeText.iconScale(context)
+        : math.min(math.max(1.0, scaler.scale(14) / 14), LargeText.iconCap);
+    return DistancePill.pillSize(context, distance, scaler: scaler).width +
+        12 * scale +
+        2;
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_isVendor(context)) return const SizedBox.shrink();
+    final here = context.watch<UserLocationProvider?>()?.position;
+    final distance = distanceBetween(here, pin);
+    if (distance == null) return const SizedBox.shrink();
     final beside = besideText;
     return Positioned.fill(
       child: LayoutBuilder(
@@ -101,17 +131,15 @@ class PhotoDistance extends StatelessWidget {
           final besideSize = beside == null
               ? Size.zero
               : DistancePill.pillSize(context, beside);
-          var room =
+          final width = widthFor(context, distance);
+          final room =
               full - (beside == null ? 0 : besideSize.width + AppSpacing.sm);
-          var lift = 0.0;
-          if (room < _minWidth) {
-            room = full;
-            lift = besideSize.height + AppSpacing.xs;
-          }
-          final height = DistancePill.pillSize(context, '0 m').height;
+          final lift = room < width ? besideSize.height + AppSpacing.xs : 0.0;
+          final height = DistancePill.pillSize(context, distance).height;
           final tooLow =
-              constraints.maxHeight < lift + height + AppSpacing.sm * 2;
-          if (room < _minWidth || tooLow) return const SizedBox.shrink();
+              constraints.maxHeight <
+              topReserved + lift + height + AppSpacing.sm * 2;
+          if (width > full || tooLow) return const SizedBox.shrink();
           return Align(
             alignment: Alignment.bottomLeft,
             child: Padding(
@@ -121,14 +149,7 @@ class PhotoDistance extends StatelessWidget {
                 AppSpacing.sm,
                 AppSpacing.sm + lift,
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: room),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.bottomLeft,
-                  child: DistancePill(pin: pin),
-                ),
-              ),
+              child: DistancePill(pin: pin),
             ),
           );
         },
@@ -156,10 +177,10 @@ class DistanceLine extends StatelessWidget {
         children: [
           Icon(
             Icons.near_me_outlined,
-            size: 14 * iconScale(context),
+            size: LargeText.icon(context, 14),
             color: AppColors.primary,
           ),
-          const SizedBox(width: AppSpacing.xs),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Flexible(
             child: Text(
               away,

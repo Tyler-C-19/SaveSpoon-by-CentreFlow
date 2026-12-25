@@ -288,7 +288,7 @@ void main() {
       expect(find.text('Mee Tarik · Kafe Cendana'), findsOneWidget);
       expect(
         find.text(
-          "Reports are anonymous: the vendor won't be told who sent it. "
+          "Reports are anonymous: the stall won't be told who sent it. "
           'Only SaveSpoon admins can see reports.',
         ),
         findsOneWidget,
@@ -298,7 +298,8 @@ void main() {
 
       await tester.tap(_reason('other'));
       await tester.pump();
-      expect(find.text('What happened? (required)'), findsOneWidget);
+      expect(find.text('What happened?'), findsOneWidget);
+      expect(find.text('Required'), findsOneWidget);
       expect(_sendEnabled(tester), isFalse);
 
       await tester.enterText(
@@ -585,7 +586,7 @@ void main() {
     });
 
     for (final width in [320.0, 360.0, 411.0]) {
-      for (final scale in [1.0, 1.3, 2.0]) {
+      for (final scale in [1.0, 1.3, 1.5, 2.0]) {
         testWidgets('the sheet fits at width $width and x$scale', (
           tester,
         ) async {
@@ -800,7 +801,7 @@ void main() {
     });
 
     for (final width in [320.0, 360.0, 411.0]) {
-      for (final scale in [1.0, 1.3, 2.0]) {
+      for (final scale in [1.0, 1.3, 1.5, 2.0]) {
         testWidgets('the report line fits in the pane and the stall page at '
             'width $width and x$scale', (tester) async {
           _setSize(tester, Size(width, 760));
