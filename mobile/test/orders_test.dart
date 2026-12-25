@@ -153,28 +153,52 @@ void main() {
     expect(yesterday, lessThan(fromYesterday));
   });
 
-  testWidgets('an Older or Later bucket collapses behind a summary card', (
+  testWidgets('an Older bucket shows its first 3 cards, then the rest', (
     tester,
   ) async {
     await _open(
       tester,
       (_) => _page([
-        _order('o1', item: 'Old one', daysAgo: 10),
-        _order('o2', item: 'Old two', daysAgo: 12),
+        for (final (index, name) in [
+          'Old one',
+          'Old two',
+          'Old three',
+          'Old four',
+          'Old five',
+        ].indexed)
+          _order('o$index', item: name, daysAgo: 10 + index),
       ]),
     );
 
     expect(find.text('Older'), findsOneWidget);
-    expect(find.text('2 orders'), findsOneWidget);
-    expect(find.text('Old one'), findsNothing);
-    expect(find.text('Old two'), findsNothing);
+    for (final name in ['Old one', 'Old two', 'Old three']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    expect(find.text('Old four'), findsNothing);
+    expect(find.text('2 more orders'), findsOneWidget);
 
-    await tester.tap(find.text('2 orders'));
+    await tester.tap(find.text('2 more orders'));
     await tester.pumpAndSettle();
 
-    expect(find.text('2 orders'), findsNothing);
-    expect(find.text('Old one'), findsOneWidget);
-    expect(find.text('Old two'), findsOneWidget);
+    expect(find.text('2 more orders'), findsNothing);
+    expect(find.text('Old four'), findsOneWidget);
+    expect(find.text('Old five'), findsOneWidget);
+  });
+
+  testWidgets('an Older bucket of 3 or fewer shows every card', (tester) async {
+    await _open(
+      tester,
+      (_) => _page([
+        _order('o1', item: 'Old one', daysAgo: 10),
+        _order('o2', item: 'Old two', daysAgo: 12),
+        _order('o3', item: 'Old three', daysAgo: 13),
+      ]),
+    );
+
+    for (final name in ['Old one', 'Old two', 'Old three']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    expect(find.textContaining('more order'), findsNothing);
   });
 
   testWidgets('each tab asks the server for its own orders', (tester) async {

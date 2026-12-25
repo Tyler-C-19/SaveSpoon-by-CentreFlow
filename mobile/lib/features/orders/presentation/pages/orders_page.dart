@@ -43,6 +43,7 @@ class OrdersPage extends StatefulWidget {
 class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   static const double _loadMoreDistance = 400;
   static const double _fade = 32;
+  static const int _collapsedShown = 3;
 
   final ScrollController _scroll = ScrollController();
 
@@ -309,18 +310,13 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       widgets.add(
         OrderDateHeader(key: ValueKey('order-date-$groupKey'), label: bucket),
       );
-      if (collapsibleDateBuckets.contains(bucket) &&
-          !_expandedGroups.contains(groupKey)) {
-        widgets.add(
-          OrderGroupSummary(
-            key: ValueKey('order-group-$groupKey'),
-            count: run.length,
-            onTap: () => setState(() => _expandedGroups.add(groupKey)),
-          ),
-        );
-        continue;
-      }
-      for (final bundle in run) {
+      // An Older or Later bucket shows its first cards, then a row for the
+      // rest, like the stall's All Orders page.
+      final collapsed =
+          collapsibleDateBuckets.contains(bucket) &&
+          !_expandedGroups.contains(groupKey) &&
+          run.length > _collapsedShown;
+      for (final bundle in collapsed ? run.take(_collapsedShown) : run) {
         widgets.add(
           ListChange(
             key: ValueKey('order-change-${bundle.key}'),
@@ -337,6 +333,16 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
                 child: _card(bucket, bundle, now),
               ),
             ),
+          ),
+        );
+      }
+      if (collapsed) {
+        widgets.add(
+          OrderGroupSummary(
+            key: ValueKey('order-group-$groupKey'),
+            count: run.length - _collapsedShown,
+            more: true,
+            onTap: () => setState(() => _expandedGroups.add(groupKey)),
           ),
         );
       }
