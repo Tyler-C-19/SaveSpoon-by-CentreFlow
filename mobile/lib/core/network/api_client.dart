@@ -23,11 +23,19 @@ class ApiException implements Exception {
 // Messages for when the server itself can't answer.
 abstract final class ServerMessages {
   static const String timeout = 'The server took too long to respond.';
-  static const String unreachable = 'Cannot reach the server.';
+  static const String unreachable =
+      "You're offline or the server can't be reached.";
   static const String unavailable =
       'The server is unavailable right now. Try again in a minute.';
+  static const String unreadable =
+      "The server's reply couldn't be read. Try again in a moment.";
 
-  static const Set<String> all = {timeout, unreachable, unavailable};
+  static const Set<String> all = {
+    timeout,
+    unreachable,
+    unavailable,
+    unreadable,
+  };
 }
 
 enum ServerWait { none, waking, slow }
@@ -67,7 +75,9 @@ class ApiClient {
   DateTime? _lastAnswer;
 
   // After a request times out, the error screens explain the outage, so the
-  // banner stays hidden until the next reply from the server or its host.
+  // banner stays hidden until a request sent after that timeout gets a reply.
+  // Requests from before it no longer count at all.
+  int _round = 0;
   bool _gaveUp = false;
 
   // The server may be asleep or starting if nothing has come back from it for
@@ -77,8 +87,10 @@ class ApiClient {
     return last == null || _clock().difference(last) >= idleAfter;
   }
 
-  Future<dynamic> get(String path) =>
-      _send((headers) => _client.get(_uri(path), headers: headers));
+  Future<dynamic> get(String path) => _send(
+    (headers) => _client.get(_uri(path), headers: headers),
+    needsBody: true,
+  );
 
   Future<dynamic> post(String path, {Map<String, dynamic>? body}) => _send(
     (headers) =>
@@ -141,7 +153,8 @@ class ApiClient {
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
-  void _updateWait({int waking = 0, int slow = 0}) {
+  void _updateWait({int waking = 0, int slow = 0, int? round}) {
+    if (round != null && round != _round) return;
     _wakingRequests += waking;
     _slowRequests += slow;
     if (_closed) return;
@@ -163,6 +176,7 @@ class ApiClient {
   Future<dynamic> _send(
     Future<http.Response> Function(Map<String, String> headers) request, {
     bool withToken = true,
+    bool needsBody = false,
   }) async {
     final token = withToken ? await tokenReader?.call() : null;
     final headers = {
@@ -171,8 +185,10 @@ class ApiClient {
     };
 
     final mayBeAsleep = _mayBeAsleep;
+    final round = _round;
     var counted = false;
     final waitTimer = Timer(mayBeAsleep ? slowAfter : longWaitAfter, () {
+      if (round != _round) return;
       counted = true;
       mayBeAsleep ? _updateWait(waking: 1) : _updateWait(slow: 1);
     });
@@ -181,7 +197,11 @@ class ApiClient {
     try {
       response = await request(headers).timeout(timeout);
     } on TimeoutException {
+      _round++;
       _gaveUp = true;
+      _wakingRequests = 0;
+      _slowRequests = 0;
+      _updateWait();
       throw const ApiException(ServerMessages.timeout);
     } on SocketException {
       throw const ApiException(ServerMessages.unreachable);
@@ -190,11 +210,13 @@ class ApiClient {
     } finally {
       waitTimer.cancel();
       if (counted) {
-        mayBeAsleep ? _updateWait(waking: -1) : _updateWait(slow: -1);
+        mayBeAsleep
+            ? _updateWait(waking: -1, round: round)
+            : _updateWait(slow: -1, round: round);
       }
     }
 
-    if (_gaveUp) {
+    if (_gaveUp && round == _round) {
       _gaveUp = false;
       _updateWait();
     }
@@ -210,6 +232,15 @@ class ApiClient {
     _lastAnswer = _clock();
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      final unreadable =
+          (response.body.trim().isNotEmpty && data == null) ||
+          (needsBody && data is! Map && data is! List);
+      if (unreadable) {
+        throw ApiException(
+          ServerMessages.unreadable,
+          statusCode: response.statusCode,
+        );
+      }
       return data;
     }
 

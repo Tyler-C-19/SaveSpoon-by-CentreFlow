@@ -248,7 +248,10 @@ void main() {
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
     await tapButton(tester, 'Login');
-    expect(find.text('Cannot reach the server.'), findsOneWidget);
+    expect(
+      find.text("You're offline or the server can't be reached."),
+      findsOneWidget,
+    );
   });
 
   testWidgets('AC5: forgot password, enter the code, set a new password', (
