@@ -275,6 +275,24 @@ void main() {
       expect(notificationLocation(link, 'customer'), '/customer/notifications');
     });
 
+    test('a tapped report update push opens the inbox', () {
+      final link = NotificationLink.fromData({'type': 'report_update'});
+      expect(link.type, NotificationType.reportUpdate);
+      expect(notificationLocation(link, 'vendor'), '/vendor/notifications');
+      expect(notificationLocation(link, 'customer'), '/customer/notifications');
+    });
+
+    test('a warning splits into the reason and the rest', () {
+      final parts = accountNoticeParts(
+        'Reason: Stall was closed during pickup time.\n\nPlease follow '
+        "SaveSpoon's rules. If this happens again, your account may be "
+        'suspended.\n\nIf you think this is a mistake, email '
+        'support@savespoon.com to appeal.',
+      );
+      expect(parts.reason, 'Stall was closed during pickup time');
+      expect(parts.rest, startsWith("Please follow SaveSpoon's rules."));
+    });
+
     test('an account notice splits into the reason and the rest', () {
       final parts = accountNoticeParts(
         'Reason: Unsafe or spoiled food.\n\nSaveSpoon is suspending your '
@@ -459,6 +477,24 @@ void main() {
         }
       });
       expect(reloads, 3);
+      setup.controller.dispose();
+    });
+
+    testWidgets('a listing change sent to every phone reloads listings '
+        'and shows nothing', (tester) async {
+      final setup = _controller(now: now);
+      var reloads = 0;
+      setup.controller.onListingsChanged = () => reloads++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('customer');
+        await _settle();
+        setup.push.receivedController.add(
+          const PushMessage(data: {'type': 'listings_changed'}),
+        );
+        await _settle();
+      });
+      expect(reloads, 1);
+      expect(setup.push.shown, isEmpty);
       setup.controller.dispose();
     });
 

@@ -9,6 +9,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../orders/presentation/widgets/list_change.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../../map/presentation/pages/food_map_page.dart';
@@ -67,6 +68,12 @@ class _SearchPageState extends State<SearchPage>
   int _resultSet = 0;
   // Recent searches fading out before they're removed.
   final Set<String> _leaving = {};
+  // Results gone since the last refresh, folding away before they're removed.
+  final Set<String> _goneIds = {};
+  // Results that came back or are new since the last refresh, growing in.
+  final Set<String> _newIds = {};
+  // The no-results message folding away as results come back.
+  bool _messageLeaving = false;
   bool _clearingRecent = false;
   // Fades the page in when it opens from a shortcut such as View All.
   late final AnimationController _arrive = AnimationController(
@@ -202,28 +209,30 @@ class _SearchPageState extends State<SearchPage>
 
   void _remember(String term) => _saveRecent(withRecentSearch(_recent, term));
 
-  static const Duration _fadeOut = Duration(milliseconds: 200);
-
-  // Fades the search out first, then removes it.
+  // The search shrinks and fades out first, then is removed. Removing the
+  // last one folds the whole section away instead.
   void _forget(String term) {
+    final others = _recent.where(
+      (item) => item != term && !_leaving.contains(item),
+    );
+    if (others.isEmpty) return _clearRecent();
     setState(() => _leaving.add(term));
-    Future.delayed(_fadeOut, () {
-      if (!mounted) return;
-      _leaving.remove(term);
-      _saveRecent([
-        for (final item in _recent)
-          if (item != term) item,
-      ]);
-    });
   }
 
-  void _clearRecent() {
-    setState(() => _clearingRecent = true);
-    Future.delayed(_fadeOut, () {
-      if (!mounted) return;
-      _clearingRecent = false;
-      _saveRecent(const []);
-    });
+  void _forgotten(String term) {
+    _leaving.remove(term);
+    _saveRecent([
+      for (final item in _recent)
+        if (item != term) item,
+    ]);
+  }
+
+  void _clearRecent() => setState(() => _clearingRecent = true);
+
+  void _cleared() {
+    _clearingRecent = false;
+    _leaving.clear();
+    _saveRecent(const []);
   }
 
   void _onChanged(String text) {
@@ -271,6 +280,9 @@ class _SearchPageState extends State<SearchPage>
       _browsing = false;
       _results = null;
       _otherStalls = const [];
+      _goneIds.clear();
+      _newIds.clear();
+      _messageLeaving = false;
       _error = null;
       _loadMoreError = null;
       _searching = false;
@@ -311,9 +323,18 @@ class _SearchPageState extends State<SearchPage>
       );
       if (!mounted || request != _requestId) return;
       setState(() {
-        if (!silent) _resultSet++;
-        _results = found.listings;
-        _otherStalls = found.otherStalls;
+        if (!silent) {
+          _resultSet++;
+          _goneIds.clear();
+          _newIds.clear();
+          _messageLeaving = false;
+        }
+        _results = silent
+            ? _keepLeaving(_results ?? const [], found.listings)
+            : found.listings;
+        _otherStalls = silent
+            ? _keepLeaving(_otherStalls, found.otherStalls)
+            : found.otherStalls;
         _hasMore = found.hasMore;
         _page = 1;
         _searching = false;
@@ -346,8 +367,8 @@ class _SearchPageState extends State<SearchPage>
       );
       if (!mounted || request != _requestId) return;
       setState(() {
-        _results = found.listings;
-        _otherStalls = found.otherStalls;
+        _results = _keepLeaving(_results ?? const [], found.listings);
+        _otherStalls = _keepLeaving(_otherStalls, found.otherStalls);
         _hasMore = found.hasMore;
         _page = 1;
         _loadMoreError = null;
@@ -551,53 +572,52 @@ class _SearchPageState extends State<SearchPage>
         ),
       ),
       const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
-      // Fades out and closes up smoothly when searches are removed.
       SliverToBoxAdapter(
-        child: AnimatedSize(
-          duration: _fadeOut,
-          curve: Curves.easeOut,
-          alignment: Alignment.topCenter,
-          child: _recent.isEmpty
-              ? const SizedBox(width: double.infinity)
-              : AnimatedOpacity(
-                  key: const ValueKey('recent-searches'),
-                  duration: _fadeOut,
-                  opacity: _clearingRecent ? 0 : 1,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.md,
-                      0,
-                      AppSpacing.md,
-                      AppSpacing.lg,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _SectionTitle(
-                                icon: Icons.history,
-                                color: theme.colorScheme.primary,
-                                text: 'Recent Searches',
-                              ),
+        child: _recent.isEmpty
+            ? const SizedBox.shrink()
+            : _Shrink(
+                key: const ValueKey('recent-searches'),
+                leaving: _clearingRecent,
+                onGone: _cleared,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _SectionTitle(
+                              icon: Icons.history,
+                              color: theme.colorScheme.primary,
+                              text: 'Recent Searches',
                             ),
-                            TextButton(
-                              onPressed: _clearingRecent ? null : _clearRecent,
-                              child: const Text('Clear All'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: [
-                            for (final term in _recent)
-                              AnimatedOpacity(
-                                key: ValueKey('recent-fade-$term'),
-                                duration: _fadeOut,
-                                opacity: _leaving.contains(term) ? 0 : 1,
+                          ),
+                          TextButton(
+                            onPressed: _clearingRecent ? null : _clearRecent,
+                            child: const Text('Clear All'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          for (final term in _recent)
+                            _Shrink(
+                              key: ValueKey('recent-fade-$term'),
+                              axis: Axis.horizontal,
+                              leaving: _leaving.contains(term),
+                              onGone: () => _forgotten(term),
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  right: AppSpacing.sm,
+                                ),
                                 child: _RecentPill(
                                   key: ValueKey('recent-$term'),
                                   term: term,
@@ -605,35 +625,76 @@ class _SearchPageState extends State<SearchPage>
                                   onRemove: () => _forget(term),
                                 ),
                               ),
-                          ],
-                        ),
-                      ],
-                    ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-        ),
+              ),
       ),
     ];
+  }
+
+  // The fresh results, with the ones no longer there kept in their places
+  // until they've folded away.
+  List<Listing> _keepLeaving(List<Listing> shown, List<Listing> fresh) {
+    final freshIds = {for (final item in fresh) item.id};
+    final shownIds = {for (final item in shown) item.id};
+    _newIds.addAll(freshIds.where((id) => !shownIds.contains(id)));
+    if (identical(shown, _results) &&
+        _available(shown).isEmpty &&
+        _available(fresh).isNotEmpty) {
+      _messageLeaving = true;
+    }
+    final merged = [...fresh];
+    for (var i = 0; i < shown.length; i++) {
+      final item = shown[i];
+      if (freshIds.contains(item.id)) continue;
+      _goneIds.add(item.id);
+      merged.insert(i.clamp(0, merged.length), item);
+    }
+    return merged;
+  }
+
+  void _drop(String id) {
+    if (!mounted) return;
+    setState(() {
+      _goneIds.remove(id);
+      _results = _results?.where((item) => item.id != id).toList();
+      _otherStalls = _otherStalls.where((item) => item.id != id).toList();
+    });
   }
 
   List<Widget> _rows(List<Listing> listings) => [
     SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      sliver: SliverList.separated(
+      sliver: SliverList.builder(
         itemCount: listings.length,
-        separatorBuilder: (context, index) =>
-            const SizedBox(height: AppSpacing.sm),
-        itemBuilder: (context, index) => FadeSlideIn(
-          key: ValueKey('$_resultSet-${listings[index].id}'),
-          index: index,
-          child: SearchResultRow(
-            listing: listings[index],
-            onTap: () => _open(listings[index]),
-            onShowVendor: () => _showVendor(listings[index]),
-            onPressDown: () => _prefetchVendor(listings[index]),
-            actions: ListingActions(listing: listings[index]),
-          ),
-        ),
+        itemBuilder: (context, index) {
+          final listing = listings[index];
+          return ListChange(
+            key: ValueKey('$_resultSet-${listing.id}'),
+            arriving: _newIds.contains(listing.id),
+            leaving: _goneIds.contains(listing.id),
+            onGone: () => _drop(listing.id),
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: index < listings.length - 1 ? AppSpacing.sm : 0,
+              ),
+              child: FadeSlideIn(
+                index: index,
+                child: SearchResultRow(
+                  listing: listing,
+                  onTap: () => _open(listing),
+                  onShowVendor: () => _showVendor(listing),
+                  onPressDown: () => _prefetchVendor(listing),
+                  actions: ListingActions(listing: listing),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ),
   ];
@@ -689,21 +750,26 @@ class _SearchPageState extends State<SearchPage>
 
     final results = _available(loaded);
     final filtered = _filters.hasFilters;
+    final message = _Message(
+      icon: Icons.search_off,
+      title: _query.isEmpty
+          ? 'No food matches your filters'
+          : "No results for '$_query'",
+      text: _query.isEmpty
+          ? 'Try removing a filter.'
+          : filtered
+          ? 'Try another word, or remove a filter.'
+          : 'Try another word, or check the spelling.',
+    );
     if (results.isEmpty) {
       if (_searching) return const [];
       return [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: _Message(
-            icon: Icons.search_off,
-            title: _query.isEmpty
-                ? 'No food matches your filters'
-                : "No results for '$_query'",
-            text: _query.isEmpty
-                ? 'Try removing a filter.'
-                : filtered
-                ? 'Try another word, or remove a filter.'
-                : 'Try another word, or check the spelling.',
+          child: FadeSlideIn(
+            key: ValueKey('no-results-$_resultSet'),
+            index: 0,
+            child: message,
           ),
         ),
       ];
@@ -714,6 +780,17 @@ class _SearchPageState extends State<SearchPage>
         .forKeyword(hasKeyword: _query.isNotEmpty)
         .sortFor(hasKeyword: _query.isNotEmpty);
     return [
+      if (_messageLeaving)
+        SliverToBoxAdapter(
+          child: ListChange(
+            key: ValueKey('no-results-leaving-$_resultSet'),
+            leaving: true,
+            onGone: () {
+              if (mounted) setState(() => _messageLeaving = false);
+            },
+            child: message,
+          ),
+        ),
       _heading(
         sort == SearchSort.bestMatch ? Icons.auto_awesome : Icons.sort,
         sort.label,
@@ -866,6 +943,79 @@ class _CategoryTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// Shrinks along [axis] and fades away when [leaving], then calls [onGone].
+// Still when the phone asks for reduced motion.
+class _Shrink extends StatefulWidget {
+  const _Shrink({
+    super.key,
+    required this.child,
+    required this.leaving,
+    required this.onGone,
+    this.axis = Axis.vertical,
+  });
+
+  static const Duration duration = Duration(milliseconds: 260);
+
+  final Widget child;
+  final bool leaving;
+  final VoidCallback onGone;
+  final Axis axis;
+
+  @override
+  State<_Shrink> createState() => _ShrinkState();
+}
+
+class _ShrinkState extends State<_Shrink> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: _Shrink.duration,
+    value: 1,
+  );
+  late final Animation<double> _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOut,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : _Shrink.duration;
+  }
+
+  @override
+  void didUpdateWidget(_Shrink old) {
+    super.didUpdateWidget(old);
+    if (widget.leaving && !old.leaving) {
+      _controller.reverse().whenComplete(() {
+        if (mounted && widget.leaving) widget.onGone();
+      });
+    } else if (!widget.leaving && old.leaving) {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: widget.leaving,
+      child: SizeTransition(
+        sizeFactor: _curve,
+        axis: widget.axis,
+        alignment: AlignmentDirectional.topStart,
+        child: FadeTransition(opacity: _curve, child: widget.child),
       ),
     );
   }

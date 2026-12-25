@@ -9,6 +9,7 @@ enum NotificationType {
   listingRemoved('listing_removed'),
   listingRestored('listing_restored'),
   accountNotice('account_notice'),
+  reportUpdate('report_update'),
   other('');
 
   const NotificationType(this.value);
