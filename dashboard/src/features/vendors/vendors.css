@@ -306,6 +306,9 @@
   min-width: 0;
   max-height: calc(100dvh - var(--topbar) - 2 * var(--space-lg));
   overflow-y: auto;
+  /* Room for the scrollbar is kept, so a moment of extra height while content changes never
+     narrows the panel. */
+  scrollbar-gutter: stable;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
   background: var(--card);
@@ -688,6 +691,13 @@
 
   .dialog-actions .btn {
     flex: 1;
+  }
+}
+
+/* Phones: the main button sits above Cancel, both full width. */
+@media (max-width: 520px) {
+  .dialog-actions {
+    flex-direction: column-reverse;
   }
 }
 

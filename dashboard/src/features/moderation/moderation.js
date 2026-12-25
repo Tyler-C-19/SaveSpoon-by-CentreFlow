@@ -70,6 +70,7 @@ const HISTORY_TITLES = {
   cancel_suspension: 'Scheduled suspension cancelled',
   remove_listing: 'Listing removed',
   restore_listing: 'Listing restored',
+  warn: 'Warning sent',
 }
 
 export function moderationHistoryText(entry) {

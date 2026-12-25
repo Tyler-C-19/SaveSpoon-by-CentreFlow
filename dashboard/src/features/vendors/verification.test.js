@@ -148,18 +148,18 @@ describe('an animated list', () => {
     expect(phases(nextShown(closing, rows('a', 'b'), keyOf))).toEqual(['a:shown', 'b:enter'])
   })
 
-  it('closes the empty message before the first row grows in', () => {
+  it('closes the empty message while the first rows grow in', () => {
     const empty = firstShown([], keyOf)
-    const closing = nextShown(empty, rows('a'), keyOf)
-    expect(phases(closing)).toEqual([`${EMPTY_KEY}:leave`])
-    expect(phases(nextShown([], rows('a'), keyOf))).toEqual(['a:enter'])
+    const swapping = nextShown(empty, rows('a'), keyOf)
+    expect(phases(swapping)).toEqual([`${EMPTY_KEY}:leave`, 'a:enter'])
+    expect(phases(nextShown(swapping.slice(1), rows('a'), keyOf))).toEqual(['a:enter'])
   })
 
-  it('closes the last rows before the empty message grows in', () => {
-    const closing = nextShown(firstShown(rows('a'), keyOf), [], keyOf)
-    expect(phases(closing)).toEqual(['a:leave'])
-    expect(phases(nextShown([], [], keyOf))).toEqual([`${EMPTY_KEY}:enter`])
-    expect(nextShown([], [], keyOf, false)).toEqual([])
+  it('grows the empty message while the last rows close', () => {
+    const swapping = nextShown(firstShown(rows('a'), keyOf), [], keyOf)
+    expect(phases(swapping)).toEqual([`${EMPTY_KEY}:enter`, 'a:leave'])
+    expect(phases(nextShown(swapping.slice(0, 1), [], keyOf))).toEqual([`${EMPTY_KEY}:enter`])
+    expect(phases(nextShown(firstShown(rows('a'), keyOf), [], keyOf, false))).toEqual(['a:leave'])
   })
 
   it('keeps each row up to date', () => {

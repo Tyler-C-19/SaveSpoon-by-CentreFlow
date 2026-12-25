@@ -76,7 +76,7 @@ export default function ListingsPage() {
         {!list.rows && !list.loading && list.error && <LoadError title="Couldn't load the listings" message={list.error} onRetry={list.reload} />}
 
         {list.rows && (
-          <div key={list.key} className="fade-in" aria-busy={list.loading}>
+          <div key={list.filterKey} className="fade-in" aria-busy={list.loading}>
             {list.error && <p className="message-error vendors-error" role="alert">Couldn&apos;t refresh: {list.error}</p>}
             <p className="caption moderation-count">{list.stale ? 'Searching…' : plural(list.total, 'listing')}</p>
             <AnimatedList
@@ -84,7 +84,7 @@ export default function ListingsPage() {
               itemClassName="stall-list-item"
               values={list.rows}
               keyOf={listingKey}
-              resetKey={list.key}
+              resetKey={list.filterKey}
               renderEmpty={() => <div className="card vendors-empty"><p>{emptyText}</p></div>}
               renderItem={(listing) => (
                 <button

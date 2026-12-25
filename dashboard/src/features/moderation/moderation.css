@@ -169,11 +169,12 @@
   display: contents;
 }
 
-/* Phones: a short filter shares the width; a long one keeps its rounded bar and scrolls its
-   buttons sideways inside it, fading them at an edge with more past it. */
+/* Phones: a short filter shares the width, with the same room either side of each label; a long
+   one keeps its rounded bar and scrolls its buttons sideways inside it, fading them at an edge with
+   more past it. */
 @media (max-width: 520px) {
   .status-filter.is-fit {
-    grid-template-columns: repeat(var(--options), minmax(0, 1fr));
+    grid-template-columns: repeat(var(--options), minmax(0, auto));
   }
 
   .status-filter.is-scroll {
@@ -196,7 +197,7 @@
   }
 
   .status-filter.is-scroll button {
-    flex: none;
+    flex: 1 0 auto;
     flex-direction: row;
     min-height: 40px;
     padding: 0 14px;
