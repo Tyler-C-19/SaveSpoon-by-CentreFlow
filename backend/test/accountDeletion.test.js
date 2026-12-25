@@ -17,6 +17,7 @@ const accountService = require('../src/services/accountService');
 const payments = require('../src/services/paymentService');
 const { signToken } = require('../src/services/tokenService');
 const Report = require('../src/models/Report');
+const ReportSummary = require('../src/models/ReportSummary');
 
 const PASSWORD = 'secret123';
 const HASH = bcrypt.hashSync(PASSWORD, 4);
@@ -53,6 +54,7 @@ beforeEach(() => {
   mock.method(User.prototype, 'save', async function save() { return this; });
   mock.method(console, 'error', () => {});
   mock.method(Report, 'updateMany', async () => ({}));
+  mock.method(ReportSummary, 'deleteMany', async () => ({}));
 });
 
 test('a vendor deletion removes listings, profile, photo and user, and leaves orders', async () => {
