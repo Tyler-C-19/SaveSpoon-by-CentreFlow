@@ -10,6 +10,9 @@ import '../../../../core/widgets/load_error.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
+import '../../domain/order_bundle.dart';
+import '../widgets/bundle_card.dart';
+import '../widgets/fold_switcher.dart';
 import '../widgets/list_change.dart';
 import '../widgets/order_card.dart';
 import '../widgets/pickup_qr.dart';
@@ -44,7 +47,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   final ScrollController _scroll = ScrollController();
 
   OrderTab _tab = OrderTab.all;
-  List<Order>? _orders;
+  List<OrderBundle>? _orders;
   String? _error;
   String? _loadMoreError;
   bool _hasMore = false;
@@ -57,7 +60,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   // Cards that just arrived (they grow in) and cards that just left (they
   // fold away before going), so a refresh doesn't jump.
   Set<String> _arriving = {};
-  final Map<String, (int, Order)> _leaving = {};
+  final Map<String, (int, OrderBundle)> _leaving = {};
   // Older/Later buckets a customer has chosen to expand, keyed by the
   // first order in that run.
   final Set<String> _expandedGroups = {};
@@ -108,8 +111,8 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       if (!mounted || request != _requestId) return;
       final before = _orders;
       setState(() {
-        if (before != null) _noteChanges(before, first.orders);
-        _orders = first.orders;
+        if (before != null) _noteChanges(before, first.bundles);
+        _orders = first.bundles;
         _hasMore = first.hasMore;
         _page = 1;
         _error = null;
@@ -142,7 +145,17 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       );
       if (!mounted || request != _requestId) return;
       setState(() {
-        _orders = [...?_orders, ...next.orders];
+        // A card pushed here from page 1 by a new order may still be
+        // folding away up there: it is shown here instead, once.
+        final shown = {for (final bundle in _orders ?? const []) bundle.key};
+        final arrived = [
+          for (final bundle in next.bundles)
+            if (!shown.contains(bundle.key)) bundle,
+        ];
+        _leaving.removeWhere(
+          (key, _) => arrived.any((bundle) => bundle.key == key),
+        );
+        _orders = [...?_orders, ...arrived];
         _hasMore = next.hasMore;
         _page++;
         _loadingMore = false;
@@ -156,24 +169,27 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     }
   }
 
-  void _noteChanges(List<Order> before, List<Order> after) {
-    final had = {for (final order in before) order.id};
-    final has = {for (final order in after) order.id};
+  void _noteChanges(List<OrderBundle> before, List<OrderBundle> after) {
+    final had = {for (final bundle in before) bundle.key};
+    final has = {for (final bundle in after) bundle.key};
     _arriving = has.difference(had);
-    for (final (index, order) in before.indexed) {
-      if (!has.contains(order.id)) _leaving[order.id] = (index, order);
+    for (final (index, bundle) in before.indexed) {
+      if (!has.contains(bundle.key)) _leaving[bundle.key] = (index, bundle);
     }
-    _leaving.removeWhere((id, _) => has.contains(id));
+    _leaving.removeWhere((key, _) => has.contains(key));
   }
 
-  // The list with the leaving cards back where they were.
-  List<Order> _withLeaving(List<Order> orders) {
-    if (_leaving.isEmpty) return orders;
-    final shown = [...orders];
+  // The list with the leaving cards back where they were. A card is never
+  // shown twice: two cards with one key break the list.
+  List<OrderBundle> _withLeaving(List<OrderBundle> bundles) {
+    if (_leaving.isEmpty) return bundles;
+    final shown = [...bundles];
+    final keys = {for (final bundle in bundles) bundle.key};
     final leaving = _leaving.values.toList()
       ..sort((a, b) => a.$1.compareTo(b.$1));
-    for (final (index, order) in leaving) {
-      shown.insert(index.clamp(0, shown.length), order);
+    for (final (index, bundle) in leaving) {
+      if (!keys.add(bundle.key)) continue;
+      shown.insert(index.clamp(0, shown.length), bundle);
     }
     return shown;
   }
@@ -208,63 +224,88 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   }
 
   // Coming back refreshes the list through AutoRefresh.
-  void _openInfo(Order order) =>
-      context.push<void>(AppRoutes.orderDetailsFor(order.id), extra: order);
+  void _openInfo(OrderBundle bundle) => context.push<void>(
+    AppRoutes.orderDetailsFor(bundle.lead.id),
+    extra: bundle,
+  );
 
   // Buckets by the same date the tab is sorted by (pickup date for
   // Upcoming, placed date otherwise), so same-day orders are always
   // adjacent and the header never has to repeat.
-  DateTime _bucketDate(Order order) => _tab == OrderTab.upcoming
-      ? order.pickupStart
-      : (order.createdAt ?? order.pickupStart);
+  DateTime _bucketDate(OrderBundle bundle) => _tab == OrderTab.upcoming
+      ? bundle.orders
+            .map((order) => order.pickupStart)
+            .reduce((a, b) => a.isBefore(b) ? a : b)
+      : (bundle.placedAt ?? bundle.first.pickupStart);
 
   // Time alone is enough only under Today, Yesterday or Tomorrow, and only
   // when that header is the day the order was placed.
-  bool _headerNamesPlacedDay(String bucket, Order order) {
-    final placed = order.createdAt;
+  bool _headerNamesPlacedDay(String bucket, OrderBundle bundle) {
+    final placed = bundle.placedAt;
     if (placed == null) return true;
-    final header = _bucketDate(order);
+    final header = _bucketDate(bundle);
     return const {'Today', 'Yesterday', 'Tomorrow'}.contains(bucket) &&
         placed.year == header.year &&
         placed.month == header.month &&
         placed.day == header.day;
   }
 
-  // Runs of consecutive orders sharing one date bucket.
-  List<(String, List<Order>)> _dateRuns(List<Order> orders, DateTime now) {
-    final runs = <(String, List<Order>)>[];
-    for (final order in orders) {
-      final bucket = dateBucketLabel(_bucketDate(order), now);
+  // Runs of consecutive cards sharing one date bucket.
+  List<(String, List<OrderBundle>)> _dateRuns(
+    List<OrderBundle> bundles,
+    DateTime now,
+  ) {
+    final runs = <(String, List<OrderBundle>)>[];
+    for (final bundle in bundles) {
+      final bucket = dateBucketLabel(_bucketDate(bundle), now);
       if (runs.isNotEmpty && runs.last.$1 == bucket) {
-        runs.last.$2.add(order);
+        runs.last.$2.add(bundle);
       } else {
-        runs.add((bucket, [order]));
+        runs.add((bucket, [bundle]));
       }
     }
     return runs;
   }
 
-  // "Same QR as Teh Tarik (and 2 more)" for cards in the list that share
-  // one pickup QR (a checkout's items from one stall).
-  static String? _qrNote(Order order, List<Order> orders, DateTime now) {
-    final code = order.pickupCode;
-    if (code == null) return null;
-    final others = [
-      for (final other in orders)
-        if (other.id != order.id &&
-            other.pickupCode == code &&
-            other.showsPickupQrAt(now))
-          other.itemName,
-    ];
-    if (others.isEmpty) return null;
-    final more = others.length - 1;
-    return 'Same QR as ${others.first}${more > 0 ? ' and $more more' : ''}';
+  Widget _card(String bucket, OrderBundle bundle, DateTime now) {
+    final qrOrder = bundle.qrOrderAt(now);
+    if (bundle.isBundle) {
+      return BundleCard(
+        key: ValueKey('bundle-card-${bundle.key}'),
+        bundle: bundle,
+        now: now,
+        onInfo: () => _openInfo(bundle),
+        showPlacedDate: !_headerNamesPlacedDay(bucket, bundle),
+        onShowQr: qrOrder == null
+            ? null
+            // One item left to collect: the sheet names it like a single
+            // order's.
+            : () => showPickupQrSheet(
+                context,
+                qrOrder,
+                shared:
+                    bundle.orders.where((o) => o.showsPickupQrAt(now)).length >
+                    1,
+              ),
+      );
+    }
+    final order = bundle.first;
+    return OrderCard(
+      key: ValueKey('order-card-${order.id}'),
+      order: order,
+      now: now,
+      onInfo: () => _openInfo(bundle),
+      showPlacedDate: !_headerNamesPlacedDay(bucket, bundle),
+      onShowQr: qrOrder == null
+          ? null
+          : () => showPickupQrSheet(context, qrOrder),
+    );
   }
 
-  List<Widget> _orderCards(List<Order> orders, DateTime now) {
+  List<Widget> _orderCards(List<OrderBundle> bundles, DateTime now) {
     final widgets = <Widget>[];
-    for (final (bucket, run) in _dateRuns(orders, now)) {
-      final groupKey = run.first.id;
+    for (final (bucket, run) in _dateRuns(bundles, now)) {
+      final groupKey = run.first.key;
       widgets.add(
         OrderDateHeader(key: ValueKey('order-date-$groupKey'), label: bucket),
       );
@@ -279,32 +320,22 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
         );
         continue;
       }
-      for (final order in run) {
-        final leaving = _leaving.containsKey(order.id);
+      for (final bundle in run) {
         widgets.add(
           ListChange(
-            key: ValueKey('order-change-${order.id}'),
-            arriving: _arriving.contains(order.id),
-            leaving: leaving,
+            key: ValueKey('order-change-${bundle.key}'),
+            arriving: _arriving.contains(bundle.key),
+            leaving: _leaving.containsKey(bundle.key),
             onGone: () {
-              if (mounted) setState(() => _leaving.remove(order.id));
+              if (mounted) setState(() => _leaving.remove(bundle.key));
             },
-            child: OrderCard(
-              key: ValueKey('order-card-${order.id}'),
-              order: order,
-              now: now,
-              onInfo: () => _openInfo(order),
-              showPlacedDate: !_headerNamesPlacedDay(bucket, order),
-              onShowQr: order.showsPickupQrAt(now)
-                  ? () => showPickupQrSheet(
-                      context,
-                      order,
-                      shared: _qrNote(order, orders, now) != null,
-                    )
-                  : null,
-              qrNote: order.showsPickupQrAt(now)
-                  ? _qrNote(order, orders, now)
-                  : null,
+            // A bundle that drops to one item (a cancel in Upcoming) folds
+            // across to the single card instead of jumping.
+            child: FoldSwitcher(
+              child: KeyedSubtree(
+                key: ValueKey('order-shape-${bundle.isBundle}'),
+                child: _card(bucket, bundle, now),
+              ),
             ),
           ),
         );

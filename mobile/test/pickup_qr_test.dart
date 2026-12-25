@@ -12,6 +12,7 @@ import 'package:savespoon/features/orders/domain/pickup_link.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_confirmation_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_details_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/orders_page.dart';
+import 'package:savespoon/features/orders/presentation/widgets/list_change.dart';
 import 'package:savespoon/features/orders/presentation/widgets/order_card.dart';
 import 'package:savespoon/features/orders/presentation/widgets/pickup_qr.dart';
 
@@ -495,13 +496,18 @@ void main() {
       WidgetTester tester,
       List<Map<String, dynamic>> orders, {
       Map<String, dynamic> Function()? latest,
+      List<Map<String, dynamic>>? bundles,
     }) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final repository = _repository(
         (request) => request.url.path == '/api/orders'
-            ? jsonResponse({'orders': orders, 'hasMore': false})
+            ? jsonResponse({
+                'orders': orders,
+                'bundles': ?bundles,
+                'hasMore': false,
+              })
             : jsonResponse({'order': latest?.call() ?? orders.first}),
       );
       // The tab page in its own navigator above a stand-in nav bar, like the
@@ -609,10 +615,16 @@ void main() {
       final arriving = find.byKey(const ValueKey('order-card-o3'));
       expect(arriving, findsOneWidget);
       expect(card2, findsOneWidget);
+      // The list's own fade, outside the card's shape switch.
       double opacityOf(Finder card) => tester
           .widget<FadeTransition>(
             find
-                .ancestor(of: card, matching: find.byType(FadeTransition))
+                .descendant(
+                  of: find
+                      .ancestor(of: card, matching: find.byType(ListChange))
+                      .first,
+                  matching: find.byType(FadeTransition),
+                )
                 .first,
           )
           .opacity
@@ -625,28 +637,62 @@ void main() {
       expect(opacityOf(arriving), 1);
     });
 
-    testWidgets('cards that share a QR say so', (tester) async {
-      await openList(tester, [
-        {..._order(id: 'o1'), 'itemName': 'Nasi Lemak'},
-        {..._order(id: 'o2'), 'itemName': 'Teh Tarik'},
-        {..._order(id: 'o3', code: 'TRW93A'), 'itemName': 'Kuih'},
-      ]);
-      expect(find.text('Same QR as Teh Tarik'), findsOneWidget);
-      expect(find.text('Same QR as Nasi Lemak'), findsOneWidget);
-      expect(find.textContaining('Same QR as Kuih'), findsNothing);
+    List<Map<String, dynamic>> sharedQr() => [
+      {
+        'key': 'v1:c1',
+        'stallName': 'Warung Pak Din',
+        'totalPrice': 18,
+        'orders': [
+          {..._order(id: 'o1'), 'itemName': 'Nasi Lemak', 'checkoutId': 'c1'},
+          {..._order(id: 'o2'), 'itemName': 'Teh Tarik', 'checkoutId': 'c1'},
+        ],
+      },
+      {
+        'key': 'order:o3',
+        'stallName': 'Kafe Cendana',
+        'totalPrice': 9,
+        'orders': [
+          {
+            ..._order(id: 'o3', code: 'TRW93A', stallName: 'Kafe Cendana'),
+            'itemName': 'Kuih',
+          },
+        ],
+      },
+    ];
+
+    testWidgets('items that share a QR share one card with one QR button', (
+      tester,
+    ) async {
+      final bundles = sharedQr();
+      await openList(tester, const [], bundles: bundles);
+
+      final bundle = find.byKey(const ValueKey('bundle-card-v1:c1'));
+      expect(bundle, findsOneWidget);
+      for (final text in ['Warung Pak Din', '2 items', '2 x Nasi Lemak']) {
+        expect(
+          find.descendant(of: bundle, matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+      expect(find.byKey(const ValueKey('order-card-qr-v1:c1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('order-card-o1')), findsNothing);
+      expect(find.byKey(const ValueKey('order-card-o3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('order-card-qr-o3')), findsOneWidget);
+      expect(find.textContaining('Same QR as'), findsNothing);
     });
 
     testWidgets('the sheet names the item only when the QR is its own', (
       tester,
     ) async {
+      final bundles = sharedQr();
       await openList(tester, [
-        {..._order(id: 'o1'), 'itemName': 'Nasi Lemak'},
-        {..._order(id: 'o2'), 'itemName': 'Teh Tarik'},
-        {..._order(id: 'o3', code: 'TRW93A'), 'itemName': 'Kuih'},
-      ]);
+        for (final bundle in bundles)
+          ...bundle['orders'] as List<Map<String, dynamic>>,
+      ], bundles: bundles);
       final item = find.byKey(const ValueKey('pickup-qr-sheet-item'));
 
-      await tester.tap(find.byKey(const ValueKey('order-card-qr-o1')));
+      await tester.tap(find.byKey(const ValueKey('order-card-qr-v1:c1')));
       await tester.pump();
       await tester.pump();
       expect(item, findsNothing);

@@ -29,7 +29,7 @@ import '../../features/payments/presentation/pages/payment_settings_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
-import '../../features/orders/presentation/pages/order_details_page.dart';
+import '../../features/orders/presentation/pages/order_route_page.dart';
 import '../../features/orders/presentation/pages/orders_page.dart';
 import '../../features/profile/domain/user_profile.dart';
 import '../../features/profile/presentation/pages/change_password_page.dart';
@@ -416,9 +416,9 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       path: AppRoutes.orderDetails,
       pageBuilder: (context, state) => _slideInPage<void>(
         state,
-        OrderDetailsPage(
+        OrderRoutePage(
           orderId: state.pathParameters['id']!,
-          initial: state.extra as Order?,
+          initial: state.extra,
         ),
       ),
     ),

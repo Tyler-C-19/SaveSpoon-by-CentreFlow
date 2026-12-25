@@ -7,9 +7,10 @@ import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/widgets/auto_refresh.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
-import 'package:savespoon/features/orders/domain/order.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_details_page.dart';
+import 'package:savespoon/features/orders/presentation/pages/order_route_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/orders_page.dart';
 
 import 'helpers.dart';
@@ -77,9 +78,9 @@ Future<_Server> _open(
       ),
       GoRoute(
         path: AppRoutes.orderDetails,
-        builder: (context, state) => OrderDetailsPage(
+        builder: (context, state) => OrderRoutePage(
           orderId: state.pathParameters['id']!,
-          initial: state.extra as Order?,
+          initial: state.extra,
         ),
       ),
     ],
@@ -266,6 +267,42 @@ void main() {
     expect(pages, ['1', '2']);
   });
 
+  // A new order pushes the last card of page 1 to page 2. It folds away out
+  // of sight, and comes back when page 2 loads: it must show once, not
+  // twice (two cards with one key break the list).
+  testWidgets('a card pushed to the next page shows once when it loads', (
+    tester,
+  ) async {
+    var refreshed = false;
+    await _open(tester, (request) {
+      final page = request.url.queryParameters['page'];
+      if (page == '1') {
+        return _page([
+          if (refreshed) _order('new', item: 'Just ordered'),
+          for (var i = 0; i < (refreshed ? 19 : 20); i++)
+            _order('a$i', item: 'First $i'),
+        ], hasMore: true);
+      }
+      return _page([
+        _order('a19', item: 'First 19'),
+        _order('b0', item: 'Second page'),
+      ]);
+    });
+
+    refreshed = true;
+    await tester.pump(AutoRefresh.interval);
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Second page'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('First 19'), findsOneWidget);
+  });
+
   testWidgets('tapping a card opens the order details', (tester) async {
     final server = await _open(tester, (request) {
       if (request.url.path == '/api/orders/o1') {
@@ -293,8 +330,13 @@ void main() {
     expect(chip.center.dy, moreOrLessEquals(name.center.dy, epsilon: 4));
     final pickup = tester.getRect(find.text('Pickup Details'));
     expect(chip.bottom, lessThan(pickup.top));
+    // The stall name follows a stall icon.
+    expect(
+      find.textContaining('Warung Pak Din', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('stall-name-icon')), findsOneWidget);
     for (final text in [
-      'Warung Pak Din',
       'Arked Meranti',
       'RM 4.50',
       'RM 9.00',
