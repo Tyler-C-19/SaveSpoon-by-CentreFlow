@@ -152,11 +152,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     final cameBack = _visible == false && visible;
     _visible = visible;
     if (cameBack) {
-      // Back from the tab's own Order Details: the vendor watches the card
-      // change, so this reload animates (see _open).
-      final animate = _opening;
       _opening = false;
-      _refresh(animate: animate);
+      // Changed on the page on top: the quiet reload already has the cards
+      // right, so another reload now would only replace it.
+      if (_changedWhileAway) {
+        _changedWhileAway = false;
+        return;
+      }
+      _refresh();
     }
   }
 
@@ -185,8 +188,12 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
 
   // Changed on a page on top, such as an order's details: reload now, out of
   // sight, so the cards are already right when the vendor comes back.
+  bool _changedWhileAway = false;
+
   void _changedElsewhere() {
-    if (mounted && !_showing) _load(silent: true);
+    if (!mounted || _showing) return;
+    _changedWhileAway = true;
+    _load(silent: true);
   }
 
   @override
@@ -328,10 +335,8 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
 
   // An order's details are open, and the tab hasn't reloaded since. Flutter
   // counts the tab as hidden until the page on top has finished sliding
-  // away, so a reload that landed during that slide would show the change at
-  // once: a bundle the vendor had just cancelled an item from would switch
-  // to a single order in one frame. So the reload waits until the tab is
-  // back in view (didChangeDependencies), then animates.
+  // away, so the reload waits until the tab is back in view
+  // (didChangeDependencies).
   bool _opening = false;
 
   Future<void> _open(OrderGroup group) => _openOrder(group.first.id);
