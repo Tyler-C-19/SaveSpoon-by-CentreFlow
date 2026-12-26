@@ -185,10 +185,15 @@ function reportRow(report, found, now) {
   };
 }
 
-async function listReports({ page, q, status, type }, now = new Date()) {
+function reportMatch({ status, type }) {
   const match = {};
   if (status !== 'all') match.status = status;
   if (type !== 'all') match.type = type;
+  return match;
+}
+
+async function listReports({ page, q, status, type }, now = new Date()) {
+  const match = reportMatch({ status, type });
   if (q) {
     const pattern = new RegExp(escapeRegex(q), 'i');
     const [stalls, customers] = await Promise.all([
@@ -209,6 +214,24 @@ async function listReports({ page, q, status, type }, now = new Date()) {
   const reports = found.slice(0, PAGE_SIZE);
   const looked = await lookups(reports);
   return { reports: reports.map((report) => reportRow(report, looked, now)), total, hasMore: found.length > PAGE_SIZE };
+}
+
+// Every report the filters match, newest first, with what the reporter wrote and how it was decided.
+async function exportReports({ status, type }, now = new Date()) {
+  const found = await Report.find(reportMatch({ status, type })).sort({ createdAt: -1, _id: -1 }).limit(moderation.EXPORT_LIMIT + 1).lean();
+  const reports = found.slice(0, moderation.EXPORT_LIMIT);
+  const looked = await lookups(reports);
+  return {
+    reports: reports.map((report) => ({
+      ...reportRow(report, looked, now),
+      details: report.details ?? null,
+      note: report.note ?? null,
+      resolvedByName: report.resolvedByName ?? null,
+      resolvedAt: report.resolvedAt ?? null,
+    })),
+    total: reports.length,
+    truncated: found.length > moderation.EXPORT_LIMIT,
+  };
 }
 
 function actionOf(entry) {
@@ -437,6 +460,7 @@ module.exports = {
   targetOf,
   groupFilter,
   listReports,
+  exportReports,
   reportDetails,
   closeReport,
   openCount,
