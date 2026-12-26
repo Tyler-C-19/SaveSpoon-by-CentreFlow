@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 abstract final class AppColors {
-  static const Color primary = Color(0xFF1B8A3A);
+  static const Color primary = Color(0xFF187F35);
   static const Color primaryPale = Color(0xFFE8F5EA);
 
   static const Color brand = Color(0xFF28A745);
@@ -18,6 +19,8 @@ abstract final class AppColors {
   static const Color onWarning = Color(0xFF7A4B00);
 
   static const Color primarySoft = Color(0xFFCDE8D3);
+  // Green words on a tinted surface, a shade darker to keep their contrast.
+  static const Color primaryOnTint = Color(0xFF15722F);
   static const Color lowStock = Color(0xFFB42318);
   static const Color lowStockPale = Color(0xFFFEE4E2);
   static const Color sellingFast = Color(0xFFC4320A);
@@ -26,6 +29,16 @@ abstract final class AppColors {
   static const Color endingSoonPale = Color(0xFFFEF0C7);
   static const Color unlisted = Color(0xFFEAECF0);
   static const Color cardShadow = Color(0x1A101828);
+
+  // The dimmed screen around the part the app tour points at.
+  static const Color tourDim = Color(0xA6000000);
+
+  // The welcome confetti, with the brand green.
+  static const List<Color> confetti = [
+    Color(0xFF8BC34A),
+    Color(0xFFF2B705),
+    Color(0xFF4CAF50),
+  ];
 }
 
 abstract final class AppShadows {
@@ -50,6 +63,56 @@ abstract final class AppRadius {
   static const double md = 12;
   static const double lg = 16;
   static const double sheet = 32;
+}
+
+abstract final class AppButtonStyles {
+  // Plain-word buttons: pressed, the words lighten and nothing shows behind
+  // them.
+  static final ButtonStyle plainWords = ButtonStyle(
+    splashFactory: NoSplash.splashFactory,
+    overlayColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.pressed)
+          ? Colors.transparent
+          : states.contains(WidgetState.focused)
+          ? AppColors.primary.withValues(alpha: 0.1)
+          : states.contains(WidgetState.hovered)
+          ? AppColors.primary.withValues(alpha: 0.08)
+          : null,
+    ),
+    foregroundBuilder: (context, states, child) => Opacity(
+      opacity: states.contains(WidgetState.pressed) ? 0.55 : 1,
+      child: child,
+    ),
+  );
+
+  // A pop-up's text button keeps the pressed highlight.
+  static final ButtonStyle popupText = ButtonStyle(
+    splashFactory: InkSparkle.splashFactory,
+    overlayColor: WidgetStateProperty.resolveWith(
+      (states) =>
+          states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)
+          ? AppColors.primaryOnTint.withValues(alpha: 0.1)
+          : states.contains(WidgetState.hovered)
+          ? AppColors.primaryOnTint.withValues(alpha: 0.08)
+          : null,
+    ),
+    foregroundBuilder: (context, states, child) =>
+        child ?? const SizedBox.shrink(),
+  );
+
+  // A cancel or delete button on a page: red outline, red label.
+  static ButtonStyle danger(BuildContext context) => OutlinedButton.styleFrom(
+    foregroundColor: Theme.of(context).colorScheme.error,
+    side: BorderSide(color: Theme.of(context).colorScheme.error),
+  );
+
+  // A dialog's main action when it deletes, cancels or logs out: filled red.
+  static ButtonStyle dangerFilled(BuildContext context) =>
+      FilledButton.styleFrom(
+        backgroundColor: Theme.of(context).colorScheme.error,
+        foregroundColor: Theme.of(context).colorScheme.onError,
+      );
 }
 
 abstract final class AppTheme {
@@ -91,6 +154,7 @@ abstract final class AppTheme {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -131,10 +195,24 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
-        ),
+        ).merge(AppButtonStyles.plainWords),
       ),
       checkboxTheme: CheckboxThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+      timePickerTheme: TimePickerThemeData(
+        cancelButtonStyle: AppButtonStyles.popupText,
+        confirmButtonStyle: AppButtonStyles.popupText,
+        dayPeriodColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colorScheme.primaryContainer
+              : Colors.transparent,
+        ),
+        dayPeriodTextColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? colorScheme.onPrimaryContainer
+              : colorScheme.onSurfaceVariant,
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 64,
@@ -156,6 +234,19 @@ abstract final class AppTheme {
                 ? colorScheme.primary
                 : AppColors.textMuted,
           ),
+        ),
+      ),
+      dialogTheme: const DialogThemeData(
+        titleTextStyle: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF1D1B20),
+        ),
+        actionsPadding: EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          0,
+          AppSpacing.lg,
+          AppSpacing.lg,
         ),
       ),
       snackBarTheme: SnackBarThemeData(

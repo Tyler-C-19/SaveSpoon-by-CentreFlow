@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../network/api_client.dart';
 import '../theme/app_theme.dart';
+import '../utils/large_text.dart';
+import 'first_line_icon.dart';
 
-// Shows over every screen while the server is starting up or slow to answer.
+// Slides down over the top of every page, under its header, while the server
+// is starting up or slow to answer; the page underneath stays put.
 class ServerWakeBanner extends StatelessWidget {
   const ServerWakeBanner({
     super.key,
@@ -27,17 +30,28 @@ class ServerWakeBanner extends StatelessWidget {
       children: [
         child,
         Positioned(
-          top: 0,
+          top: MediaQuery.paddingOf(context).top + kToolbarHeight,
           left: 0,
           right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: ValueListenableBuilder<ServerWait>(
-              valueListenable: serverWait,
-              builder: (context, wait, _) => AnimatedSwitcher(
-                duration: const Duration(milliseconds: 250),
+          child: ValueListenableBuilder<ServerWait>(
+            valueListenable: serverWait,
+            builder: (context, wait, _) => Material(
+              type: MaterialType.transparency,
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                switchInCurve: Curves.easeInOutCubic,
+                switchOutCurve: Curves.easeInOutCubic,
+                transitionBuilder: (child, animation) => SlideTransition(
+                  position: Tween(
+                    begin: const Offset(0, -0.25),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
                 child: switch (wait) {
-                  ServerWait.none => const SizedBox.shrink(),
+                  ServerWait.none => const SizedBox(width: double.infinity),
                   ServerWait.waking => const _Banner(wakingMessage),
                   ServerWait.slow => const _Banner(slowMessage),
                 },
@@ -57,7 +71,8 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final style = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(fontWeight: FontWeight.w600);
     return Padding(
       key: ServerWakeBanner.bannerKey,
       padding: const EdgeInsets.fromLTRB(
@@ -81,21 +96,15 @@ class _Banner extends StatelessWidget {
               vertical: AppSpacing.sm + AppSpacing.xs,
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
+                FirstLineIcon(
                   Icons.hourglass_top_rounded,
-                  size: 20,
                   color: AppColors.primary,
+                  style: style,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    message,
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+                Expanded(child: Text(message, style: style)),
               ],
             ),
           ),
