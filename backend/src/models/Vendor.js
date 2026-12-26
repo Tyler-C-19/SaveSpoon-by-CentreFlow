@@ -40,6 +40,9 @@ const vendorSchema = new mongoose.Schema(
     photos: { type: [stallPhotoSchema], default: [] },
     // Every stall takes Pay at Pickup; card payments are the vendor's choice.
     acceptsCard: { type: Boolean, default: false },
+    // Kept up to date from customers' ratings of collected orders.
+    ratingAverage: { type: Number, min: 1, max: 5 },
+    ratingCount: { type: Number, min: 0 },
   },
   { timestamps: true }
 );

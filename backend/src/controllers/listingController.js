@@ -30,6 +30,7 @@ const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
 const sales = require('../services/salesInsightsService');
 const repeats = require('../services/listingRepeatService');
+const { stallRating } = require('../services/ratingService');
 const { onSaleFilter } = require('../services/onSale');
 const { removedBody, isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 
@@ -497,6 +498,7 @@ const publicStall = (vendor, owner) => ({
   location: vendor.location?.coordinates,
   placeId: vendor.placeId,
   photos: stallPhotos.publicPhotos(vendor),
+  ...stallRating(vendor),
 });
 
 // The items on sale that sold most in the last 30 days (sales records plus each listing's

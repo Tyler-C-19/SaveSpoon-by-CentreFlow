@@ -6,6 +6,7 @@ const Order = require('../models/Order');
 const notifications = require('./notificationService');
 const { withPickupCodes } = require('./pickupCodeService');
 const { onSaleFilter } = require('./onSale');
+const { rateUntil } = require('./ratingService');
 
 const LISTING_GONE = 'LISTING_GONE';
 const SOLD_OUT = 'SOLD_OUT';
@@ -144,7 +145,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category imageThumbUrl stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason cancelNote confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
+const ORDER_FIELDS = 'itemName category imageThumbUrl stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason cancelNote confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4 completedAt rating';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -189,6 +190,7 @@ function publicBundleKey(key) {
 function shownOrder(order) {
   const shown = { _id: order._id, listingId: order.listing };
   for (const field of SHOWN_FIELDS) if (order[field] !== undefined) shown[field] = order[field];
+  shown.rateUntil = rateUntil(order);
   return shown;
 }
 
@@ -510,6 +512,7 @@ async function withCancelInfo(found, customer, now = new Date()) {
     ...shown,
     listingId: listing,
     cancelUntil: until,
+    rateUntil: rateUntil(order),
     checkoutOrders,
     sameQrOrders,
     otherCancellable: checkoutOrders.filter((other) => other.canCancel).length,

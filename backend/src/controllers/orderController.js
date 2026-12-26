@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Vendor = require('../models/Vendor');
 const orderService = require('../services/orderService');
+const ratingService = require('../services/ratingService');
 const vendorOrderService = require('../services/vendorOrderService');
 const notifications = require('../services/notificationService');
 const { isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
@@ -145,6 +146,23 @@ async function setArrival(req, res) {
   }
   if (result.problem) return sendProblem(res, result.problem);
   return res.json({ order: result.order, arrivalSavesLeft: result.arrivalSavesLeft, alsoSet: result.alsoSet ?? [] });
+}
+
+const RATING_FAILED = "We couldn't save your rating. Please try again.";
+
+async function rateOrder(req, res) {
+  const { stars } = req.body ?? {};
+  if (!ratingService.isStars(stars)) return res.status(400).json({ error: ratingService.STARS_ERROR });
+
+  let result;
+  try {
+    result = await ratingService.rateOrder({ customer: req.user._id, orderId: req.params.id, stars });
+  } catch (err) {
+    console.error('Saving a rating failed:', err.message);
+    return res.status(500).json({ error: RATING_FAILED });
+  }
+  if (result.problem) return sendProblem(res, result.problem);
+  return res.json(result);
 }
 
 const NO_STALL = 'Set up your stall to see its orders.';
@@ -303,6 +321,7 @@ module.exports = {
   getOrderAgain,
   cancelOrder,
   setArrival,
+  rateOrder,
   listVendorOrders,
   getVendorSummary,
   getVendorOrder,
