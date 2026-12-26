@@ -28,6 +28,7 @@ import '../widgets/order_card.dart';
 import '../widgets/order_fields.dart';
 import '../widgets/order_status_chip.dart';
 import '../widgets/pickup_qr.dart';
+import '../widgets/stall_rating_box.dart';
 import 'order_cancelled_page.dart';
 import 'order_details_page.dart';
 
@@ -278,6 +279,7 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
               },
               onCancel: _cancel,
               onSetArrival: _setArrival,
+              onRated: _load,
             )
           : Center(
               child: error == null
@@ -303,6 +305,7 @@ class _BundleBody extends StatelessWidget {
     required this.onPick,
     required this.onCancel,
     required this.onSetArrival,
+    required this.onRated,
   });
 
   final OrderBundle bundle;
@@ -316,12 +319,14 @@ class _BundleBody extends StatelessWidget {
   final bool collectedLive;
   final void Function(List<Order>) onCancel;
   final void Function(Order) onSetArrival;
+  final VoidCallback onRated;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
     final lead = bundle.lead;
+    final rateOrder = bundle.rateOrder;
     final qrOrder = bundle.qrOrderAt(now);
     final payment = bundle.paymentOrder;
     final placed = bundle.placedAt;
@@ -431,6 +436,32 @@ class _BundleBody extends StatelessWidget {
                 )
               : const SizedBox(
                   key: ValueKey('pickup-qr-none'),
+                  width: double.infinity,
+                ),
+        ),
+        // One rating for the visit, once an item is collected.
+        FoldSwitcher(
+          child:
+              rateOrder != null &&
+                  showsStallRating(
+                    rating: bundle.rating,
+                    rateUntil: bundle.rateUntil,
+                    now: now,
+                  )
+              ? Padding(
+                  key: const ValueKey('stall-rating-shown'),
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: StallRatingBox(
+                    key: const ValueKey('bundle-stall-rating'),
+                    orderId: rateOrder.id,
+                    stallName: bundle.stallName,
+                    rating: bundle.rating,
+                    rateUntil: bundle.rateUntil,
+                    onRated: (_) => onRated(),
+                  ),
+                )
+              : const SizedBox(
+                  key: ValueKey('stall-rating-none'),
                   width: double.infinity,
                 ),
         ),

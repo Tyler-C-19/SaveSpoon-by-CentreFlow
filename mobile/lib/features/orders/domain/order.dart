@@ -123,6 +123,8 @@ class Order {
     this.cardBrand,
     this.cardLast4,
     this.listingId,
+    this.rating,
+    this.rateUntil,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
@@ -164,6 +166,8 @@ class Order {
     cardBrand: json['cardBrand'] as String?,
     cardLast4: json['cardLast4'] as String?,
     listingId: json['listingId'] as String?,
+    rating: json['rating'] as int?,
+    rateUntil: _date(json['rateUntil']),
   );
 
   static DateTime? _date(Object? value) =>
@@ -218,6 +222,10 @@ class Order {
   final DateTime? refundedAt;
   // The listing the order was for, to open its stall.
   final String? listingId;
+  // The customer's stars for the stall, once rated.
+  final int? rating;
+  // Until when the stars can be given; null when never.
+  final DateTime? rateUntil;
 
   // "Card Declined", "Payment Timed Out" or "Incomplete Payment".
   String get paymentFailureText => paymentFailureLabel(paymentFailure);
@@ -292,6 +300,45 @@ class Order {
     cardBrand: cardBrand,
     cardLast4: cardLast4,
     listingId: listingId,
+    rating: rating,
+    rateUntil: rateUntil,
+  );
+
+  Order withRating(int stars) => Order(
+    id: id,
+    itemName: itemName,
+    stallName: stallName,
+    quantity: quantity,
+    totalPrice: totalPrice,
+    pickupStart: pickupStart,
+    pickupEnd: pickupEnd,
+    status: status,
+    unitPrice: unitPrice,
+    createdAt: createdAt,
+    checkoutId: checkoutId,
+    cancelledAt: cancelledAt,
+    cancelUntil: cancelUntil,
+    otherCancellable: otherCancellable,
+    checkoutOrders: checkoutOrders,
+    pickupAddress: pickupAddress,
+    category: category,
+    imageThumbUrl: imageThumbUrl,
+    cancelledBy: cancelledBy,
+    cancelReason: cancelReason,
+    cancelNote: cancelNote,
+    arriveAround: arriveAround,
+    arrivalSavesLeft: arrivalSavesLeft,
+    pickupCode: pickupCode,
+    sameQrItems: sameQrItems,
+    paymentMethod: paymentMethod,
+    paymentStatus: paymentStatus,
+    paymentFailure: paymentFailure,
+    refundedAt: refundedAt,
+    cardBrand: cardBrand,
+    cardLast4: cardLast4,
+    listingId: listingId,
+    rating: stars,
+    rateUntil: rateUntil,
   );
 
   bool canCancelAt(DateTime now) {

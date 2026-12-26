@@ -410,10 +410,13 @@ void main() {
       size: const Size(400, 700),
     );
     final list = find.byType(Scrollable).first;
-    await tester.drag(list, const Offset(0, -2000));
-    await tester.pumpAndSettle();
+    // Twice: the list only knows its full length once it has laid it out.
+    for (var i = 0; i < 2; i++) {
+      await tester.drag(list, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+    }
     final scroll = tester.state<ScrollableState>(list).position;
-    expect(scroll.pixels, greaterThan(0));
+    expect(scroll.pixels, scroll.maxScrollExtent);
 
     latest = _order(status: 'cancelled', code: null);
     await tester.pump(AutoRefresh.interval);
