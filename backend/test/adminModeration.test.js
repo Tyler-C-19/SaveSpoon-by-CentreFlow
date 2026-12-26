@@ -53,6 +53,7 @@ function quietSideEffects() {
   mock.method(pushService, 'sendToTokens', async (tokens, message) => { pushes.push([tokens, message]); return []; });
   const sent = [];
   mock.method(notificationService, 'inBackground', (task) => task());
+  mock.method(notificationService, 'listingsChanged', async () => {});
   mock.method(notificationService, 'deliver', async (entries) => { sent.push(...entries); return entries; });
   const actions = [];
   mock.method(AdminAction, 'create', async (entry) => { actions.push(entry); return entry; });
@@ -392,6 +393,16 @@ test('restoring a listing puts back the status it had and tells the vendor', asy
 
   const again = await call(`/api/admin/listings/${LISTING_ID}/restore`, { method: 'POST', token, body: {} });
   assert.equal(again.status, 409);
+});
+
+test('removing or restoring a listing tells every app to drop or show it at once', async () => {
+  const { token } = mockListing();
+  const changes = mock.method(notificationService, 'listingsChanged', async () => {});
+
+  await call(`/api/admin/listings/${LISTING_ID}/remove`, { method: 'POST', token, body: { reason: 'duplicate' } });
+  await call(`/api/admin/listings/${LISTING_ID}/restore`, { method: 'POST', token, body: {} });
+
+  assert.equal(changes.mock.callCount(), 2);
 });
 
 test('a listing removed before its old status was kept comes back turned off', async () => {

@@ -151,6 +151,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (item.type == NotificationType.accountNotice) {
       return showAccountNoticeSheet(context, item);
     }
+    if (item.type == NotificationType.reportUpdate) return;
     await openNotification(context, item.link, widget.role);
   }
 
@@ -310,6 +311,7 @@ IconData _iconFor(NotificationType type) => switch (type) {
   NotificationType.listingRemoved => Icons.block_outlined,
   NotificationType.listingRestored => Icons.restore,
   NotificationType.accountNotice => Icons.gavel,
+  NotificationType.reportUpdate => Icons.flag_outlined,
   NotificationType.other => Icons.notifications_outlined,
 };
 

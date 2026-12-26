@@ -14,6 +14,7 @@ import 'package:savespoon/features/listings/data/recent_searches.dart';
 import 'package:savespoon/features/listings/data/saved_filters.dart';
 import 'package:savespoon/features/listings/presentation/pages/search_page.dart';
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
+import 'package:savespoon/features/orders/presentation/widgets/list_change.dart';
 import 'package:savespoon/features/listings/presentation/widgets/category_picker.dart';
 import 'package:savespoon/features/listings/presentation/widgets/search_result_row.dart';
 
@@ -613,6 +614,101 @@ void main() {
 
     expect(server.searches.length, 2);
     expect(find.text('Just added'), findsOneWidget);
+  });
+
+  testWidgets('a result gone on return folds away before it is removed', (
+    tester,
+  ) async {
+    final server = _Server(
+      results: [
+        _listing(id: 'abc', title: 'Removed'),
+        _listing(id: 'def', title: 'Staying'),
+      ],
+    );
+    final router = await _pump(tester, server);
+    await _type(tester, 'mee');
+
+    await tester.tap(find.byKey(const ValueKey('search-result-abc')));
+    await tester.pumpAndSettle();
+    server.results = [_listing(id: 'def', title: 'Staying')];
+    router.pop();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Removed'), findsOneWidget);
+    final folding = tester.widget<ListChange>(
+      find.ancestor(
+        of: find.text('Removed'),
+        matching: find.byType(ListChange),
+      ),
+    );
+    expect(folding.leaving, isTrue);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Removed'), findsNothing);
+    expect(find.text('Staying'), findsOneWidget);
+  });
+
+  testWidgets('a listing change folds a gone result away and grows a new one', (
+    tester,
+  ) async {
+    final server = _Server(
+      results: [
+        _listing(id: 'abc', title: 'Removed'),
+        _listing(id: 'def', title: 'Staying'),
+      ],
+    );
+    await _pump(tester, server);
+    await _type(tester, 'mee');
+
+    server.results = [
+      _listing(id: 'def', title: 'Staying'),
+      _listing(id: 'ghi', title: 'Restored'),
+    ];
+    tester
+        .element(find.byType(SearchPage))
+        .read<ListingChanges>()
+        .markChanged();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Removed'), findsOneWidget);
+    expect(find.text('Restored'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Removed'), findsNothing);
+    expect(find.text('Restored'), findsOneWidget);
+  });
+
+  testWidgets('the only result folding away eases the message in, and it '
+      'folds away again when the result comes back', (tester) async {
+    final server = _Server(
+      results: [_listing(id: 'abc', title: 'Mee Rebus')],
+    );
+    await _pump(tester, server);
+    await _type(tester, 'mee');
+    final changes = tester
+        .element(find.byType(SearchPage))
+        .read<ListingChanges>();
+
+    server.results = [];
+    changes.markChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('Mee Rebus'), findsNothing);
+    expect(find.text("No results for 'mee'"), findsOneWidget);
+
+    server.results = [_listing(id: 'abc', title: 'Mee Rebus')];
+    changes.markChanged();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Mee Rebus'), findsOneWidget);
+    expect(find.text("No results for 'mee'"), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text("No results for 'mee'"), findsNothing);
+    expect(find.text('Mee Rebus'), findsOneWidget);
   });
 
   testWidgets('pull to refresh searches again', (tester) async {

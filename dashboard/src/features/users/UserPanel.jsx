@@ -9,6 +9,7 @@ import ModerationHistory from '../moderation/ModerationHistory'
 import { Avatar } from '../moderation/Pictures'
 import { ROLE_LABELS, activeOrdersText, orderCountsText, plural, scheduledSuspensionNote } from '../moderation/moderation'
 import usePanelScrollLock from '../moderation/usePanelScrollLock'
+import UserNoShows from '../reports/UserNoShows'
 import useLiveRefresh, { FULL_REFRESH_MS } from '../vendors/useLiveRefresh'
 import { Swap } from '../vendors/VendorList'
 import { formatDate, formatDateTime } from '../vendors/verification'
@@ -202,6 +203,7 @@ export default function UserPanel({ id, onClose, onChanged }) {
                   <dd>{orderCountsText(user.role, counts)}</dd>
                 </div>
               )}
+              {user.role === 'customer' && <UserNoShows customerId={user.id} />}
             </dl>
 
             <ModerationHistory history={data.history} emptyText="No suspensions yet." />

@@ -92,6 +92,12 @@ const PATHS = {
       <circle cx="8" cy="8" r="1.5" />
     </>
   ),
+  flag: (
+    <>
+      <path d="M5 21V4" />
+      <path d="M5 4h11l-2 4 2 4H5" />
+    </>
+  ),
   bag: (
     <>
       <path d="M5 8h14l-1 13H6z" />

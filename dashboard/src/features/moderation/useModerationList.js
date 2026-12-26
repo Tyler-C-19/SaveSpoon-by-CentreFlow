@@ -88,5 +88,7 @@ export default function useModerationList(base, itemsKey, { q, ...filters }) {
 
   // A new search or filter shows as loading until its first page arrives.
   const loading = state.loading || state.key !== queryKey
-  return { ...state, loading, stale: state.key !== queryKey, searching: q !== search, reload, loadMore, refreshQuietly }
+  // A new filter shows a fresh list; a new search only folds rows in and out of the one shown.
+  const filterKey = JSON.stringify({ ...JSON.parse(state.key), q: undefined })
+  return { ...state, loading, filterKey, stale: state.key !== queryKey, searching: q !== search, reload, loadMore, refreshQuietly }
 }

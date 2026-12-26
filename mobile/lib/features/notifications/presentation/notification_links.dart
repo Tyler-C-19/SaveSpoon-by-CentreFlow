@@ -36,6 +36,7 @@ String? notificationLocation(NotificationLink link, String role) {
       return role == 'vendor' ? AppRoutes.vendorProfile : null;
     // A tapped push opens the inbox, where the notice opens its details.
     case NotificationType.accountNotice:
+    case NotificationType.reportUpdate:
       return AppRoutes.notificationsFor(role);
     // Newer order updates, such as a stall confirming, open the order.
     case NotificationType.other:

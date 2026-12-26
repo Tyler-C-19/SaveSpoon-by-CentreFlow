@@ -10,6 +10,7 @@ const {
 const { activeOrderFilter } = require('./accountService');
 const { onSaleFilter, isOnSale } = require('./onSale');
 const vendorOrderService = require('./vendorOrderService');
+const notificationService = require('./notificationService');
 const {
   SUSPENDED_STATUSES, plural, noteError, countActiveOrdersOf, lastActivePickup, applyDueSuspension, suspendUser, unsuspendUser,
 } = require('./suspensionService');
@@ -293,7 +294,7 @@ function listingNotice(listing, stall, removed, reason, cancelledCount = 0) {
 }
 
 // cancelOrders: also cancel the listing's active orders. Always done for a food safety removal.
-async function removeListing({ id, admin, reasonCode, note, cancelOrders = false, now = new Date() }) {
+async function removeListing({ id, admin, reasonCode, note, cancelOrders = false, reportId, now = new Date() }) {
   const invalid = moderationReasonError(LISTING_REASONS, reasonCode, note);
   if (invalid) return { status: 400, error: invalid };
   if (!mongoose.isValidObjectId(id)) return { status: 404 };
@@ -317,11 +318,12 @@ async function removeListing({ id, admin, reasonCode, note, cancelOrders = false
   const stall = await Vendor.findById(listing.vendor).select('stallName user').lean();
   await AdminAction.create({
     targetType: 'listing', action: 'remove_listing', admin: admin._id, adminName: admin.name,
-    listing: listing._id, listingTitle: listing.title, stallName: stall?.stallName, reasonCode, reason,
+    listing: listing._id, listingTitle: listing.title, stallName: stall?.stallName, reasonCode, reason, report: reportId,
   });
   const cancelled = cancelOrders || ALWAYS_CANCEL_REASONS.includes(reasonCode)
     ? await vendorOrderService.cancelForRemovedListing({ listingId: listing._id, note: reason, now })
     : [];
+  notificationService.listingsChangedQuietly();
   return { status: 200, cancelledOrders: cancelled.length, notice: stall ? listingNotice(listing, stall, true, reason, cancelled.length) : null };
 }
 
@@ -348,6 +350,7 @@ async function restoreListing({ id, admin, note }) {
     targetType: 'listing', action: 'restore_listing', admin: admin._id, adminName: admin.name,
     listing: listing._id, listingTitle: listing.title, stallName: stall?.stallName, reason: note?.trim() || undefined,
   });
+  notificationService.listingsChangedQuietly();
   return { status: 200, notice: stall ? listingNotice(listing, stall, false) : null };
 }
 

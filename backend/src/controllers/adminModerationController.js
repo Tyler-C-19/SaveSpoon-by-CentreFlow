@@ -3,7 +3,15 @@ const moderation = require('../services/moderationService');
 const notificationService = require('../services/notificationService');
 
 const USER_NOT_FOUND = { error: "This account doesn't exist any more." };
+const BAD_REPORT = { error: 'Open the report again and retry.' };
 const LISTING_NOT_FOUND = { error: "This listing doesn't exist any more." };
+
+// The report an action was taken from, if any: undefined when none was sent, null when it isn't an ID.
+function reportIdOf(body) {
+  const { report } = body ?? {};
+  if (report === undefined || report === null || report === '') return undefined;
+  return typeof report === 'string' && mongoose.isValidObjectId(report) ? report : null;
+}
 
 function failure(res, result, notFound) {
   if (result.status === 404) return res.status(404).json(notFound);
@@ -26,7 +34,11 @@ async function userDetails(req, res) {
 function userDecision(apply) {
   return async (req, res) => {
     const { reason, note, whenOrdersEnd } = req.body ?? {};
-    const result = await apply({ id: req.params.id, admin: req.user, reasonCode: reason, note, whenOrdersEnd: whenOrdersEnd === true });
+    const reportId = reportIdOf(req.body);
+    if (reportId === null) return res.status(400).json(BAD_REPORT);
+    const result = await apply({
+      id: req.params.id, admin: req.user, reasonCode: reason, note, whenOrdersEnd: whenOrdersEnd === true, reportId,
+    });
     if (result.status !== 200) return failure(res, result, USER_NOT_FOUND);
     return res.json(await moderation.userDetails(req.params.id));
   };
@@ -52,7 +64,11 @@ async function listingDetails(req, res) {
 function listingDecision(apply) {
   return async (req, res) => {
     const { reason, note, cancelOrders } = req.body ?? {};
-    const result = await apply({ id: req.params.id, admin: req.user, reasonCode: reason, note, cancelOrders: cancelOrders === true });
+    const reportId = reportIdOf(req.body);
+    if (reportId === null) return res.status(400).json(BAD_REPORT);
+    const result = await apply({
+      id: req.params.id, admin: req.user, reasonCode: reason, note, cancelOrders: cancelOrders === true, reportId,
+    });
     if (result.status !== 200) return failure(res, result, LISTING_NOT_FOUND);
     if (result.notice) notificationService.inBackground(() => notificationService.deliver([result.notice]));
     return res.json({ ...(await moderation.listingDetails(req.params.id)), cancelledOrders: result.cancelledOrders ?? 0 });

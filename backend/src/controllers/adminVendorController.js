@@ -1,5 +1,6 @@
 const verificationService = require('../services/verificationService');
 const notificationService = require('../services/notificationService');
+const reportReviewService = require('../services/reportReviewService');
 
 const NOT_FOUND = { error: "This vendor doesn't exist any more." };
 const BAD_STATUS = 'Choose a status of all, waiting, verified or rejected.';
@@ -35,8 +36,11 @@ async function version(req, res) {
 
 // Admin to-do counts for the bell and the Overview card. Other admin pages add their own items.
 async function tasks(req, res) {
-  const vendorsWaiting = await verificationService.waitingCount();
-  res.json({ total: vendorsWaiting, items: [{ type: 'vendors_waiting', count: vendorsWaiting }] });
+  const [vendorsWaiting, reportsOpen] = await Promise.all([verificationService.waitingCount(), reportReviewService.openCount()]);
+  res.json({
+    total: vendorsWaiting + reportsOpen,
+    items: [{ type: 'vendors_waiting', count: vendorsWaiting }, { type: 'reports_open', count: reportsOpen }],
+  });
 }
 
 module.exports = {

@@ -24,6 +24,8 @@ const _listingPushes = {
 // A silent push: something on a stall's orders changed that needs no alert,
 // such as a customer's arrival time.
 const _stallOrdersChanged = 'stall_orders_changed';
+// A silent push to every customer: a listing was removed or came back.
+const _listingsChanged = 'listings_changed';
 // Pushes that change what a stall's Orders tab shows.
 const _stallOrderPushes = {'new_order', 'order_cancelled'};
 // The account type each notification type is sent to. A phone shared by a
@@ -229,6 +231,10 @@ class NotificationsController extends ChangeNotifier
       _ordersVersion++;
       _notify();
       await syncReminders();
+      return;
+    }
+    if (message.type == _listingsChanged) {
+      onListingsChanged?.call();
       return;
     }
     if (message.type == _stallOrdersChanged) {
