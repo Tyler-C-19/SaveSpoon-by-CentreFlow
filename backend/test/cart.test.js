@@ -12,7 +12,7 @@ const Vendor = require('../src/models/Vendor');
 const Order = require('../src/models/Order');
 const Cart = require('../src/models/Cart');
 const { signToken } = require('../src/services/tokenService');
-const { distanceKm } = require('../src/services/cartService');
+const { distanceKm, overLimitWarnings } = require('../src/services/cartService');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
 
@@ -108,7 +108,7 @@ test('GET /api/cart returns an empty cart without creating one', async () => {
   setUp();
   const res = await call('GET', '/api/cart', token);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.cart, { items: [], total: 0, warnings: [] });
+  assert.deepEqual(res.body.cart, { items: [], total: 0, warnings: [], maxItems: 10 });
   assert.equal(Cart.findOneAndUpdate.mock.callCount(), 0);
 });
 
@@ -160,18 +160,89 @@ test('adding when the cart already has every one left says so', async () => {
   assert.equal(res.body.message, 'Your cart already has all 5 Nasi Lemak left.');
 });
 
-test('adding stops at 20 different items', async () => {
+test('a cart holds up to 10 items, counting quantities', async () => {
   const customer = makeUser('customer');
   const token = signedInAs(customer);
   const vendor = vendorDoc();
   const listing = listingDoc(vendor);
-  const others = Array.from({ length: 20 }, () => ({ listing: listingDoc(vendor) }));
+  const inCart = listingDoc(vendor);
+  setUp({ cart: cartDoc(customer, [{ listing: inCart, quantity: 8 }]), listings: [listing, inCart], vendors: [vendor] });
+
+  const tooMany = await call('POST', '/api/cart/items', token, { listingId: String(listing._id), quantity: 3 });
+  assert.equal(tooMany.status, 400);
+  assert.equal(tooMany.body.code, 'CART_FULL');
+  assert.equal(tooMany.body.room, 2);
+  assert.equal(tooMany.body.error, 'Your cart holds up to 10 items. You can add 2 more.');
+
+  const fits = await call('POST', '/api/cart/items', token, { listingId: String(listing._id), quantity: 2 });
+  assert.equal(fits.status, 200);
+  assert.equal(fits.body.cart.maxItems, 10);
+});
+
+test('a full cart says to remove something first', async () => {
+  const customer = makeUser('customer');
+  const token = signedInAs(customer);
+  const vendor = vendorDoc();
+  const listing = listingDoc(vendor);
+  const others = Array.from({ length: 5 }, () => ({ listing: listingDoc(vendor), quantity: 2 }));
   setUp({ cart: cartDoc(customer, others), listings: [listing], vendors: [vendor] });
 
   const res = await call('POST', '/api/cart/items', token, { listingId: String(listing._id), quantity: 1 });
 
   assert.equal(res.status, 400);
-  assert.equal(res.body.error, 'Your cart is full (20 items). Remove something to add more.');
+  assert.equal(res.body.error, 'Your cart is full (10 items). Remove something to add more.');
+});
+
+test('raising a quantity stops at 10 in the cart; lowering always works', async () => {
+  const customer = makeUser('customer');
+  const token = signedInAs(customer);
+  const vendor = vendorDoc();
+  const first = listingDoc(vendor);
+  const second = listingDoc(vendor);
+  const cart = cartDoc(customer, [{ listing: first, quantity: 3 }, { listing: second, quantity: 6 }]);
+  setUp({ cart, listings: [first, second], vendors: [vendor] });
+
+  const tooMany = await call('PATCH', `/api/cart/items/${first._id}`, token, { quantity: 5 });
+  assert.equal(tooMany.status, 400);
+  assert.equal(tooMany.body.error, 'Your cart holds up to 10 items. You can add 1 more.');
+  assert.equal(cart.items[0].quantity, 3);
+
+  assert.equal((await call('PATCH', `/api/cart/items/${first._id}`, token, { quantity: 4 })).status, 200);
+  assert.equal((await call('PATCH', `/api/cart/items/${second._id}`, token, { quantity: 1 })).status, 200);
+});
+
+test('a cart filled before the limit came down still saves, and says how many to remove', async () => {
+  const customer = makeUser('customer');
+  const vendor = vendorDoc();
+  const twelve = cartDoc(customer, Array.from({ length: 12 }, () => ({ listing: listingDoc(vendor), quantity: 3 })));
+  const twentyOne = cartDoc(customer, Array.from({ length: 21 }, () => ({ listing: listingDoc(vendor) })));
+
+  assert.equal(Cart.MAX_CART_ITEMS, 10);
+  assert.equal(twelve.validateSync(), undefined);
+  assert.ok(twentyOne.validateSync());
+  assert.deepEqual(overLimitWarnings(10), []);
+  assert.deepEqual(overLimitWarnings(11), [
+    'Carts now hold up to 10 items. You can still check out, or remove 1 item to add more.',
+  ]);
+  assert.match(overLimitWarnings(14)[0], /remove 4 items to add more/);
+});
+
+test('a cart of more than 10 shows the note and still lowers a quantity', async () => {
+  const customer = makeUser('customer');
+  const token = signedInAs(customer);
+  const vendor = vendorDoc();
+  const listings = Array.from({ length: 4 }, () => listingDoc(vendor));
+  const cart = cartDoc(customer, listings.map((listing) => ({ listing, quantity: 3 })));
+  setUp({ cart, listings, vendors: [vendor] });
+
+  const view = await call('GET', '/api/cart', token);
+  assert.equal(view.status, 200);
+  assert.match(view.body.cart.warnings[0], /^Carts now hold up to 10 items\. You can still check out, or remove 2 items/);
+
+  const lower = await call('PATCH', `/api/cart/items/${listings[0]._id}`, token, { quantity: 2 });
+  assert.equal(lower.status, 200);
+  const more = await call('PATCH', `/api/cart/items/${listings[0]._id}`, token, { quantity: 3 });
+  assert.equal(more.status, 400);
 });
 
 test('adding more of an item already in the cart says how many there are now', async () => {

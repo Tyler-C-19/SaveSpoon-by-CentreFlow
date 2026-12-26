@@ -74,24 +74,50 @@ class ActionPill extends StatelessWidget {
 }
 
 // Text with its button at the right end of the same line, or on its own line
-// at the right when both don't fit.
+// at the right when both don't fit. With [onTextTap] the text is a link too,
+// in the brand colour with an arrow after it.
 class TextWithAction extends StatelessWidget {
   const TextWithAction({
     super.key,
     required this.text,
     this.style,
     this.action,
+    this.onTextTap,
   });
+
+  static const double _arrowSize = 18;
 
   final String text;
   final TextStyle? style;
   final ActionPill? action;
+  final VoidCallback? onTextTap;
 
   @override
   Widget build(BuildContext context) {
     final action = this.action;
-    final label = Text(text, style: style);
-    if (action == null) return label;
+    final onTextTap = this.onTextTap;
+    final primary = Theme.of(context).colorScheme.primary;
+    final label = onTextTap == null
+        ? Text(text, style: style)
+        : InkWell(
+            key: const ValueKey('text-with-action-link'),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            onTap: onTextTap,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(text, style: style?.copyWith(color: primary)),
+                ),
+                Icon(Icons.chevron_right, size: _arrowSize, color: primary),
+              ],
+            ),
+          );
+    if (action == null) {
+      return onTextTap == null
+          ? label
+          : Align(alignment: Alignment.centerLeft, child: label);
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -106,14 +132,17 @@ class TextWithAction extends StatelessWidget {
         )..layout();
         final textWidth = painter.width;
         painter.dispose();
+        final arrow = onTextTap == null ? 0 : _arrowSize;
         final fits =
-            textWidth + AppSpacing.sm + action.widthIn(context) <=
+            textWidth + arrow + AppSpacing.sm + action.widthIn(context) <=
             constraints.maxWidth;
 
         if (fits) {
           return Row(
             children: [
-              Expanded(child: label),
+              Expanded(
+                child: Align(alignment: Alignment.centerLeft, child: label),
+              ),
               const SizedBox(width: AppSpacing.sm),
               action,
             ],
@@ -122,7 +151,7 @@ class TextWithAction extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            label,
+            Align(alignment: Alignment.centerLeft, child: label),
             const SizedBox(height: AppSpacing.xs),
             Align(alignment: Alignment.centerRight, child: action),
           ],

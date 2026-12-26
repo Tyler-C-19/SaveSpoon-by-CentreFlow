@@ -7,6 +7,7 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../../orders/data/order_repository.dart';
+import '../../../sales/domain/sales_summary.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../providers/listing_changes.dart';
@@ -477,6 +478,7 @@ class _CustomerHomePageState extends State<CustomerHomePage>
   }
 }
 
+// The first name only: the full name can be long, and Profile shows it.
 class _Greeting extends StatelessWidget {
   const _Greeting({required this.name});
 
@@ -486,7 +488,7 @@ class _Greeting extends StatelessWidget {
     text: lead,
     children: [
       TextSpan(
-        text: name,
+        text: firstNameOf(name),
         style: TextStyle(color: Theme.of(context).colorScheme.primary),
       ),
     ],

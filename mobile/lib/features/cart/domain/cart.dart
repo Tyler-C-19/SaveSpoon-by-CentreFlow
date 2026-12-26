@@ -76,7 +76,11 @@ class Cart {
     required this.warnings,
     this.cardAvailable = false,
     this.cardNote,
+    this.maxItems = defaultMaxItems,
   });
+
+  // The server's limit before it says otherwise.
+  static const int defaultMaxItems = 10;
 
   factory Cart.fromJson(Map<String, dynamic> json) => Cart(
     items: [
@@ -87,6 +91,7 @@ class Cart {
     warnings: [for (final item in json['warnings'] as List) item as String],
     cardAvailable: json['cardAvailable'] == true,
     cardNote: json['cardNote'] as String?,
+    maxItems: json['maxItems'] as int? ?? defaultMaxItems,
   );
 
   final List<CartItem> items;
@@ -96,6 +101,17 @@ class Cart {
   // total is at least RM 2.00. Otherwise [cardNote] says why not.
   final bool cardAvailable;
   final String? cardNote;
+  // The most the cart holds, counting each item's quantity.
+  final int maxItems;
+
+  int get quantityTotal => items.fold(0, (sum, item) => sum + item.quantity);
+
+  // How high [item]'s quantity can go before the cart is full; never below
+  // what it has now, so a cart filled before the limit can still go down.
+  int maxQuantityOf(CartItem item) {
+    final room = maxItems - quantityTotal;
+    return room > 0 ? item.quantity + room : item.quantity;
+  }
 
   List<CartItem> get availableItems => [
     for (final item in items)
