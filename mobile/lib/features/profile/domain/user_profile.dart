@@ -1,5 +1,6 @@
 import '../../auth/domain/auth_user.dart';
 import '../../seller_profile/domain/vendor_profile.dart';
+import 'food_prefs.dart';
 import 'photo_crop.dart';
 
 class UserProfile {
@@ -12,6 +13,7 @@ class UserProfile {
     this.isGoogleLinked = false,
     this.lockedUntil,
     this.vendor,
+    this.foodPrefs = FoodPrefs.none,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -27,6 +29,7 @@ class UserProfile {
       vendor: vendor is Map<String, dynamic>
           ? VendorProfile.fromJson(vendor)
           : null,
+      foodPrefs: FoodPrefs.fromJson(json['foodPrefs']),
     );
   }
 
@@ -42,6 +45,7 @@ class UserProfile {
   // Set while too many wrong password tries block password actions.
   final DateTime? lockedUntil;
   final VendorProfile? vendor;
+  final FoodPrefs foodPrefs;
 
   bool get canChangeEmail => hasPassword && !isGoogleLinked;
 

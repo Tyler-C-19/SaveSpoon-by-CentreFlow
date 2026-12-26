@@ -24,6 +24,9 @@ import 'package:savespoon/features/profile/presentation/pages/edit_details_page.
 import 'package:savespoon/features/profile/presentation/pages/edit_picture_page.dart';
 import 'package:savespoon/features/profile/presentation/widgets/picture_framer.dart';
 import 'package:savespoon/features/profile/presentation/widgets/delete_account_flow.dart';
+import 'package:savespoon/features/profile/domain/food_prefs.dart';
+import 'package:savespoon/features/auth/presentation/widgets/terms_links.dart';
+import 'package:savespoon/features/profile/presentation/pages/food_prefs_page.dart';
 import 'package:savespoon/features/profile/presentation/widgets/location_change_dialog.dart';
 import 'package:savespoon/features/profile/presentation/widgets/profile_avatar.dart';
 import 'package:savespoon/features/seller_profile/data/location_service.dart';
@@ -86,6 +89,8 @@ class FakeServer {
   final bool isGoogleLinked;
   bool photoUploads = true;
   bool profileDown = false;
+  bool foodPrefsDown = false;
+  Map<String, dynamic> foodPrefs = {'halalOnly': false, 'avoid': <String>[]};
   // When set, reading the profile waits for it, to see the page while it loads.
   Completer<void>? profileGate;
   String? lockedUntil;
@@ -106,6 +111,7 @@ class FakeServer {
     'lockedUntil': ?lockedUntil,
     ...photo,
     if (role == 'vendor') 'vendor': vendorJson,
+    'foodPrefs': foodPrefs,
   };
 
   Future<http.Response> handle(http.Request request) async {
@@ -118,6 +124,13 @@ class FakeServer {
 
     if (path == '/api/auth/me') return jsonResponse({'user': user});
     if (path == '/api/users/me/summary') return jsonResponse(summary);
+    if (path == '/api/users/me/food-preferences' && request.method == 'PUT') {
+      if (foodPrefsDown) {
+        return jsonResponse({'error': "Couldn't save. Try again."}, 500);
+      }
+      foodPrefs = {...body as Map<String, dynamic>};
+      return jsonResponse({'foodPrefs': foodPrefs});
+    }
     if (path == '/api/users/me' && request.method == 'GET') {
       if (profileDown) return http.Response('<html>Unavailable</html>', 503);
       await profileGate?.future;
@@ -1499,5 +1512,190 @@ void main() {
     platform.taps.add(verified);
     await pumpEventQueue();
     expect(controller.takePendingLink()?.type, NotificationType.verification);
+  });
+
+  group('food preferences', () {
+    Finder value(String key) => find.descendant(
+      of: find.byKey(ValueKey('food-prefs-$key-value')),
+      matching: find.byType(Text),
+    );
+
+    Future<void> openPage(WidgetTester tester) async {
+      final edit = find.byTooltip('Edit food preferences');
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+    }
+
+    Finder saveButton() => find.descendant(
+      of: find.byKey(const ValueKey('food-prefs-save')),
+      matching: find.byType(FilledButton),
+    );
+
+    testWidgets('a customer sees their preferences, empty at first', (
+      tester,
+    ) async {
+      await openProfile(tester, FakeServer());
+
+      expect(find.text('Food Preferences'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+      expect(tester.widget<Text>(value('avoid').last).data, 'None');
+      expect(find.text(foodPrefsNote), findsNothing);
+    });
+
+    testWidgets('a vendor has no food preferences', (tester) async {
+      await openProfile(tester, FakeServer(role: 'vendor'));
+      expect(find.text('Food Preferences'), findsNothing);
+    });
+
+    testWidgets('saved preferences show in list order', (tester) async {
+      final server = FakeServer()
+        ..foodPrefs = {
+          'halalOnly': true,
+          'avoid': ['peanut', 'egg', 'unknown'],
+        };
+      await openProfile(tester, server);
+
+      expect(tester.widget<Text>(value('halal').last).data, 'Yes');
+      expect(tester.widget<Text>(value('avoid').last).data, 'Egg, Peanut');
+    });
+
+    testWidgets('the pencil opens its own page, which saves the choices', (
+      tester,
+    ) async {
+      final server = FakeServer();
+      await openProfile(tester, server);
+      await openPage(tester);
+
+      expect(find.byType(FoodPrefsPage), findsOneWidget);
+      expect(tester.widget<FilledButton>(saveButton()).onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.tap(find.byKey(const ValueKey('food-prefs-avoid-peanut')));
+      await tester.tap(find.byKey(const ValueKey('food-prefs-avoid-egg')));
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      final sent = server.last('PUT', '/api/users/me/food-preferences')!;
+      expect(jsonDecode(sent.body), {
+        'halalOnly': true,
+        'avoid': ['egg', 'peanut'],
+      });
+      expect(find.byType(FoodPrefsPage), findsNothing);
+      expect(find.text(FoodPrefsPage.doneMessage), findsOneWidget);
+      expect(tester.widget<Text>(value('halal').last).data, 'Yes');
+      expect(tester.widget<Text>(value('avoid').last).data, 'Egg, Peanut');
+    });
+
+    testWidgets('only the changed words animate, never the label or icon', (
+      tester,
+    ) async {
+      await openProfile(tester, FakeServer());
+      await openPage(tester);
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.pump();
+      await tester.tap(saveButton());
+
+      Finder moving(Finder of) =>
+          find.ancestor(of: of, matching: find.byType(SizeTransition));
+      var folded = false;
+      for (var i = 0; i < 40 && !folded; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.byType(FoodPrefsPage).evaluate().isNotEmpty) continue;
+        folded = moving(find.text('Yes')).evaluate().isNotEmpty;
+        if (folded) {
+          expect(moving(find.text('Halal only')), findsNothing);
+          expect(moving(find.byIcon(Icons.restaurant_outlined)), findsNothing);
+        }
+      }
+      expect(folded, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('No'), findsNothing);
+    });
+
+    testWidgets('the page says who sees them and links the Privacy Policy', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      final original = openWebPage;
+      openWebPage = (uri) async {
+        opened.add(uri);
+        return false;
+      };
+      addTearDown(() => openWebPage = original);
+      await openProfile(tester, FakeServer());
+      await openPage(tester);
+
+      expect(find.text(foodPrefsNote), findsOneWidget);
+      expect(find.text('Read our '), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('food-prefs-privacy')),
+          matching: find.text('Privacy Policy'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('food-prefs-privacy')));
+      await tester.pump();
+      expect(opened, [privacyUri]);
+      expect(find.text(websiteFailed), findsOneWidget);
+    });
+
+    testWidgets('a failed save keeps the page open with the error', (
+      tester,
+    ) async {
+      final server = FakeServer()..foodPrefsDown = true;
+      await openProfile(tester, server);
+      await openPage(tester);
+
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FoodPrefsPage), findsOneWidget);
+      expect(find.text("Couldn't save. Try again."), findsOneWidget);
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('food-prefs-halal')),
+            )
+            .value,
+        isTrue,
+      );
+    });
+
+    testWidgets('opened without preferences, the page loads them first', (
+      tester,
+    ) async {
+      final server = FakeServer()
+        ..foodPrefs = {
+          'halalOnly': false,
+          'avoid': ['milk'],
+        };
+      await pumpAlone(tester, server, const FoodPrefsPage());
+
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('food-prefs-avoid-milk')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.widget<FilledButton>(saveButton()).onPressed, isNull);
+    });
+
+    test('preferences from the server keep only known allergens', () {
+      final prefs = FoodPrefs.fromJson({
+        'halalOnly': true,
+        'avoid': ['sesame', 'milk', 'pizza', 3],
+      });
+      expect(prefs.avoid, ['milk', 'sesame']);
+      expect(prefs.avoidLabel, 'Milk, Sesame');
+      expect(FoodPrefs.fromJson(null), FoodPrefs.none);
+      expect(FoodPrefs.none.isEmpty, isTrue);
+    });
   });
 }

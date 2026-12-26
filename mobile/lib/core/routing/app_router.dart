@@ -31,9 +31,11 @@ import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
 import '../../features/orders/presentation/pages/order_route_page.dart';
 import '../../features/orders/presentation/pages/orders_page.dart';
+import '../../features/profile/domain/food_prefs.dart';
 import '../../features/profile/domain/user_profile.dart';
 import '../../features/profile/presentation/pages/change_password_page.dart';
 import '../../features/profile/presentation/pages/edit_details_page.dart';
+import '../../features/profile/presentation/pages/food_prefs_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/profile/presentation/widgets/location_change_dialog.dart';
 import '../../features/seller_profile/domain/vendor_profile.dart';
@@ -83,6 +85,8 @@ abstract final class AppRoutes {
 
   // My Profile > Payment, customers only.
   static const String customerProfilePayment = '/customer/profile/payment';
+  static const String customerProfileFoodPrefs =
+      '/customer/profile/food-preferences';
 
   static String profileEditFor(String role) => '/$role/profile/edit';
   static String profilePasswordFor(String role) => '/$role/profile/password';
@@ -358,6 +362,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       path: AppRoutes.customerProfilePayment,
       pageBuilder: (context, state) =>
           _slideInPage<void>(state, const PaymentSettingsPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.customerProfileFoodPrefs,
+      pageBuilder: (context, state) => _slideInPage<String>(
+        state,
+        FoodPrefsPage(current: state.extra as FoodPrefs?),
+      ),
     ),
     GoRoute(
       path: AppRoutes.vendorBusinessEdit,

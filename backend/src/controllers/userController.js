@@ -6,7 +6,7 @@ const otpService = require('../services/otpService');
 const emailService = require('../services/emailService');
 const { signToken } = require('../services/tokenService');
 const { normaliseEmail, emailError, codeError, isText } = require('../validators/authValidators');
-const { detailsError, newPasswordError } = require('../validators/userValidators');
+const { detailsError, newPasswordError, readFoodPrefs } = require('../validators/userValidators');
 
 const OTP_FIELDS = '+otpHash +otpPurpose +otpExpiresAt +otpAttempts';
 const BAD_CODE = 'That code is wrong or has expired. Request a new one.';
@@ -50,6 +50,26 @@ async function updateMe(req, res) {
   if (phone !== undefined) req.user.phone = phone.trim();
   await req.user.save();
   return res.json({ user: await profileJson(req.user) });
+}
+
+const foodPrefsOf = (user) => ({
+  halalOnly: user.foodPrefs?.halalOnly === true,
+  avoid: [...(user.foodPrefs?.avoid ?? [])],
+});
+
+async function getFoodPrefs(req, res) {
+  res.json({ foodPrefs: foodPrefsOf(req.user) });
+}
+
+async function updateFoodPrefs(req, res) {
+  const { error, prefs } = readFoodPrefs(req.body);
+  if (error) return res.status(400).json({ error });
+  const user = await User.findOneAndUpdate(
+    { _id: req.user._id },
+    { $set: { foodPrefs: prefs } },
+    { returnDocument: 'after' }
+  );
+  return res.json({ foodPrefs: foodPrefsOf(user) });
 }
 
 async function changePassword(req, res) {
@@ -169,5 +189,5 @@ async function verifyEmailChange(req, res) {
 
 module.exports = {
   getMe, updateMe, changePassword, requestEmailChange, resendEmailChange, cancelEmailChange, verifyEmailChange,
-  profileJson,
+  getFoodPrefs, updateFoodPrefs, profileJson,
 };
