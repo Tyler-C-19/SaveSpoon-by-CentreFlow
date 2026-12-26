@@ -7,6 +7,7 @@ const { query, call } = require('./testServer');
 const User = require('../src/models/User');
 const Listing = require('../src/models/Listing');
 const Favourite = require('../src/models/Favourite');
+const Vendor = require('../src/models/Vendor');
 const { signToken } = require('../src/services/tokenService');
 const { parseFilters } = require('../src/validators/searchFilters');
 
@@ -34,7 +35,7 @@ const search = (params) => call(`/api/listings/search?${params}`, { token });
 test('every filter and sort value is checked', () => {
   for (const bad of [
     { category: 'Pizza' }, { category: '' }, { category: ['Rice', 'Drinks'] }, { avoid: 'peanuts' },
-    { halal: 'true' }, { favourites: '0' }, { openNow: 'yes' }, { maxPrice: '-1' }, { maxPrice: '1000' },
+    { halal: 'true' }, { favourites: '0' }, { openNow: 'yes' }, { card: 'true' }, { maxPrice: '-1' }, { maxPrice: '1000' },
     { maxPrice: '3.555' }, { maxPrice: 'abc' }, { sort: 'distance' },
   ]) {
     assert.ok(parseFilters(bad).error, JSON.stringify(bad));
@@ -163,6 +164,28 @@ test("the Favourites filter keeps only this customer's favourites", async () => 
   assert.deepEqual(calls[0][0].$match._id, { $in: ids });
 });
 
+test('Takes Card keeps only food from stalls that take card payments, on search and the map', async () => {
+  const stalls = [new mongoose.Types.ObjectId()];
+  const distinct = mock.method(Vendor, 'distinct', async () => stalls);
+
+  const res = await search('card=1');
+  await call('/api/listings/map?card=1', { token });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(distinct.mock.calls[0].arguments, ['_id', { acceptsCard: true }]);
+  assert.deepEqual(calls[0][0].$match.vendor, { $in: stalls });
+  assert.deepEqual(calls[1][0].$match.vendor, { $in: stalls });
+  assert.equal(parseFilters({ card: '1' }).takesCard, true);
+  assert.equal(parseFilters({ card: '1' }).filtered, true);
+});
+
+test('without Takes Card the stalls are not looked up', async () => {
+  const distinct = mock.method(Vendor, 'distinct', async () => []);
+  await search('halal=1');
+  assert.equal(distinct.mock.callCount(), 0);
+  assert.equal(calls[0][0].$match.vendor, undefined);
+});
+
 test('filtered results page 20 at a time', async () => {
   Listing.aggregate.mock.mockImplementation(async (pipeline) => {
     calls.push(pipeline);
@@ -227,4 +250,26 @@ test('hasMore is false when every available favourite fits in the strip', async 
 
   assert.equal(res.body.listings.length, 6);
   assert.equal(res.body.hasMore, false);
+});
+
+test('a distance limit needs a location and keeps only food that close, on search and the map', async () => {
+  for (const bad of ['within=500', 'lat=1.564&lng=103.638&within=50', 'lat=1.564&lng=103.638&within=9000', 'lat=1.564&lng=103.638&within=abc']) {
+    assert.equal((await search(bad)).status, 400, bad);
+  }
+  assert.equal(calls.length, 0);
+
+  const res = await search('lat=1.564&lng=103.638&within=500');
+  await call('/api/listings/map?lat=1.564&lng=103.638&within=500', { token });
+
+  assert.equal(res.status, 200);
+  for (const pipeline of calls) {
+    assert.ok(pipeline.some((item) => item.$addFields?._distance), 'distance is worked out');
+    assert.ok(pipeline.some((item) => item.$match?._distance?.$lte === 500));
+  }
+  assert.equal(parseFilters({ lat: '1.564', lng: '103.638', within: '500' }).filtered, true);
+});
+
+test('without a distance limit the map never works out distances', async () => {
+  await call('/api/listings/map?lat=1.564&lng=103.638', { token });
+  assert.ok(!calls[0].some((item) => item.$addFields?._distance));
 });

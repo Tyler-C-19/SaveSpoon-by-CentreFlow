@@ -1198,6 +1198,86 @@ void main() {
     lined(pane, Icons.info_outline, 'About This Stall');
   });
 
+  group('stall names on orders and in the cart', () {
+    Future<_Server> pumpLinks(WidgetTester tester) async {
+      _setSize(tester, const Size(800, 1600));
+      final server = _Server((request) => jsonResponse(_vendor()));
+      final api = server.api;
+      await tester.pumpWidget(
+        _app(
+          ListingRepository(api),
+          api,
+          Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                CartStallHeading(
+                  stallName: 'Warung Pak Din',
+                  items: [CartItem.fromJson(_cartItem(id: 'l7'))],
+                ),
+                const StallNameLink(
+                  key: ValueKey('order-stall'),
+                  stallName: 'Kafe Cendana',
+                  listingId: 'l8',
+                ),
+                const StallNameLink(
+                  key: ValueKey('order-stall-plain'),
+                  stallName: 'Kopi Corner',
+                  listingId: null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return server;
+    }
+
+    testWidgets('the cart\'s stall heading opens the stall pane', (
+      tester,
+    ) async {
+      final server = await pumpLinks(tester);
+
+      await tester.tap(find.byKey(const ValueKey('text-with-action-link')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VendorPane), findsOneWidget);
+      expect(server.paths, contains('/api/listings/l7/vendor'));
+    });
+
+    testWidgets('an order\'s stall name opens the stall pane', (tester) async {
+      final server = await pumpLinks(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('order-stall')),
+          matching: find.byKey(const ValueKey('stall-name-link')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VendorPane), findsOneWidget);
+      expect(server.paths, contains('/api/listings/l8/vendor'));
+    });
+
+    testWidgets('without a listing the name is plain text', (tester) async {
+      await pumpLinks(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('order-stall-plain')),
+          matching: find.byType(InkWell),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('Kopi Corner', findRichText: true),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('cart', () {
     Future<void> pumpCart(
       WidgetTester tester,

@@ -59,6 +59,16 @@ function fakeOrders(rows) {
     return found;
   });
   mock.method(Order, 'findOne', async (filter) => copy(pick(filter)[0]));
+  // My Orders' bundles: a checkout's orders at one stall together.
+  mock.method(Order, 'aggregate', async ([first]) => {
+    const groups = new Map();
+    for (const row of pick(first.$match)) {
+      const key = row.checkoutId ? `${row.vendor}:${row.checkoutId}` : `order:${row._id}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(copy(row));
+    }
+    return [...groups].map(([_id, orders]) => ({ _id, orders }));
+  });
   mock.method(Order, 'exists', async (filter) => (pick(filter)[0] ? { _id: pick(filter)[0]._id } : null));
   const updateOne = mock.method(Order, 'updateOne', async (filter, update) => {
     const row = pick(filter)[0];

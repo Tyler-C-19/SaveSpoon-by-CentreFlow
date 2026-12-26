@@ -79,6 +79,7 @@ class _Server {
   Completer<void>? hold;
   bool hasMore = false;
   final List<Uri> searches = [];
+  final List<Uri> maps = [];
 
   Future<http.Response> handle(http.Request request) async {
     if (request.url.path.endsWith('/running-out')) {
@@ -86,6 +87,10 @@ class _Server {
     }
     if (request.url.path.endsWith('/vendor')) {
       return jsonResponse({'error': 'Not used here'}, 404);
+    }
+    if (request.url.path == '/api/listings/map') {
+      maps.add(request.url);
+      return jsonResponse({'stalls': []});
     }
     searches.add(request.url);
     await hold?.future;
@@ -163,7 +168,10 @@ void main() {
     await _pump(tester, server, store: _MemoryStore(['nasi']));
 
     expect(find.text('Search for Surplus Food'), findsOneWidget);
-    expect(find.text('Find meals by item, vendor or category'), findsOneWidget);
+    expect(
+      find.text('Find meals by item or vendor, or say what you want'),
+      findsOneWidget,
+    );
     expect(find.text('Search by food or vendor'), findsOneWidget);
     expect(find.text('Browse by Category'), findsOneWidget);
     expect(find.text('Recent Searches'), findsOneWidget);
@@ -736,11 +744,15 @@ void main() {
     expect(find.text('Page two item'), findsOneWidget);
   });
 
-  testWidgets('the box stops at 50 characters', (tester) async {
-    await _pump(tester, _Server());
-    await tester.enterText(_box, 'a' * 60);
+  testWidgets('the box stops at 100 characters and searches the first 50', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    await _type(tester, 'a' * 120);
 
-    expect(tester.widget<TextField>(_box).controller!.text.length, 50);
+    expect(tester.widget<TextField>(_box).controller!.text.length, 100);
+    expect(server.searches.last.queryParameters['q'], 'a' * 50);
   });
 
   test('recent searches keep the newest 6 without repeats', () {

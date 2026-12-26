@@ -678,11 +678,14 @@ class _InfoRow extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
-                Text(
-                  value,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: valueColor,
-                    fontWeight: FontWeight.w600,
+                Text.rich(
+                  highlightTomorrow(
+                    context,
+                    value,
+                    theme.textTheme.bodyMedium?.copyWith(
+                      color: valueColor,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],

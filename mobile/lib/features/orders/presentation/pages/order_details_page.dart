@@ -21,10 +21,12 @@ import '../widgets/cancel_order_dialog.dart';
 import '../widgets/collected_tick.dart';
 import '../widgets/fold_switcher.dart';
 import '../widgets/order_card.dart';
+import '../widgets/order_fields.dart';
 import '../widgets/order_status_chip.dart';
 import '../widgets/pickup_qr.dart';
 import 'order_cancelled_page.dart';
 import '../../../payments/presentation/widgets/card_brand_mark.dart';
+import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 
 class OrderDetailsPage extends StatefulWidget {
   const OrderDetailsPage({super.key, required this.orderId, this.initial});
@@ -252,7 +254,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
               qrKey: _qrKey,
               collectedLive: _collectedLive,
               arrival: _loaded && order.canSetArrivalAt(DateTime.now())
-                  ? _ArrivalField(
+                  ? ArrivalField(
                       order: order,
                       busy: _savingArrival,
                       onChange: () => _setArrival(order),
@@ -370,12 +372,12 @@ class _Details extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
-        Text(
-          order.stallName,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: AppColors.textMuted,
-          ),
+        StallNameLink(
+          stallName: order.stallName,
+          listingId: order.listingId,
+          itemName: order.itemName,
+          center: true,
+          style: theme.textTheme.bodyMedium,
         ),
         // The QR fades and folds away when the order closes while open.
         FoldSwitcher(
@@ -409,19 +411,23 @@ class _Details extends StatelessWidget {
         // if the order is cancelled while this page is open.
         FoldSwitcher(
           child: cancelled
-              ? _CancelledBox(order: order, stallReason: stallReason, now: now)
+              ? OrderCancelledBox(
+                  order: order,
+                  stallReason: stallReason,
+                  now: now,
+                )
               : KeyedSubtree(
                   key: const ValueKey('pickup-details'),
-                  child: _SectionCard(
+                  child: OrderSectionCard(
                     title: 'Pickup Details',
                     children: [
                       if (address != null)
-                        _Field(
+                        OrderField(
                           icon: Icons.location_on_outlined,
                           label: 'Address',
                           value: address,
                         ),
-                      _Field(
+                      OrderField(
                         icon: Icons.schedule,
                         label: 'Pickup Time',
                         value: pickupRangeLabel(
@@ -436,21 +442,21 @@ class _Details extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: AppSpacing.md),
-        _SectionCard(
+        OrderSectionCard(
           title: 'Order Summary',
           children: [
             // Two columns: quantity (at most 999) beside the price
             // per item, and the total beside how it was paid.
             // The card's status beside Ordered.
-            _FieldPair(
-              _Field(
+            OrderFieldPair(
+              OrderField(
                 icon: Icons.shopping_bag_outlined,
                 label: 'Quantity',
                 value: '${order.quantity}',
               ),
               unitPrice == null
                   ? null
-                  : _Field(
+                  : OrderField(
                       icon: Icons.sell_outlined,
                       label: 'Price Per Item',
                       value: compactMoneyLabel(unitPrice),
@@ -459,16 +465,16 @@ class _Details extends StatelessWidget {
             // A card payment's status has its own field, so
             // Payment below is only the card.
             if (placed != null || paidByCard)
-              _FieldPair(
+              OrderFieldPair(
                 placed == null
                     ? null
-                    : _Field(
+                    : OrderField(
                         icon: Icons.event_outlined,
                         label: 'Ordered',
                         value: orderPlacedLabel(context, placed, now: now),
                       ),
                 paidByCard
-                    ? _Field(
+                    ? OrderField(
                         key: const ValueKey('details-payment-status'),
                         icon: Icons.verified_outlined,
                         label: 'Payment Status',
@@ -477,14 +483,14 @@ class _Details extends StatelessWidget {
                     : null,
               ),
             const Divider(height: AppSpacing.lg),
-            _FieldPair(
-              _Field(
+            OrderFieldPair(
+              OrderField(
                 icon: Icons.receipt_long_outlined,
                 label: 'Total Price',
                 value: moneyLabel(order.totalPrice),
                 highlight: true,
               ),
-              _Field(
+              OrderField(
                 key: const ValueKey('details-payment'),
                 icon: Icons.payments_outlined,
                 label: 'Payment',
@@ -524,16 +530,21 @@ class _Details extends StatelessWidget {
 
 // "Order Cancelled", who cancelled it, why and when, in one red box. A card
 // payment that failed says "Payment Failed" and what happened.
-class _CancelledBox extends StatelessWidget {
-  const _CancelledBox({
+class OrderCancelledBox extends StatelessWidget {
+  const OrderCancelledBox({
+    super.key,
     required this.order,
     required this.stallReason,
     required this.now,
+    this.smooth = false,
   });
 
   final Order order;
   final String? stallReason;
   final DateTime now;
+  // When the box changes to another order (a bundle's items), its words
+  // cross-fade and its own height glides, so the box keeps its shape.
+  final bool smooth;
 
   String? get _reason {
     if (order.cancelledBySaveSpoon) return order.cancelNote;
@@ -555,6 +566,88 @@ class _CancelledBox extends StatelessWidget {
       color: colors.onErrorContainer,
     );
 
+    final content = Row(
+      key: ValueKey('order-cancelled-content-${order.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          failed ? Icons.credit_card_off_outlined : Icons.cancel_outlined,
+          size: 22,
+          color: colors.error,
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // The date sits on the right of the title.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      failed ? 'Payment Failed' : 'Order Cancelled',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colors.onErrorContainer,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (at != null) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    // Ends at the box's right edge. A loose Flexible
+                    // alone would leave it at the start of its half of
+                    // the row.
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            orderPlacedLabel(context, at, now: now),
+                            key: const ValueKey('order-cancelled-on'),
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              if (failed) ...[
+                Text(
+                  order.paymentFailureText,
+                  key: const ValueKey('order-payment-failure'),
+                  style: text?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                Text(paymentFailedNote, style: text),
+              ] else ...[
+                Text(
+                  order.cancelledBySaveSpoon
+                      ? 'Cancelled by SaveSpoon: The listing was removed'
+                      : order.cancelledByStall
+                      ? 'Cancelled by the vendor'
+                      : 'You cancelled this order',
+                  key: const ValueKey('order-cancelled-by'),
+                  style: text,
+                ),
+                if (reason != null)
+                  Text(
+                    'Reason: $reason',
+                    key: const ValueKey('order-cancelled-reason'),
+                    style: text,
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Container(
       key: const ValueKey('order-cancelled-box'),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -562,86 +655,32 @@ class _CancelledBox extends StatelessWidget {
         color: colors.errorContainer,
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            failed ? Icons.credit_card_off_outlined : Icons.cancel_outlined,
-            size: 22,
-            color: colors.error,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // The date sits on the right of the title.
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        failed ? 'Payment Failed' : 'Order Cancelled',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: colors.onErrorContainer,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    if (at != null) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      // Ends at the box's right edge. A loose Flexible
-                      // alone would leave it at the start of its half of
-                      // the row.
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              orderPlacedLabel(context, at, now: now),
-                              key: const ValueKey('order-cancelled-on'),
-                              textAlign: TextAlign.end,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+      // The old words fade within the box: clipped to its gliding height
+      // the whole time, never past its edge.
+      child: smooth && !MediaQuery.disableAnimationsOf(context)
+          ? ClipRect(
+              child: AnimatedSize(
+                duration: FoldSwitcher.duration,
+                curve: Curves.easeInOut,
+                alignment: Alignment.topLeft,
+                child: AnimatedSwitcher(
+                  duration: FoldSwitcher.duration,
+                  // Sized by the new words; the old ones fade out on top and
+                  // are cut only by the box's own shrinking edge.
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.topLeft,
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final old in previous)
+                        Positioned(top: 0, left: 0, right: 0, child: old),
+                      ?current,
                     ],
-                  ],
+                  ),
+                  child: content,
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                if (failed) ...[
-                  Text(
-                    order.paymentFailureText,
-                    key: const ValueKey('order-payment-failure'),
-                    style: text?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  Text(paymentFailedNote, style: text),
-                ] else ...[
-                  Text(
-                    order.cancelledBySaveSpoon
-                        ? 'Cancelled by SaveSpoon: The listing was removed'
-                        : order.cancelledByStall
-                        ? 'Cancelled by the vendor'
-                        : 'You cancelled this order',
-                    key: const ValueKey('order-cancelled-by'),
-                    style: text,
-                  ),
-                  if (reason != null)
-                    Text(
-                      'Reason: $reason',
-                      key: const ValueKey('order-cancelled-reason'),
-                      style: text,
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+              ),
+            )
+          : content,
     );
   }
 }
@@ -701,123 +740,6 @@ class _CancelSection extends StatelessWidget {
   }
 }
 
-// The customer's optional arrival time, inside the pickup window.
-class _ArrivalField extends StatelessWidget {
-  const _ArrivalField({
-    required this.order,
-    required this.busy,
-    required this.onChange,
-  });
-
-  final Order order;
-  final bool busy;
-  final VoidCallback onChange;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final time = order.arriveAround;
-    final canChange = order.arrivalSavesLeft > 0;
-
-    return Padding(
-      key: const ValueKey('arrival-field'),
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.directions_walk, size: 20, color: colors.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Arrival Time', style: theme.textTheme.labelLarge),
-                Text(
-                  time == null
-                      ? 'Not set. Let the vendor know when to expect you.'
-                      : "I'll arrive around ${arrivalTimeLabel(context, time)}",
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                if (!canChange)
-                  Padding(
-                    key: const ValueKey('arrival-locked'),
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.lock_outline,
-                          size: 14,
-                          color: AppColors.textMuted,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Flexible(
-                          child: Text(
-                            "Can't be changed again",
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (canChange)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      key: const ValueKey('arrival-change'),
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: busy ? null : onChange,
-                      child: Text(
-                        time == null
-                            ? 'Set Arrival Time'
-                            : 'Change Arrival Time',
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.title, required this.children});
-
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: theme.textTheme.titleSmall),
-          const SizedBox(height: AppSpacing.sm),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
 // "RM 4.50", or "RM 1.2k" / "RM 3M" from a thousand up, so the price fits
 // its half of the Order Summary (unlikely, but handled).
 String compactMoneyLabel(double value) {
@@ -828,76 +750,4 @@ String compactMoneyLabel(double value) {
   var digits = amount.toStringAsFixed(amount >= 100 ? 0 : 1);
   if (digits.endsWith('.0')) digits = digits.substring(0, digits.length - 2);
   return 'RM $digits$unit';
-}
-
-// Two fields side by side, each half the width; the second may be absent.
-class _FieldPair extends StatelessWidget {
-  const _FieldPair(this.first, this.second);
-
-  final Widget? first;
-  final Widget? second;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Expanded(child: first ?? const SizedBox.shrink()),
-      const SizedBox(width: AppSpacing.sm),
-      Expanded(child: second ?? const SizedBox.shrink()),
-    ],
-  );
-}
-
-class _Field extends StatelessWidget {
-  const _Field({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.highlight = false,
-    this.valueWidget,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool highlight;
-  // Drawn in place of [value], e.g. the payment line with the card's logo.
-  final Widget? valueWidget;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: colors.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: theme.textTheme.labelLarge),
-                valueWidget ??
-                    Text(
-                      value,
-                      style: highlight
-                          ? theme.textTheme.titleMedium?.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.w800,
-                            )
-                          : theme.textTheme.bodyMedium?.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                    ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

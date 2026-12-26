@@ -141,9 +141,12 @@ class OrderCard extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        // A cancelled order's photo is greyed, like a sold out
+                        // listing.
                         FoodThumbnail.fill(
                           category: order.category,
                           imageUrl: order.imageThumbUrl,
+                          available: order.status != 'cancelled',
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(

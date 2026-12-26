@@ -348,13 +348,16 @@ function customerEntries(orders, entryFor) {
   }));
 }
 
+// Then the customer's phones reload, so an open order page shows Confirmed at once.
 async function orderConfirmed(orders) {
   if (!orders.length) return [];
-  return deliver(customerEntries(orders, (list) => ({
+  const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'order_confirmed',
     title: list.length === 1 ? 'Order confirmed' : `${list.length} orders confirmed`,
     body: `${list[0].stallName} confirmed ${itemsLabel(list)}${pickupLabel(list)}.`,
   })));
+  await resync(orders.map((order) => order.customer));
+  return saved;
 }
 
 // Card orders paid online are refunded when cancelled, so the customer is told how much.
@@ -480,7 +483,8 @@ async function favouriteBack(listing, vendor, kind, now = new Date()) {
       user: customer,
       type: 'favourite_back',
       title: `${listing.title} is back`,
-      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup until ${timeLabel(listing.pickupEnd)}.`,
+      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup `
+        + `${dayKey(listing.pickupStart) === dayKey(now) ? '' : 'tomorrow '}until ${timeLabel(listing.pickupEnd)}.`,
       listingId: String(listing._id),
     }));
   return deliver(entries);

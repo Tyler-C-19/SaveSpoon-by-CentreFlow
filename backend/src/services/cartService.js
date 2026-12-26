@@ -55,6 +55,17 @@ function pickupWarnings(entries) {
   return warnings;
 }
 
+// A cart filled before the limit came down still checks out, and says how many
+// items to remove before more can be added.
+function overLimitWarnings(count) {
+  if (count <= Cart.MAX_CART_ITEMS) return [];
+  const extra = count - Cart.MAX_CART_ITEMS;
+  return [
+    `Carts now hold up to ${Cart.MAX_CART_ITEMS} items. You can still check out, `
+      + `or remove ${extra} ${extra === 1 ? 'item' : 'items'} to add more.`,
+  ];
+}
+
 async function loadEntries(items) {
   const listingIds = items.map((item) => item.listing);
   const listings = listingIds.length ? await Listing.find({ _id: { $in: listingIds } }) : [];
@@ -114,7 +125,7 @@ function itemView({ item, listing, vendor }, now) {
 
 // Re-checks each item against its listing and saves any quantity it had to lower.
 async function viewCart(cart, now = new Date()) {
-  if (!cart) return { view: { items: [], total: 0, warnings: [] }, entries: [] };
+  if (!cart) return { view: { items: [], total: 0, warnings: [], maxItems: Cart.MAX_CART_ITEMS }, entries: [] };
 
   const entries = await loadEntries(cart.items);
   const before = cart.items.map((item) => item.quantity);
@@ -131,7 +142,8 @@ async function viewCart(cart, now = new Date()) {
     view: {
       items,
       total,
-      warnings: pickupWarnings(liveEntries),
+      warnings: [...overLimitWarnings(Cart.cartQuantity(cart.items)), ...pickupWarnings(liveEntries)],
+      maxItems: Cart.MAX_CART_ITEMS,
       cardAvailable: liveEntries.length > 0 && !cardNote,
       cardNote,
     },
@@ -147,4 +159,4 @@ function findOrCreateCart(customer) {
   );
 }
 
-module.exports = { viewCart, findOrCreateCart, distanceKm, pickupWarnings };
+module.exports = { viewCart, findOrCreateCart, distanceKm, pickupWarnings, overLimitWarnings };

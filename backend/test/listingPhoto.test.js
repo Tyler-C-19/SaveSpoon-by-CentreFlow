@@ -3,7 +3,7 @@ const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 
-const { query, call } = require('./testServer');
+const { query, call, tomorrowAt } = require('./testServer');
 const User = require('../src/models/User');
 const Vendor = require('../src/models/Vendor');
 const Listing = require('../src/models/Listing');
@@ -261,7 +261,7 @@ test('creating or editing a listing can\'t set the photo', async () => {
     token,
     body: {
       title: 'Kuih', category: 'Desserts', isHalal: true, originalPrice: 5, discountedPrice: 3,
-      quantityAvailable: 3, pickupStart: inHours(0.5).toISOString(), pickupEnd: inHours(2).toISOString(),
+      quantityAvailable: 3, pickupStart: tomorrowAt(17).toISOString(), pickupEnd: tomorrowAt(19).toISOString(),
       imageUrl: 'https://evil', imageId: 'x',
     },
   });
@@ -315,7 +315,7 @@ test('a relisted listing keeps its photo', async () => {
   });
   mock.method(Listing, 'findById', async () => listing);
 
-  const start = new Date(Math.ceil(Date.now() / 1800000) * 1800000);
+  const start = tomorrowAt(17);
   const res = await call(`/api/listings/${listing.id}/relist`, {
     method: 'POST',
     token,

@@ -85,12 +85,19 @@ async function getOrder(req, res) {
   return res.json({ order: await orderService.withCancelInfo(order, req.user._id) });
 }
 
+async function getBundle(req, res) {
+  const bundle = await orderService.findOwnBundle(req.user._id, req.params.id);
+  if (!bundle) return res.status(404).json({ error: ORDER_NOT_FOUND });
+  return res.json({ bundle });
+}
+
 const CANCEL_FAILED = "We couldn't cancel your order. Please try again.";
 
 async function cancelOrder(req, res) {
-  const { reason, wholeCheckout } = req.body ?? {};
+  const { reason, wholeCheckout, wholeBundle } = req.body ?? {};
   if (!isCancelReason(reason)) return res.status(400).json({ error: CANCEL_REASON_ERROR });
   if (!isOptionalFlag(wholeCheckout)) return res.status(400).json({ error: WHOLE_CHECKOUT_ERROR });
+  if (!isOptionalFlag(wholeBundle)) return res.status(400).json({ error: 'wholeBundle must be true or false.' });
 
   let result;
   try {
@@ -99,6 +106,7 @@ async function cancelOrder(req, res) {
       orderId: req.params.id,
       reason,
       wholeCheckout: wholeCheckout === true,
+      wholeBundle: wholeBundle === true,
     });
   } catch (err) {
     console.error('Cancelling an order failed:', err.message);
@@ -291,6 +299,7 @@ module.exports = {
   createOrder,
   listOrders,
   getOrder,
+  getBundle,
   getOrderAgain,
   cancelOrder,
   setArrival,

@@ -11,7 +11,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../../orders/presentation/widgets/list_change.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../../../seller_profile/presentation/pages/stall_page.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
+import '../../../seller_profile/presentation/widgets/verified_badge.dart';
+import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../../map/presentation/pages/food_map_page.dart';
 import '../../../map/presentation/providers/user_location_provider.dart';
 import '../../../seller_profile/domain/geo_point.dart';
@@ -20,6 +24,7 @@ import '../../data/recent_searches.dart';
 import '../../data/saved_filters.dart';
 import '../../domain/listing.dart';
 import '../../domain/search_filters.dart';
+import '../../domain/smart_search.dart';
 import '../providers/favourites_provider.dart';
 import '../providers/listing_changes.dart';
 import '../providers/search_shortcut.dart';
@@ -31,6 +36,7 @@ import '../widgets/quick_add_button.dart';
 import '../widgets/listing_image.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/search_result_row.dart';
+import '../widgets/understood_note.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({
@@ -40,7 +46,8 @@ class SearchPage extends StatefulWidget {
   });
 
   static const Duration typingPause = Duration(milliseconds: 150);
-  static const int maxLength = 50;
+  static const int maxLength = 100;
+  static const Duration preloadMapAfter = Duration(milliseconds: 800);
 
   final RecentSearchStore store;
   final SearchFilterStore filterStore;
@@ -89,6 +96,14 @@ class _SearchPageState extends State<SearchPage>
   );
   List<Listing>? _results;
   List<Listing> _otherStalls = const [];
+  List<NamedStall> _stalls = const [];
+  // What the last searched sentence asked for, and the filters before it.
+  SearchUnderstanding? _understood;
+  SearchFilters _filtersBefore = SearchFilters.none;
+  // The AI is reading a sentence.
+  bool _reading = false;
+  Timer? _readingTimer;
+  Timer? _mapAhead;
   List<String> _recent = const [];
   String? _error;
   String? _loadMoreError;
@@ -120,6 +135,8 @@ class _SearchPageState extends State<SearchPage>
     _arrive.dispose();
     _startFade.dispose();
     _typing?.cancel();
+    _readingTimer?.cancel();
+    _mapAhead?.cancel();
     _changes.removeListener(_refresh);
     _controller.dispose();
     _focus.dispose();
@@ -160,8 +177,33 @@ class _SearchPageState extends State<SearchPage>
 
   bool get _showingResults => _query.isNotEmpty || _browsing;
 
+  // The words actually searched for: a sentence's food or stall words, or
+  // what was typed, cut to the longest keyword.
+  String get _keyword => _understood?.keyword ?? shortenedKeyword(_query);
+
+  // The sentence's filters go with it, and the earlier ones come back.
+  void _dropUnderstanding({bool restore = true}) {
+    if (_understood == null) return;
+    final next = restore ? _filtersBefore : SearchFilters.none;
+    _understood = null;
+    _filtersBefore = SearchFilters.none;
+    setState(() => _filters = next);
+    widget.filterStore.write(_accountId, next).catchError((_) {});
+  }
+
   // Any change starts again from the first page.
   void _applyFilters(SearchFilters next, {bool browse = false}) {
+    final understood = _understood;
+    if (understood != null) {
+      if (next.sort != SearchSort.nearest && understood.nearLabel != null) {
+        _understood = understood.withoutPlace();
+      }
+      if (_keyword.isEmpty && next.forKeyword(hasKeyword: false).isEmpty) {
+        _dropUnderstanding(restore: false);
+        _clear();
+        return;
+      }
+    }
     setState(() => _filters = next);
     widget.filterStore.write(_accountId, next).catchError((_) {});
     final browsing = (browse || _browsing) && !next.isEmpty;
@@ -179,7 +221,7 @@ class _SearchPageState extends State<SearchPage>
     final next = await showFilterSheet(
       context,
       current: _filters,
-      hasKeyword: _query.isNotEmpty,
+      hasKeyword: _keyword.isNotEmpty,
     );
     if (next == null || !mounted) return;
     _applyFilters(next, browse: true);
@@ -237,6 +279,7 @@ class _SearchPageState extends State<SearchPage>
 
   void _onChanged(String text) {
     _typing?.cancel();
+    _dropUnderstanding();
     final term = _clean(text);
     if (term.isEmpty) {
       if (_browsing && !_filters.isEmpty) {
@@ -256,7 +299,7 @@ class _SearchPageState extends State<SearchPage>
     final term = _clean(text);
     if (term.isEmpty) return;
     _remember(term);
-    _search(term);
+    isSentence(term) ? _smartSearch(term) : _search(term);
   }
 
   void _searchFor(String term, {bool remember = true}) {
@@ -264,11 +307,13 @@ class _SearchPageState extends State<SearchPage>
     _controller.text = term;
     _focus.unfocus();
     if (remember) _remember(term);
-    _search(term);
+    _dropUnderstanding();
+    isSentence(term) ? _smartSearch(term) : _search(term);
   }
 
   void _clear() {
     _typing?.cancel();
+    _dropUnderstanding();
     _controller.clear();
     _showStart();
   }
@@ -280,11 +325,13 @@ class _SearchPageState extends State<SearchPage>
       _browsing = false;
       _results = null;
       _otherStalls = const [];
+      _stalls = const [];
       _goneIds.clear();
       _newIds.clear();
       _messageLeaving = false;
       _error = null;
       _loadMoreError = null;
+      _stopReading();
       _searching = false;
       _hasMore = false;
       _loadingMore = false;
@@ -293,14 +340,18 @@ class _SearchPageState extends State<SearchPage>
   }
 
   // Nearest falls back to the default sort while the location is unknown.
-  ({SearchFilters filters, GeoPoint? near}) get _sent {
+  ({SearchFilters filters, GeoPoint? near, int? within}) get _sent {
     if (_filters.sort != SearchSort.nearest) {
-      return (filters: _filters, near: null);
+      return (filters: _filters, near: null, within: null);
+    }
+    final place = _understood?.place;
+    if (place != null) {
+      return (filters: _filters, near: place.point, within: place.within);
     }
     final near = context.read<UserLocationProvider?>()?.position;
     return near == null
-        ? (filters: _filters.copyWith(sort: null), near: null)
-        : (filters: _filters, near: near);
+        ? (filters: _filters.copyWith(sort: null), near: null, within: null)
+        : (filters: _filters, near: near, within: null);
   }
 
   // Earlier results stay on screen while the next search loads.
@@ -309,6 +360,7 @@ class _SearchPageState extends State<SearchPage>
     if (!silent) {
       setState(() {
         _query = term;
+        _stopReading();
         _searching = true;
         _error = null;
         _loadMoreError = null;
@@ -317,40 +369,116 @@ class _SearchPageState extends State<SearchPage>
     try {
       final sent = _sent;
       final found = await context.read<ListingRepository>().search(
-        term,
+        _keyword,
         filters: sent.filters,
         near: sent.near,
+        within: sent.within,
       );
       if (!mounted || request != _requestId) return;
-      setState(() {
-        if (!silent) {
-          _resultSet++;
-          _goneIds.clear();
-          _newIds.clear();
-          _messageLeaving = false;
-        }
-        _results = silent
-            ? _keepLeaving(_results ?? const [], found.listings)
-            : found.listings;
-        _otherStalls = silent
-            ? _keepLeaving(_otherStalls, found.otherStalls)
-            : found.otherStalls;
-        _hasMore = found.hasMore;
-        _page = 1;
-        _searching = false;
-        _error = null;
-        _loadMoreError = null;
-        _loadingMore = false;
-      });
+      setState(() => _show(found, fresh: !silent));
     } on ApiException catch (e) {
       if (!mounted || request != _requestId) return;
       if (silent) return;
+      setState(() => _showError(e.message));
+    }
+  }
+
+  void _show(SearchResults found, {required bool fresh}) {
+    if (fresh) {
+      _resultSet++;
+      _goneIds.clear();
+      _newIds.clear();
+      _messageLeaving = false;
+      _preloadMap();
+    }
+    _stopReading();
+    _results = fresh
+        ? found.listings
+        : _keepLeaving(_results ?? const [], found.listings);
+    _otherStalls = fresh
+        ? found.otherStalls
+        : _keepLeaving(_otherStalls, found.otherStalls);
+    _stalls = found.stalls;
+    _hasMore = found.hasMore;
+    _page = 1;
+    _searching = false;
+    _error = null;
+    _loadMoreError = null;
+    _loadingMore = false;
+  }
+
+  // Once the results settle, the map's stalls for them start loading, so the
+  // map opens without waiting.
+  void _preloadMap() {
+    _mapAhead?.cancel();
+    _mapAhead = Timer(SearchPage.preloadMapAfter, () {
+      if (!mounted) return;
+      preloadFoodMap(
+        context,
+        query: _controller.text,
+        filters: _filters,
+        understanding: _understood,
+      );
+    });
+  }
+
+  void _showError(String message) {
+    _stopReading();
+    _searching = false;
+    _results = null;
+    _otherStalls = const [];
+    _stalls = const [];
+    _error = message;
+  }
+
+  // The sparkle only shows when the AI takes long enough to notice.
+  void _startReading() {
+    _readingTimer?.cancel();
+    _readingTimer = Timer(AiReading.showAfter, () {
+      if (mounted) setState(() => _reading = true);
+    });
+  }
+
+  void _stopReading() {
+    _readingTimer?.cancel();
+    _reading = false;
+  }
+
+  // Reads the sentence into filters on the server, then shows what they find.
+  Future<void> _smartSearch(String term) async {
+    final request = ++_requestId;
+    setState(() {
+      _query = term;
+      _browsing = false;
+      _searching = true;
+      _error = null;
+      _loadMoreError = null;
+    });
+    _startReading();
+    try {
+      final found = await context.read<ListingRepository>().smartSearch(
+        term,
+        here: context.read<UserLocationProvider?>()?.position,
+      );
+      if (!mounted || request != _requestId) return;
+      final understood = found.understanding;
+      if (_understood == null) _filtersBefore = _filters;
+      widget.filterStore
+          .write(_accountId, understood.filters)
+          .catchError((_) {});
+      if (_scroll.hasClients) _scroll.jumpTo(0);
       setState(() {
-        _searching = false;
-        _results = null;
-        _otherStalls = const [];
-        _error = e.message;
+        _understood = understood;
+        _filters = understood.filters;
+        _show(found.results, fresh: true);
       });
+    } on ApiException catch (e) {
+      if (!mounted || request != _requestId) return;
+      setState(() => _showError(e.message));
+    } catch (_) {
+      // An answer that can't be read still searches the words typed.
+      if (!mounted || request != _requestId) return;
+      _search(term);
     }
   }
 
@@ -361,14 +489,16 @@ class _SearchPageState extends State<SearchPage>
     try {
       final sent = _sent;
       final found = await context.read<ListingRepository>().search(
-        _query,
+        _keyword,
         filters: sent.filters,
         near: sent.near,
+        within: sent.within,
       );
       if (!mounted || request != _requestId) return;
       setState(() {
         _results = _keepLeaving(_results ?? const [], found.listings);
         _otherStalls = _keepLeaving(_otherStalls, found.otherStalls);
+        _stalls = found.stalls;
         _hasMore = found.hasMore;
         _page = 1;
         _loadMoreError = null;
@@ -415,10 +545,11 @@ class _SearchPageState extends State<SearchPage>
     try {
       final sent = _sent;
       final next = await context.read<ListingRepository>().search(
-        _query,
+        _keyword,
         page: _page + 1,
         filters: sent.filters,
         near: sent.near,
+        within: sent.within,
       );
       if (!mounted || request != _requestId) return;
       final seen = {for (final item in _results!) item.id};
@@ -453,6 +584,12 @@ class _SearchPageState extends State<SearchPage>
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
     await _refresh();
+  }
+
+  void _openStall(NamedStall stall) {
+    _focus.unfocus();
+    if (_query.isNotEmpty) _remember(_query);
+    openStallPage(context, stall.listing);
   }
 
   void _showVendor(Listing listing) {
@@ -506,13 +643,53 @@ class _SearchPageState extends State<SearchPage>
     );
   }
 
+  // Shows what was last searched on the map, loading it while the map is still
+  // open. Search keeps its own sort, as the map has none, unless the map kept
+  // a sentence's place.
+  void _takeMapSearch(MapSearch back) {
+    if (!mounted) return;
+    _typing?.cancel();
+    final understood = back.understanding;
+    final keptSort = _understood?.place != null ? null : _filters.sort;
+    if (understood == null) {
+      _filtersBefore = SearchFilters.none;
+    } else if (_understood == null) {
+      _filtersBefore = _filters;
+    }
+    _understood = understood;
+    _controller.text = back.text;
+    final filters = back.filters.sort == null
+        ? back.filters.copyWith(sort: keptSort)
+        : back.filters;
+    setState(() => _filters = filters);
+    widget.filterStore.write(_accountId, filters).catchError((_) {});
+    final text = _clean(back.text);
+    if (understood == null ? text.isEmpty : _keyword.isEmpty) {
+      if (filters.forKeyword(hasKeyword: false).isEmpty) {
+        _understood = null;
+        _controller.clear();
+        _showStart();
+        return;
+      }
+    }
+    _browsing = text.isEmpty;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _search(text);
+  }
+
   Widget _mapButton() {
     return IconButton(
       key: const ValueKey('search-map-button'),
       tooltip: 'Map',
       onPressed: () {
         _focus.unfocus();
-        openFoodMap(context, query: _controller.text, filters: _filters);
+        openFoodMap(
+          context,
+          query: _controller.text,
+          filters: _filters,
+          understanding: _understood,
+          onSearchChanged: _takeMapSearch,
+        );
       },
       icon: Icon(Icons.map_outlined, size: 24 * iconScale(context)),
     );
@@ -520,7 +697,7 @@ class _SearchPageState extends State<SearchPage>
 
   Widget _filterButton() {
     final count = _filters
-        .forKeyword(hasKeyword: _query.isNotEmpty)
+        .forKeyword(hasKeyword: _keyword.isNotEmpty)
         .activeCount;
     return IconButton(
       key: const ValueKey('filter-button'),
@@ -757,6 +934,8 @@ class _SearchPageState extends State<SearchPage>
           : "No results for '$_query'",
       text: _query.isEmpty
           ? 'Try removing a filter.'
+          : _understood == null && isSentence(_query)
+          ? 'Press Search to let SaveSpoon AI read your sentence.'
           : filtered
           ? 'Try another word, or remove a filter.'
           : 'Try another word, or check the spelling.',
@@ -777,8 +956,13 @@ class _SearchPageState extends State<SearchPage>
 
     final others = _available(_otherStalls);
     final sort = _filters
-        .forKeyword(hasKeyword: _query.isNotEmpty)
-        .sortFor(hasKeyword: _query.isNotEmpty);
+        .forKeyword(hasKeyword: _keyword.isNotEmpty)
+        .sortFor(hasKeyword: _keyword.isNotEmpty);
+    final place = _understood?.place;
+    final stalls = [
+      for (final stall in _stalls)
+        if (stall.listing.isAvailableAt(DateTime.now())) stall,
+    ];
     return [
       if (_messageLeaving)
         SliverToBoxAdapter(
@@ -791,9 +975,18 @@ class _SearchPageState extends State<SearchPage>
             child: message,
           ),
         ),
+      if (stalls.isNotEmpty) ...[
+        _heading(Icons.storefront_outlined, 'Stalls'),
+        SliverToBoxAdapter(
+          child: _StallsRow(stalls: stalls, onOpen: _openStall),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
+      ],
       _heading(
         sort == SearchSort.bestMatch ? Icons.auto_awesome : Icons.sort,
-        sort.label,
+        sort == SearchSort.nearest && place != null
+            ? 'Nearest to ${place.name}'
+            : sort.label,
       ),
       ..._rows(results),
       SliverToBoxAdapter(
@@ -821,6 +1014,41 @@ class _SearchPageState extends State<SearchPage>
         Text(error, textAlign: TextAlign.center),
         TextButton(onPressed: _loadMore, child: const Text('Try again')),
       ],
+    );
+  }
+
+  Widget _chips() {
+    final understood = _understood;
+    final keyword = understood?.keyword ?? '';
+    final shown = _filters.forKeyword(hasKeyword: _keyword.isNotEmpty);
+    if (shown.activeCount == 0 && keyword.isEmpty) {
+      return const SizedBox(key: ValueKey('no-chips'), width: double.infinity);
+    }
+    return ActiveFilterChips(
+      key: const ValueKey('search-chips'),
+      filters: _filters,
+      hasKeyword: _keyword.isNotEmpty,
+      onChanged: _applyFilters,
+      keyword: keyword,
+      onKeywordRemoved: () => _understood = _understood?.withoutKeyword(),
+      nearLabel: understood?.nearLabel,
+    );
+  }
+
+  Widget _understoodNote() {
+    if (_reading) return const AiReading();
+    final understood = _understood;
+    final found = _results;
+    // Nothing found says so on its own, so the note stays out of the way.
+    if (understood == null ||
+        found == null ||
+        _available(found).isEmpty ||
+        !UnderstoodNote.hasContent(understood)) {
+      return const SizedBox(key: ValueKey('no-note'), width: double.infinity);
+    }
+    return UnderstoodNote(
+      key: ValueKey(UnderstoodNote.keyFor(understood)),
+      understanding: understood,
     );
   }
 
@@ -858,23 +1086,15 @@ class _SearchPageState extends State<SearchPage>
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Find meals by item, vendor or category',
+                      'Find meals by item or vendor, or say what you want',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: AppColors.textMuted,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _searchBox(),
-                    // Opens and closes smoothly as filters come and go.
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      alignment: Alignment.topCenter,
-                      child: ActiveFilterChips(
-                        filters: _filters,
-                        hasKeyword: _query.isNotEmpty,
-                        onChanged: _applyFilters,
-                      ),
-                    ),
+                    FoldSwitcher(child: _understoodNote()),
+                    FoldSwitcher(child: _chips()),
                   ],
                 ),
               ),
@@ -1135,6 +1355,102 @@ class _SectionTitle extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// Up to 3 stalls whose name matches the search, side by side.
+class _StallsRow extends StatelessWidget {
+  const _StallsRow({required this.stalls, required this.onOpen});
+
+  static const double cardWidth = 260;
+
+  final List<NamedStall> stalls;
+  final ValueChanged<NamedStall> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (index, stall) in stalls.indexed) ...[
+            if (index > 0) const SizedBox(width: AppSpacing.sm),
+            SizedBox(
+              width: cardWidth,
+              child: _StallCard(stall: stall, onTap: () => onOpen(stall)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StallCard extends StatelessWidget {
+  const _StallCard({required this.stall, required this.onTap});
+
+  static const double photoSize = 56;
+
+  final NamedStall stall;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final away = distanceAwayFrom(context, stall.listing.pickupLocation);
+    final items = stall.itemsOnSale == 1
+        ? '1 item on sale'
+        : '${stall.itemsOnSale} items on sale';
+    return Card(
+      key: ValueKey('stall-card-${stall.listing.id}'),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                child: SizedBox.square(
+                  dimension: photoSize * iconScale(context),
+                  child: ListingImage(
+                    url: stall.photoUrl,
+                    category: stall.listing.category,
+                    iconSize: 24,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    StallNameText(
+                      stall.stallName,
+                      verified: stall.verified,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      away == null ? items : '$items · $away',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

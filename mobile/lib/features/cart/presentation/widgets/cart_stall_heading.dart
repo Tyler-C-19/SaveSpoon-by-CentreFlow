@@ -5,6 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
 import '../../../payments/data/card_payments.dart';
 import '../../../seller_profile/presentation/widgets/text_with_action.dart';
+import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../domain/cart.dart';
 
 // Directions sits at the right, under a stall name too long to share a line.
@@ -30,6 +31,14 @@ class CartStallHeading extends StatelessWidget {
     final heading = TextWithAction(
       text: 'From $stallName',
       style: Theme.of(context).textTheme.titleSmall,
+      onTextTap: items.isEmpty
+          ? null
+          : () => showVendorPaneFor(
+              context,
+              listingId: items.first.listingId,
+              stallName: stallName,
+              itemName: items.first.itemName,
+            ),
       action: location == null
           ? null
           : ActionPill(

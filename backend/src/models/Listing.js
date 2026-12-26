@@ -27,6 +27,11 @@ const listingSchema = new mongoose.Schema(
     imageWidth: { type: Number },
     imageHeight: { type: Number },
     imageCrop: { x: Number, y: Number, width: Number, height: Number },
+    // Weekdays (Monday 1 to Sunday 7) on which a new round goes on sale by itself, with this stock.
+    repeat: {
+      type: new mongoose.Schema({ days: { type: [Number], default: undefined }, quantity: Number }, { _id: false }),
+      default: undefined,
+    },
     // "removed" is set only by an admin; "cancelled" is the vendor's own.
     status: { type: String, enum: [...VENDOR_STATUSES, 'removed'], default: 'active' },
     removedReasonCode: { type: String, enum: LISTING_REASON_CODES },
@@ -57,6 +62,7 @@ const listingSchema = new mongoose.Schema(
 );
 
 listingSchema.index({ location: '2dsphere' });
+listingSchema.index({ pickupEnd: 1 }, { partialFilterExpression: { repeat: { $exists: true } } });
 
 module.exports = mongoose.model('Listing', listingSchema);
 module.exports.VENDOR_STATUSES = VENDOR_STATUSES;

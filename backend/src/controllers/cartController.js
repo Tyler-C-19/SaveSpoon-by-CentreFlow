@@ -16,7 +16,22 @@ const {
   PAYMENT_METHOD_ERROR,
 } = require('../validators/orderValidators');
 
-const { MAX_CART_ITEMS } = Cart;
+const { MAX_CART_ITEMS, cartQuantity } = Cart;
+const CART_FULL = 'CART_FULL';
+
+// Refuses more than the cart can hold, counting quantities: "You can add 2 more."
+function cartRoomProblem(cart, adding) {
+  const left = Math.max(0, MAX_CART_ITEMS - cartQuantity(cart.items));
+  if (adding <= left) return null;
+  return {
+    status: 400,
+    code: CART_FULL,
+    room: left,
+    error: left === 0
+      ? `Your cart is full (${MAX_CART_ITEMS} items). Remove something to add more.`
+      : `Your cart holds up to ${MAX_CART_ITEMS} items. You can add ${left} more.`,
+  };
+}
 const CART_CHANGED = 'CART_CHANGED';
 const TOTAL_TOLERANCE = 0.005;
 
@@ -44,11 +59,8 @@ async function addItem(req, res) {
 
   const cart = await findOrCreateCart(req.user._id);
   const existing = cart.items.find((item) => sameListing(item, listing._id));
-  if (!existing && cart.items.length >= MAX_CART_ITEMS) {
-    return res.status(400).json({
-      error: `Your cart is full (${MAX_CART_ITEMS} items). Remove something to add more.`,
-    });
-  }
+  const full = cartRoomProblem(cart, quantity);
+  if (full) return sendProblem(res, full);
 
   const before = existing?.quantity ?? 0;
   const wanted = quantity + before;
@@ -81,6 +93,11 @@ async function updateItem(req, res) {
   const cart = await Cart.findOne({ customer: req.user._id });
   const item = cart?.items.find((entry) => sameListing(entry, req.params.listingId));
   if (!item) return res.status(404).json({ error: "This item isn't in your cart." });
+  // Lowering always works, also in a cart filled before the limit.
+  if (quantity > item.quantity) {
+    const full = cartRoomProblem(cart, quantity - item.quantity);
+    if (full) return sendProblem(res, full);
+  }
 
   item.quantity = quantity;
   await cart.save();
@@ -240,6 +257,7 @@ async function checkout(req, res) {
 }
 
 module.exports = {
+  CART_FULL,
   getCart,
   addItem,
   updateItem,

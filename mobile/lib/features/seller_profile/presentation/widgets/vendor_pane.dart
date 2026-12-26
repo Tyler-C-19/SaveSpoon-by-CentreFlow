@@ -56,6 +56,115 @@ Future<void> showVendorPane(
   );
 }
 
+// Opens the stall's pane from an order or a cart line, which know only the
+// item's listing and the stall's name; the rest fills in when it arrives.
+Future<void> showVendorPaneFor(
+  BuildContext context, {
+  required String listingId,
+  required String stallName,
+  String itemName = '',
+}) {
+  final now = DateTime.now();
+  return showVendorPane(
+    context,
+    listing: Listing(
+      id: listingId,
+      title: itemName,
+      originalPrice: 0,
+      discountedPrice: 0,
+      quantityAvailable: 0,
+      pickupStart: now,
+      pickupEnd: now,
+      allergens: const [],
+      otherAllergens: const [],
+      status: 'active',
+      stallName: stallName,
+    ),
+  );
+}
+
+// A stall's name after a stall icon, opening its pane, in the brand colour
+// with an arrow; plain text when there is no listing to open it from.
+class StallNameLink extends StatelessWidget {
+  const StallNameLink({
+    super.key,
+    required this.stallName,
+    required this.listingId,
+    this.itemName = '',
+    this.style,
+    this.center = false,
+  });
+
+  final String stallName;
+  final String? listingId;
+  final String itemName;
+  final TextStyle? style;
+  final bool center;
+
+  @override
+  Widget build(BuildContext context) {
+    final listingId = this.listingId;
+    final align = center ? TextAlign.center : TextAlign.start;
+    final iconSize = (style?.fontSize ?? 14) + 4;
+    final primary = Theme.of(context).colorScheme.primary;
+    WidgetSpan stallIcon(Color color) => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(
+        padding: const EdgeInsets.only(right: AppSpacing.xs),
+        child: Icon(
+          Icons.storefront_outlined,
+          key: const ValueKey('stall-name-icon'),
+          size: iconSize,
+          color: color,
+        ),
+      ),
+    );
+    if (listingId == null) {
+      return Text.rich(
+        TextSpan(
+          children: [
+            stallIcon(AppColors.textMuted),
+            TextSpan(text: stallName),
+          ],
+        ),
+        textAlign: align,
+        style: style,
+      );
+    }
+    final arrow = iconSize;
+    return Align(
+      alignment: center ? Alignment.center : Alignment.centerLeft,
+      child: InkWell(
+        key: const ValueKey('stall-name-link'),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: () => showVendorPaneFor(
+          context,
+          listingId: listingId,
+          stallName: stallName,
+          itemName: itemName,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                stallIcon(primary),
+                TextSpan(text: stallName),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Icon(Icons.chevron_right, size: arrow, color: primary),
+                ),
+              ],
+            ),
+            textAlign: align,
+            style: style?.copyWith(color: primary) ?? TextStyle(color: primary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // Messages sent from inside the pane, such as a report's thank-you, show at
 // the bottom of the pane and close with it, not on the page underneath.
 class _PaneMessages extends StatelessWidget {

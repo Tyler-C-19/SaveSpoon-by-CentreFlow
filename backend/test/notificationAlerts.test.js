@@ -306,6 +306,10 @@ test('confirming tells each customer once per stall, with the pickup time', asyn
   const visible = pushes.filter((push) => !push.message.silent);
   assert.deepEqual(visible.map((push) => push.tokens), [['c-phone'], ['o-phone']], 'no switch turns these off');
   assert.equal(visible[0].message.data.type, 'order_confirmed');
+  // Open order pages on their phones reload at once.
+  const silent = pushes.filter((push) => push.message.silent);
+  assert.deepEqual(silent.map((push) => push.tokens), [['c-phone'], ['o-phone']]);
+  assert.deepEqual(silent[0].message.data, { type: 'orders_changed' });
 });
 
 test('a stall cancel tells the customer why and re-syncs their reminders', async () => {
@@ -403,6 +407,14 @@ test('a relist says back on sale', async () => {
   mock.method(Notification, 'find', () => selectable([]));
   await notifications.favouriteBack(listing(), { stallName: 'Kak Ros' }, 'relisted', NOW);
   assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup until 6:00 PM.');
+});
+
+test('a round for tomorrow says pickup tomorrow', async () => {
+  mock.method(Favourite, 'find', () => selectable([{ customer }]));
+  mock.method(Notification, 'find', () => selectable([]));
+  const tomorrow = { pickupStart: new Date('2026-11-21T09:00:00Z'), pickupEnd: new Date('2026-11-21T10:00:00Z') };
+  await notifications.favouriteBack(listing(tomorrow), { stallName: 'Kak Ros' }, 'relisted', NOW);
+  assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup tomorrow until 6:00 PM.');
 });
 
 test('no favourite alert for a paused, empty or ended listing', async () => {
