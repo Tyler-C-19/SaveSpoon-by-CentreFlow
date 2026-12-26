@@ -31,10 +31,13 @@ class OrderCancelledPage extends StatefulWidget {
     required this.cancelled,
     required this.onDone,
     this.skipped = const [],
+    this.stillToCollect = const [],
   });
 
   final List<Order> cancelled;
   final List<Order> skipped;
+  // The rest of a bundle when only part of it was cancelled.
+  final List<Order> stillToCollect;
   final void Function(BuildContext context) onDone;
 
   @override
@@ -116,6 +119,19 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
           const SizedBox(height: AppSpacing.sm),
           for (final order in skipped) OrderSummaryCard(order: order),
         ],
+        if (widget.stillToCollect.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Still to Collect',
+            key: const ValueKey('order-cancelled-still-open'),
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(stillToCollectNote(widget.stillToCollect), style: muted),
+          const SizedBox(height: AppSpacing.sm),
+          for (final order in widget.stillToCollect)
+            OrderSummaryCard(order: order),
+        ],
       ],
     );
 
@@ -174,6 +190,18 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
       ),
     );
   }
+}
+
+// "Your Teh Tarik from Warung Pak Din is still waiting for pickup.", or
+// "Your other 2 items from ... are still waiting for pickup."
+String stillToCollectNote(List<Order> orders) {
+  final stall = orders.first.stallName;
+  if (orders.length == 1) {
+    return 'Your ${orders.first.itemName} from $stall is still waiting for '
+        'pickup, with the same pickup QR.';
+  }
+  return 'Your other ${orders.length} items from $stall are still waiting '
+      'for pickup, with the same pickup QR.';
 }
 
 // Draws the two strokes of the X one after the other. Also used by Payment

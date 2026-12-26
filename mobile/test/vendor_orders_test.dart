@@ -13,6 +13,7 @@ import 'package:savespoon/features/notifications/data/notification_repository.da
 import 'package:savespoon/features/notifications/data/push_platform.dart';
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
+import 'package:savespoon/features/vendor_orders/data/vendor_order_repository.dart';
 import 'package:savespoon/features/vendor_orders/domain/order_group.dart';
 import 'package:savespoon/features/vendor_orders/domain/vendor_order.dart';
 import 'package:savespoon/features/vendor_orders/presentation/pages/vendor_orders_page.dart';
@@ -2302,12 +2303,9 @@ void main() {
   });
 
   // After cancelling one item on a bundle's Order Details and going back,
-  // the card must fade rather than switch in one frame. Coming back from a
-  // page on top also counts as the tab coming back into view, and that
-  // reload (which shows changes at once) must not win over the animated
-  // one. Coming back from the tab's own Order Details reloads once, animated,
-  // since the vendor watches the card change.
-  testWidgets('back from Order Details, a cancelled item fades the bundle', (
+  // the card is already in its new layout: the tab reloaded quietly while
+  // the details were open, and coming back doesn't reload over it.
+  testWidgets('back from Order Details, the card is already up to date', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1800);
@@ -2329,11 +2327,12 @@ void main() {
                   builder: (context) => Scaffold(
                     body: TextButton(
                       // The vendor cancels the Teh Tarik on Order Details.
-                      onPressed: () {
+                      onPressed: () async {
                         server.groups = [leftAlone()];
-                        Navigator.of(context).pop();
+                        await VendorOrderRepository(api)
+                            .cancel('o2', reason: VendorCancelReason.soldOut);
                       },
-                      child: const Text('cancel one and go back'),
+                      child: const Text('cancel one'),
                     ),
                   ),
                 ),
@@ -2347,22 +2346,35 @@ void main() {
     final card = find.byKey(const ValueKey('vendor-order-c1'));
     await tester.tap(_title('Nasi Lemak & 1 more'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('cancel one and go back'));
+    await tester.tap(find.text('cancel one'));
+    await tester.pumpAndSettle();
+    final listLoads = server.requests
+        .where((request) => request.url.path == '/api/orders/vendor')
+        .length;
 
-    var crossing = false;
-    for (var i = 0; i < 90 && !crossing; i++) {
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 16));
       if (card.evaluate().isEmpty) continue;
       final titles = find.descendant(
         of: card,
         matching: find.byKey(const ValueKey('vendor-order-title')),
       );
-      if (titles.evaluate().length == 2) crossing = true;
+      expect(titles, findsOneWidget, reason: 'no cross-fade on return');
+      expect(
+        find.descendant(of: card, matching: find.text('Nasi Lemak')),
+        findsOneWidget,
+      );
     }
-    expect(crossing, isTrue, reason: 'the two layouts cross-fade');
     await tester.pumpAndSettle();
-    expect(find.text('Nasi Lemak'), findsOneWidget);
     expect(_title('Nasi Lemak & 1 more'), findsNothing);
+    expect(
+      server.requests
+          .where((request) => request.url.path == '/api/orders/vendor')
+          .length,
+      listLoads,
+      reason: 'the quiet reload is kept',
+    );
     expect(tester.takeException(), isNull);
   });
 }

@@ -122,6 +122,7 @@ class Order {
     this.refundedAt,
     this.cardBrand,
     this.cardLast4,
+    this.listingId,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) => Order(
@@ -162,6 +163,7 @@ class Order {
     refundedAt: _date(json['refundedAt']),
     cardBrand: json['cardBrand'] as String?,
     cardLast4: json['cardLast4'] as String?,
+    listingId: json['listingId'] as String?,
   );
 
   static DateTime? _date(Object? value) =>
@@ -214,6 +216,8 @@ class Order {
   final String? cardBrand;
   final String? cardLast4;
   final DateTime? refundedAt;
+  // The listing the order was for, to open its stall.
+  final String? listingId;
 
   // "Card Declined", "Payment Timed Out" or "Incomplete Payment".
   String get paymentFailureText => paymentFailureLabel(paymentFailure);
@@ -287,6 +291,7 @@ class Order {
     refundedAt: refundedAt,
     cardBrand: cardBrand,
     cardLast4: cardLast4,
+    listingId: listingId,
   );
 
   bool canCancelAt(DateTime now) {

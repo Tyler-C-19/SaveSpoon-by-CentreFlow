@@ -2,6 +2,7 @@ import '../../../core/network/api_client.dart';
 import '../../listings/domain/listing.dart';
 import '../../payments/domain/payment.dart';
 import '../domain/order.dart';
+import '../domain/order_bundle.dart';
 
 // Orders just placed. A card order also has its payment, still to be paid in
 // the app before it counts as placed.
@@ -23,10 +24,12 @@ class PlacedOrders {
 }
 
 class OrderPage {
-  const OrderPage({required this.orders, required this.hasMore});
+  const OrderPage({required this.bundles, required this.hasMore});
 
-  final List<Order> orders;
+  final List<OrderBundle> bundles;
   final bool hasMore;
+
+  List<Order> get orders => [for (final bundle in bundles) ...bundle.orders];
 }
 
 class CancelResult {
@@ -74,13 +77,28 @@ class OrderRepository {
     int page = 1,
   }) async {
     final data = await api.get('/api/orders?tab=${tab.name}&page=$page');
+    // A server without bundles sends each order on its own.
+    final bundles = data['bundles'] as List?;
     return OrderPage(
-      orders: [
-        for (final item in data['orders'] as List? ?? const [])
-          Order.fromJson(item as Map<String, dynamic>),
-      ],
+      bundles: bundles != null
+          ? [
+              for (final item in bundles)
+                OrderBundle.fromJson(item as Map<String, dynamic>),
+            ]
+          : [
+              for (final item in data['orders'] as List? ?? const [])
+                OrderBundle.single(
+                  Order.fromJson(item as Map<String, dynamic>),
+                ),
+            ],
       hasMore: data['hasMore'] as bool? ?? false,
     );
+  }
+
+  // Every order from the stall in the same checkout as [id].
+  Future<OrderBundle> fetchBundle(String id) async {
+    final data = await api.get('/api/orders/$id/bundle');
+    return OrderBundle.fromJson(data['bundle'] as Map<String, dynamic>);
   }
 
   Future<Order> fetchOrder(String id) async {
@@ -92,10 +110,15 @@ class OrderRepository {
     String id, {
     CancelReason? reason,
     bool wholeCheckout = false,
+    bool wholeBundle = false,
   }) async {
     final data = await api.post(
       '/api/orders/$id/cancel',
-      body: {'reason': ?reason?.value, 'wholeCheckout': wholeCheckout},
+      body: {
+        'reason': ?reason?.value,
+        'wholeCheckout': wholeCheckout,
+        if (wholeBundle) 'wholeBundle': true,
+      },
     );
     List<Order> read(Object? items) => [
       for (final item in items as List? ?? const [])

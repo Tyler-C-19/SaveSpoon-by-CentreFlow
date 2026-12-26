@@ -385,6 +385,7 @@ class _CartPageState extends State<CartPage> {
           for (final item in group.value)
             CartItemTile(
               item: item,
+              maxQuantity: cart.maxQuantityOf(item),
               onQuantityChanged: _busy
                   ? null
                   : (value) => _change(

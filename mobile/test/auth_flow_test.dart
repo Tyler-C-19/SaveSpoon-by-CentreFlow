@@ -75,7 +75,7 @@ void main() {
       'code': '123456',
     });
     expect(find.byType(HomePage), findsOneWidget);
-    expect(find.text('Welcome back, Test Person'), findsOneWidget);
+    expect(find.text('Welcome back, Test'), findsOneWidget);
     expect(storage.token, 'tok');
   });
 
@@ -436,7 +436,7 @@ void main() {
       onRequest: (_) async => throw http.ClientException('offline'),
     );
     expect(find.byType(HomePage), findsOneWidget);
-    expect(find.text('Welcome back, Test Person'), findsOneWidget);
+    expect(find.text('Welcome back, Test'), findsOneWidget);
   });
 
   testWidgets('AC7: logging out clears the session', (tester) async {

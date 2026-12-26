@@ -17,7 +17,8 @@ class CartProvider extends ChangeNotifier {
 
   Cart? get cart => _cart;
   String? get error => _error;
-  int get count => _cart?.items.length ?? 0;
+  // Every item counted with its quantity, as the cart's limit counts them.
+  int get count => _cart?.quantityTotal ?? 0;
 
   void _set(Cart cart) {
     _cart = cart;

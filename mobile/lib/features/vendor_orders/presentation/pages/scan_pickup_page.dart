@@ -656,16 +656,16 @@ class _LiveCameraState extends State<_LiveCamera> {
               );
             } else if (live) {
               cover = const SizedBox.shrink(key: ValueKey('camera-live'));
-            } else if (!_answered && _cameraWorks.value == null) {
-              // Never answered yet: plain page, not a viewfinder.
-              cover = KeyedSubtree(
-                key: const ValueKey('camera-unknown'),
-                child: ColoredBox(color: colors.surface),
-              );
             } else {
+              // Starting, or not answered yet: the viewfinder is ready
+              // before the picture is.
               cover = KeyedSubtree(
-                key: const ValueKey('camera-off'),
-                child: blank,
+                key: ValueKey(
+                  !_answered && _cameraWorks.value == null
+                      ? 'camera-unknown'
+                      : 'camera-off',
+                ),
+                child: CameraStartingCover(showText: active),
               );
             }
             _coverKey = cover.key;
@@ -725,6 +725,73 @@ class _LiveCameraState extends State<_LiveCamera> {
       center: size.center(Offset.zero),
       width: side,
       height: side,
+    );
+  }
+}
+
+// What the scanner shows before the camera's picture: the dark viewfinder
+// with its aiming square, so the page looks ready from its first frame.
+// "Starting camera…" fades in only when the camera is slow to answer.
+class CameraStartingCover extends StatefulWidget {
+  const CameraStartingCover({super.key, this.showText = true});
+
+  static const Duration textDelay = Duration(milliseconds: 300);
+  static const String text = 'Starting camera…';
+
+  final bool showText;
+
+  @override
+  State<CameraStartingCover> createState() => _CameraStartingCoverState();
+}
+
+class _CameraStartingCoverState extends State<CameraStartingCover> {
+  Timer? _timer;
+  bool _slow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(CameraStartingCover.textDelay, () {
+      if (mounted) setState(() => _slow = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shown = _slow && widget.showText;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: theme.colorScheme.scrim),
+        const ScanFrame(found: false),
+        Align(
+          alignment: const Alignment(0, 0.72),
+          child: AnimatedOpacity(
+            key: const ValueKey('camera-starting-text'),
+            opacity: shown ? 1 : 0,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Text(
+                CameraStartingCover.text,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

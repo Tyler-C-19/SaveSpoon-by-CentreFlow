@@ -161,9 +161,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Welcome back, Aina'), findsOneWidget);
 
-    await pumpName('Tyler Chok Ke Qing', 400);
+    // Only the first name, which wraps under the greeting when long.
+    await pumpName('Customer One', 800);
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back,\nTyler Chok Ke Qing'), findsOneWidget);
+    expect(find.text('Welcome back, Customer'), findsOneWidget);
+
+    await pumpName('Muhammadabdulrahmanshahrizalhakim bin Ismail', 400);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Welcome back,\nMuhammadabdulrahmanshahrizalhakim'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows placeholders while loading', (tester) async {
