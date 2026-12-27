@@ -146,7 +146,11 @@ Future<void> startApp(
         if (request.url.path == '/api/orders/again') {
           return jsonResponse({'listings': []});
         }
-        const browsePaths = {'/api/listings', '/api/listings/running-out'};
+        const browsePaths = {
+          '/api/listings',
+          '/api/listings/running-out',
+          '/api/listings/recommendations',
+        };
         if (stubBrowse && request.method == 'GET') {
           if (browsePaths.contains(request.url.path)) {
             return jsonResponse({'listings': []});
@@ -192,6 +196,9 @@ MockClientHandler withNoFavourites(MockClientHandler onRequest) =>
       }
       if (path == '/api/favourites/ids') {
         return jsonResponse({'listingIds': []});
+      }
+      if (path == '/api/listings/recommendations') {
+        return jsonResponse({'forYou': [], 'savedMostToday': []});
       }
       return onRequest(request);
     };
