@@ -17,6 +17,7 @@ import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../domain/stall_photo.dart';
 import '../pages/stall_page.dart';
 import 'stall_photo_thumbnails.dart';
+import 'stall_rating.dart';
 import 'verified_badge.dart';
 import '../../../payments/data/card_payments.dart';
 import '../../../payments/domain/payment.dart';
@@ -427,6 +428,18 @@ class _VendorPaneState extends State<VendorPane> {
                   verified: info?.verified ?? false,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
+                  ),
+                ),
+                // Space kept while loading, so the stall's rating fades in
+                // without moving anything.
+                const SizedBox(height: AppSpacing.xs),
+                AnimatedOpacity(
+                  opacity: info == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 200),
+                  child: StallRatingLine(
+                    key: const ValueKey('pane-stall-rating'),
+                    average: info?.ratingAverage,
+                    count: info?.ratingCount ?? 0,
                   ),
                 ),
               ],

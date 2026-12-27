@@ -445,6 +445,16 @@ void main() {
       }
     });
 
+    testWidgets('shows the stall\'s rating under its name', (tester) async {
+      final rated = _vendor();
+      (rated['vendor'] as Map<String, dynamic>)
+        ..['ratingAverage'] = 4.2
+        ..['ratingCount'] = 2;
+      await _openPane(tester, (_) => jsonResponse(rated));
+      expect(find.byKey(const ValueKey('pane-stall-rating')), findsOneWidget);
+      expect(find.textContaining('New · 2 ratings'), findsOneWidget);
+    });
+
     testWidgets('a stall with no picture, description or contact hides them', (
       tester,
     ) async {

@@ -15,6 +15,7 @@ import '../../../sales/domain/sales_summary.dart';
 import '../../../sales/presentation/pages/sales_history_page.dart';
 import '../../../sales/presentation/widgets/sales_widgets.dart';
 import '../../../seller_profile/presentation/widgets/profile_banner.dart';
+import '../../../seller_profile/presentation/widgets/stall_rating.dart';
 import '../../../vendor_orders/presentation/pages/scan_pickup_page.dart';
 
 void _openOrders(BuildContext context) => context.go(AppRoutes.vendorOrders);
@@ -200,6 +201,7 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
                       _Welcome(
                         name: firstNameOf(auth.user?.name ?? ''),
                         stallName: today?.stallName ?? '',
+                        rating: today,
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       const SalesSectionTitle(text: 'Quick Actions'),
@@ -308,10 +310,16 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
 
 // "Welcome back, <first name>" on one line, with the stall name under it.
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.name, required this.stallName});
+  const _Welcome({
+    required this.name,
+    required this.stallName,
+    required this.rating,
+  });
 
   final String name;
   final String stallName;
+  // The stall's rating comes with the figures.
+  final SalesSummary? rating;
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +368,17 @@ class _Welcome extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        AnimatedOpacity(
+          opacity: rating == null ? 0 : 1,
+          duration: const Duration(milliseconds: 200),
+          child: StallRatingLine(
+            key: const ValueKey('vendor-home-rating'),
+            average: rating?.ratingAverage,
+            count: rating?.ratingCount ?? 0,
+            style: theme.textTheme.bodyMedium,
           ),
         ),
         const SizedBox(height: AppSpacing.xs),

@@ -350,6 +350,29 @@ void main() {
       expect(find.textContaining('Al-Haddad'), findsNothing);
     });
 
+    testWidgets('shows the stall\'s own rating under its name', (tester) async {
+      await _pump(
+        tester,
+        _Server(
+          sales: {
+            'today': {..._summary(), 'ratingAverage': 4.6, 'ratingCount': 12},
+            '30d': _summary(),
+          },
+        ),
+        const VendorHomePage(),
+      );
+      expect(find.textContaining('4.6 · 12 ratings'), findsOneWidget);
+    });
+
+    testWidgets('a stall with few or no ratings says so', (tester) async {
+      await _pump(
+        tester,
+        _Server(sales: {'today': _summary(), '30d': _summary()}),
+        const VendorHomePage(),
+      );
+      expect(find.textContaining('No ratings yet'), findsOneWidget);
+    });
+
     testWidgets("shows today's figures, the last 30 days and best sellers", (
       tester,
     ) async {

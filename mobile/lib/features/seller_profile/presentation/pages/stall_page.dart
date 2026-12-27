@@ -24,6 +24,7 @@ import '../../domain/stall_photo.dart';
 import '../../domain/vendor_info.dart';
 import '../widgets/pickup_info_row.dart';
 import '../widgets/vendor_pane.dart' show paymentMethodsText, vendorGone;
+import '../widgets/stall_rating.dart';
 import '../widgets/verified_badge.dart';
 
 typedef OpenStallListing = Future<void> Function(
@@ -297,13 +298,30 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: StallNameText(
-              name,
-              textKey: const ValueKey('stall-name'),
-              verified: info?.verified ?? false,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StallNameText(
+                  name,
+                  textKey: const ValueKey('stall-name'),
+                  verified: info?.verified ?? false,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                // Space kept while loading, so the stall's rating fades in
+                // without moving anything.
+                const SizedBox(height: AppSpacing.xs),
+                AnimatedOpacity(
+                  opacity: info == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 200),
+                  child: StallRatingLine(
+                    key: const ValueKey('stall-page-rating'),
+                    average: info?.ratingAverage,
+                    count: info?.ratingCount ?? 0,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
