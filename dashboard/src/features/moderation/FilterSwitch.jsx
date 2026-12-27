@@ -1,16 +1,33 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { afterFirstReport, holdStill } from '../../core/components/pillMotion'
 
-// More choices than fit across a phone scroll sideways instead of wrapping.
+// Until measured, more than four choices are taken not to fit across a phone.
 const MAX_FITTING = 4
+// Room around each label and around the whole bar, matching the phone styles.
+const LABEL_ROOM = 20
+const BAR_ROOM = 10
+const GAP = 4
 
 // A row of choices with a dark pill that slides under the chosen one, like the Vendors filter.
 export default function FilterSwitch({ options, value, onChange, label }) {
   const groupRef = useRef(null)
   const trackRef = useRef(null)
+  const placedValue = useRef(value)
   const [pill, setPill] = useState(null)
   const [ready, setReady] = useState(false)
   // Which ends of a sideways-scrolling filter have more choices past them, for the edge fades.
   const [hidden, setHidden] = useState({ start: false, end: false })
+  // Whether every label fits across the bar's row; only a filter that can't scrolls sideways.
+  const [fits, setFits] = useState(null)
+
+  const measureFit = useCallback(() => {
+    const group = groupRef.current
+    if (!group?.parentElement) return
+    const labels = [...group.querySelectorAll('button > span')]
+    const needed = labels.reduce((sum, label) => sum + label.scrollWidth + LABEL_ROOM, BAR_ROOM + GAP * (labels.length - 1))
+    const next = needed <= group.parentElement.clientWidth
+    setFits((current) => (current === next ? current : next))
+  }, [])
 
   const measureEdges = useCallback(() => {
     const track = trackRef.current
@@ -29,18 +46,24 @@ export default function FilterSwitch({ options, value, onChange, label }) {
         setPill({ left: button.offsetLeft, top: button.offsetTop, width: button.offsetWidth, height: button.offsetHeight })
       }
     }
+    if (placedValue.current === value) holdStill(group)
+    placedValue.current = value
     place()
     group.querySelector(`[data-value="${value}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     measureEdges()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    measureFit()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(afterFirstReport(() => {
+      holdStill(group)
       place()
       measureEdges()
-    })
+      measureFit()
+    }))
     observer?.observe(group)
+    if (group.parentElement) observer?.observe(group.parentElement)
     if (trackRef.current) observer?.observe(trackRef.current)
     group.querySelectorAll('button').forEach((button) => observer?.observe(button))
     return () => observer?.disconnect()
-  }, [value, measureEdges])
+  }, [value, fits, measureEdges, measureFit])
 
   useLayoutEffect(() => {
     if (!pill || ready) return undefined
@@ -62,7 +85,7 @@ export default function FilterSwitch({ options, value, onChange, label }) {
   return (
     <div
       ref={groupRef}
-      className={['status-filter', options.length > MAX_FITTING ? 'is-scroll' : 'is-fit', ready && 'is-ready'].filter(Boolean).join(' ')}
+      className={['status-filter', (fits ?? options.length <= MAX_FITTING) ? 'is-fit' : 'is-scroll', ready && 'is-ready'].filter(Boolean).join(' ')}
       style={{ '--options': options.length }}
       role="radiogroup"
       aria-label={label}

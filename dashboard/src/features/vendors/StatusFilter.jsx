@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { afterFirstReport, holdStill } from '../../core/components/pillMotion'
 import { CountBadge } from '../tasks/NotificationBell'
 import { FILTERS, STATUS_LABELS } from './verification'
 
 // The dark pill slides under the chosen status, like the Overview's range switch.
 export default function StatusFilter({ value, counts, onChange }) {
   const groupRef = useRef(null)
+  const placedValue = useRef(value)
   const [pill, setPill] = useState(null)
   const [ready, setReady] = useState(false)
 
@@ -17,9 +19,14 @@ export default function StatusFilter({ value, counts, onChange }) {
         setPill({ left: button.offsetLeft, top: button.offsetTop, width: button.offsetWidth, height: button.offsetHeight })
       }
     }
+    if (placedValue.current === value) holdStill(group)
+    placedValue.current = value
     place()
     // Button sizes change when the font loads, when the counts arrive and at phone widths.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(afterFirstReport(() => {
+      holdStill(group)
+      place()
+    }))
     observer?.observe(group)
     group.querySelectorAll('button').forEach((button) => observer?.observe(button))
     return () => observer?.disconnect()
