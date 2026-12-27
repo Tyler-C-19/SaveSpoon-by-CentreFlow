@@ -46,6 +46,13 @@ class ArrivalResult {
   final int savesLeft;
 }
 
+class RatingResult {
+  const RatingResult({required this.rating, this.rateUntil});
+
+  final int rating;
+  final DateTime? rateUntil;
+}
+
 class OrderRepository {
   OrderRepository(this.api);
 
@@ -141,6 +148,19 @@ class OrderRepository {
     return ArrivalResult(
       arriveAround: saved == null ? null : DateTime.parse(saved).toLocal(),
       savesLeft: data['arrivalSavesLeft'] as int? ?? 0,
+    );
+  }
+
+  // Rates the stall for the visit [id] belongs to: 1 to 5 stars.
+  Future<RatingResult> rateOrder(String id, int stars) async {
+    final data = await api.put(
+      '/api/orders/$id/rating',
+      body: {'stars': stars},
+    );
+    final until = data['rateUntil'] as String?;
+    return RatingResult(
+      rating: data['rating'] as int? ?? stars,
+      rateUntil: until == null ? null : DateTime.parse(until).toLocal(),
     );
   }
 

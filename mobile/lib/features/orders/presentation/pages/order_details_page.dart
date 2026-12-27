@@ -24,6 +24,7 @@ import '../widgets/order_card.dart';
 import '../widgets/order_fields.dart';
 import '../widgets/order_status_chip.dart';
 import '../widgets/pickup_qr.dart';
+import '../widgets/stall_rating_box.dart';
 import 'order_cancelled_page.dart';
 import '../../../payments/presentation/widgets/card_brand_mark.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
@@ -267,6 +268,24 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> with AutoRefresh {
                       onCancel: () => _cancel(order),
                     )
                   : null,
+              rating:
+                  order.status == 'completed' &&
+                      showsStallRating(
+                        rating: order.rating,
+                        rateUntil: order.rateUntil,
+                        now: DateTime.now(),
+                      )
+                  ? StallRatingBox(
+                      key: ValueKey('stall-rating-${order.id}'),
+                      orderId: order.id,
+                      stallName: order.stallName,
+                      rating: order.rating,
+                      rateUntil: order.rateUntil,
+                      onRated: (result) => setState(
+                        () => _order = _order?.withRating(result.rating),
+                      ),
+                    )
+                  : null,
             )
           : Center(
               child: error == null
@@ -288,6 +307,7 @@ class _Details extends StatelessWidget {
     this.collectedLive = false,
     this.cancel,
     this.arrival,
+    this.rating,
   });
 
   final ScrollController scroll;
@@ -297,6 +317,7 @@ class _Details extends StatelessWidget {
   final Order order;
   final Widget? cancel;
   final Widget? arrival;
+  final Widget? rating;
 
   @override
   Widget build(BuildContext context) {
@@ -311,6 +332,7 @@ class _Details extends StatelessWidget {
     final address = order.pickupAddress;
     final cancelSection = cancel;
     final arrivalField = arrival;
+    final ratingBox = rating;
     final stallReason = order.stallReasonLabel;
 
     return ListView(
@@ -403,6 +425,19 @@ class _Details extends StatelessWidget {
               : const SizedBox(
                   key: ValueKey('pickup-qr-none'),
                   width: double.infinity,
+                ),
+        ),
+        // Folds in once the order is collected, while it can be rated.
+        FoldSwitcher(
+          child: ratingBox == null
+              ? const SizedBox(
+                  key: ValueKey('stall-rating-none'),
+                  width: double.infinity,
+                )
+              : Padding(
+                  key: const ValueKey('stall-rating-shown'),
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: ratingBox,
                 ),
         ),
         const SizedBox(height: AppSpacing.lg),

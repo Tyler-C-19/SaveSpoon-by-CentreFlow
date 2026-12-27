@@ -16,6 +16,7 @@ import '../widgets/fold_switcher.dart';
 import '../widgets/list_change.dart';
 import '../widgets/order_card.dart';
 import '../widgets/pickup_qr.dart';
+import '../widgets/stall_rating_box.dart';
 
 class OrdersPage extends StatefulWidget {
   const OrdersPage({super.key});
@@ -224,6 +225,22 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     _load();
   }
 
+  // The page under the sheet reloads once the stars are saved.
+  void _rate(OrderBundle bundle) {
+    final order = bundle.rateOrder;
+    if (order == null) return;
+    showRateStallSheet(
+      context,
+      orderId: order.id,
+      stallName: bundle.stallName,
+      rating: bundle.rating,
+      rateUntil: bundle.rateUntil,
+      onRated: (_) {
+        if (mounted) _load(silent: true);
+      },
+    );
+  }
+
   // Coming back refreshes the list through AutoRefresh.
   void _openInfo(OrderBundle bundle) => context.push<void>(
     AppRoutes.orderDetailsFor(bundle.lead.id),
@@ -276,6 +293,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
         bundle: bundle,
         now: now,
         onInfo: () => _openInfo(bundle),
+        onRate: () => _rate(bundle),
         showPlacedDate: !_headerNamesPlacedDay(bucket, bundle),
         onShowQr: qrOrder == null
             ? null
@@ -296,6 +314,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       order: order,
       now: now,
       onInfo: () => _openInfo(bundle),
+      onRate: () => _rate(bundle),
       showPlacedDate: !_headerNamesPlacedDay(bucket, bundle),
       onShowQr: qrOrder == null
           ? null

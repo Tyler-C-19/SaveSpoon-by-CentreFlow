@@ -6,6 +6,7 @@ import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../domain/order_bundle.dart';
 import 'fold_switcher.dart';
 import 'order_card.dart';
+import 'stall_rating_box.dart';
 
 // A bundle card names at most this many items, then "… N more".
 const int bundleItemLines = 2;
@@ -24,6 +25,7 @@ class BundleCard extends StatelessWidget {
     required this.onInfo,
     this.showPlacedDate = false,
     this.onShowQr,
+    this.onRate,
   });
 
   final OrderBundle bundle;
@@ -32,6 +34,8 @@ class BundleCard extends StatelessWidget {
   final bool showPlacedDate;
   // Shown as a Pickup QR button while an item still has the code.
   final VoidCallback? onShowQr;
+  // Opens the stars for the visit once an item is collected.
+  final VoidCallback? onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +46,14 @@ class BundleCard extends StatelessWidget {
     final allCancelled = bundle.allCancelled;
     final failed = bundle.orders.every((order) => order.paymentFailed);
     final payment = bundle.paymentOrder;
+    final showsRating =
+        onRate != null &&
+        bundle.rateOrder != null &&
+        showsStallRating(
+          rating: bundle.rating,
+          rateUntil: bundle.rateUntil,
+          now: now,
+        );
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -67,10 +79,34 @@ class BundleCard extends StatelessWidget {
                       children: [
                         // Greyed once nothing is left to collect, like a sold
                         // out listing.
-                        FoodThumbnail.fill(
-                          category: lead.category,
-                          imageUrl: lead.imageThumbUrl,
-                          available: !allCancelled,
+                        Stack(
+                          children: [
+                            FoodThumbnail.fill(
+                              category: lead.category,
+                              imageUrl: lead.imageThumbUrl,
+                              available: !allCancelled,
+                            ),
+
+                            // Until rated, a ribbon on the photo asks for the
+                            // stars; it fades away once they're given.
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: AppSpacing.xs,
+                              child: AnimatedSwitcher(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : FoldSwitcher.duration,
+                                child: showsRating && bundle.rating == null
+                                    ? RateRibbon(
+                                        key: const ValueKey('card-rate'),
+                                        onTap: onRate!,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
@@ -131,6 +167,21 @@ class BundleCard extends StatelessWidget {
                                         )
                                       : 'Pickup times differ',
                                 ),
+                              // Folds in once collected, while it can be
+                              // rated: one more line like the others.
+                              FoldSwitcher(
+                                child: showsRating && bundle.rating != null
+                                    ? CardRatingLine(
+                                        key: const ValueKey(
+                                          'card-rating-shown',
+                                        ),
+                                        rating: bundle.rating!,
+                                      )
+                                    : const SizedBox(
+                                        key: ValueKey('card-rating-none'),
+                                        width: double.infinity,
+                                      ),
+                              ),
                             ],
                           ),
                         ),

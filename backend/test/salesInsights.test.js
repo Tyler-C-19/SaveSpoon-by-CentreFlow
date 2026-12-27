@@ -185,10 +185,19 @@ test('the response has figures only, nothing about customers', async () => {
   const { token } = stall({ records: [record('Nasi Lemak', 2, 3)], orders: [{ _id: 'a', status: 'pending' }] });
   const res = await call('/api/listings/mine/sales', { token });
   assert.deepEqual(Object.keys(res.body).sort(), [
-    'bestSellers', 'collected', 'from', 'itemsSold', 'orders', 'period', 'sales', 'soldShare', 'stallName', 'stockOffered',
-    'to',
+    'bestSellers', 'collected', 'from', 'itemsSold', 'orders', 'period', 'ratingAverage', 'ratingCount', 'sales',
+    'soldShare', 'stallName', 'stockOffered', 'to',
   ]);
   assert.deepEqual(Object.keys(res.body.bestSellers[0]).sort(), ['itemName', 'listingId', 'sales', 'sold']);
+});
+
+test('Vendor Home gets the stall\'s own rating average and count', async () => {
+  const { token } = stall();
+  const rated = { _id: new mongoose.Types.ObjectId(), stallName: 'Warung Pak Din', ratingAverage: 4.4, ratingCount: 7 };
+  mock.method(Vendor, 'findOne', async () => rated);
+  const res = await call('/api/listings/mine/sales?period=today', { token });
+  assert.equal(res.body.ratingAverage, 4.4);
+  assert.equal(res.body.ratingCount, 7);
 });
 
 test('nothing sold gives zeros and no share', async () => {

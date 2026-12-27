@@ -81,6 +81,34 @@ class OrderBundle {
     return stages.length == 1 ? stages.first : OrderStage.cancelled;
   }
 
+  // One rating covers the stall visit: every collected item carries it.
+  int? get rating {
+    for (final order in orders) {
+      if (order.rating != null) return order.rating;
+    }
+    return null;
+  }
+
+  // The latest of the collected items' rating deadlines.
+  DateTime? get rateUntil {
+    DateTime? latest;
+    for (final order in orders) {
+      final until = order.rateUntil;
+      if (until != null && (latest == null || until.isAfter(latest))) {
+        latest = until;
+      }
+    }
+    return latest;
+  }
+
+  // The collected item the rating is sent for.
+  Order? get rateOrder {
+    for (final order in orders) {
+      if (order.status == 'completed') return order;
+    }
+    return null;
+  }
+
   // The order whose pickup QR stands for the bundle while it is open.
   Order? qrOrderAt(DateTime now) {
     for (final order in orders) {

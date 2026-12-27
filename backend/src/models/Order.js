@@ -55,6 +55,10 @@ const orderSchema = new mongoose.Schema(
     pickupCode: { type: String },
     // When the stall marked it collected.
     completedAt: { type: Date },
+    // The customer's stars for the stall, given after collection. Every collected order of
+    // one checkout from one stall carries the same stars and counts once in the stall's average.
+    rating: { type: Number, min: 1, max: 5 },
+    ratedAt: { type: Date },
     paymentMethod: { type: String, enum: PAYMENT_METHODS },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES },
     // One Stripe PaymentIntent covers every order of a card checkout.

@@ -376,7 +376,7 @@ async function pickupVerified(orders) {
   const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'pickup_verified',
     title: 'Pickup verified',
-    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food!`,
+    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food! Tap to rate the stall.`,
   })));
   await resync(orders.map((order) => order.customer));
   return saved;

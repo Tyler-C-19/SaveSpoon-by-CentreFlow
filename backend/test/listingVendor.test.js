@@ -97,6 +97,8 @@ test('vendor info shows the public stall details only', async () => {
     placeId: 'place-1',
     photos: [],
     verified: false,
+    ratingAverage: null,
+    ratingCount: 0,
   });
   const text = JSON.stringify(res.body);
   assert.equal(text.includes(String(vendor.user)), false);
@@ -104,6 +106,18 @@ test('vendor info shows the public stall details only', async () => {
   // A stall that isn't verified shows no badge, and customers never see why.
   assert.equal(text.includes('Pickup pin'), false);
   assert.equal(text.includes('verification'), false);
+});
+
+test('vendor info shows the stall\'s rating average and count, never who rated', async () => {
+  const vendor = vendorDoc({ ratingAverage: 4.6, ratingCount: 12 });
+  const listing = listingDoc(vendor);
+  const { token } = setUp({ listing, vendor });
+
+  const res = await call(vendorUrl(listing), token);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.vendor.ratingAverage, 4.6);
+  assert.equal(res.body.vendor.ratingCount, 12);
 });
 
 test('vendor info leaves out a missing picture, description and place', async () => {

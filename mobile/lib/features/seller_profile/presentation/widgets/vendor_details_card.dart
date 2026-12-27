@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../domain/vendor_info.dart';
+import 'stall_rating.dart';
 import 'verified_badge.dart';
 
 // The stall on Food Details with its pickup and contact rows. Tapping the
@@ -66,13 +67,30 @@ class VendorDetailsCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: StallNameText(
-                      stallName,
-                      verified: info?.verified ?? false,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        StallNameText(
+                          stallName,
+                          verified: info?.verified ?? false,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        // Space kept while loading, so the rating fades in
+                        // without moving anything.
+                        AnimatedOpacity(
+                          opacity: info == null ? 0 : 1,
+                          duration: const Duration(milliseconds: 200),
+                          child: StallRatingLine(
+                            key: const ValueKey('food-details-stall-rating'),
+                            average: info?.ratingAverage,
+                            count: info?.ratingCount ?? 0,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const Icon(Icons.chevron_right, color: AppColors.textMuted),
