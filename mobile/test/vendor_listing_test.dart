@@ -13,6 +13,7 @@ import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/presentation/pages/add_listing_page.dart';
 import 'package:savespoon/features/listings/presentation/pages/relist_page.dart';
 import 'package:savespoon/features/listings/presentation/pages/vendor_listing_page.dart';
+import 'package:savespoon/features/sales/domain/sales_summary.dart';
 
 import 'helpers.dart';
 
@@ -387,6 +388,8 @@ void main() {
     Future<(List<http.Request>, List<Object?>)> pumpRelist(
       WidgetTester tester, {
       http.Response? reply,
+      Listing? listing,
+      Map<String, dynamic> previous = const {'rounds': 0, 'averageSold': 0},
     }) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1;
@@ -408,7 +411,7 @@ void main() {
           GoRoute(
             path: '/relist',
             builder: (context, state) =>
-                RelistPage(listing: ended, now: () => fixedNow),
+                RelistPage(listing: listing ?? ended, now: () => fixedNow),
           ),
         ],
       );
@@ -418,6 +421,10 @@ void main() {
           create: (_) => ListingRepository(
             ApiClient(
               client: MockClient((request) async {
+                if (request.method == 'GET' &&
+                    request.url.path.endsWith('/sales')) {
+                  return jsonResponse({'previouslySold': previous});
+                }
                 requests.add(request);
                 return reply ??
                     jsonResponse({
@@ -533,6 +540,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('This item has already been relisted.'), findsOneWidget);
       expect(results, isEmpty);
+    });
+
+    testWidgets('suggests the usual stock, and Use fills it in', (
+      tester,
+    ) async {
+      await pumpRelist(
+        tester,
+        previous: {'rounds': 2, 'averageSold': 10, 'averageOffered': 12},
+      );
+
+      expect(find.text('Usually sells about 8 (last 30 days)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('use-usual-stock')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField))
+            .controller!
+            .text,
+        '8',
+      );
+    });
+
+    testWidgets('no stock hint for an item that has never sold', (
+      tester,
+    ) async {
+      await pumpRelist(
+        tester,
+        listing: Listing.fromJson({
+          ..._json(sold: 0),
+          'pickupEnd': DateTime(2026, 11, 6, 8).toUtc().toIso8601String(),
+        }),
+      );
+
+      expect(find.byKey(const ValueKey('usual-stock')), findsNothing);
+      expect(find.byKey(const ValueKey('use-usual-stock')), findsNothing);
+    });
+
+    test('the usual stock averages earlier rounds with the one just ended', () {
+      Listing round({required int sold, required int left}) =>
+          Listing.fromJson(_json(sold: sold, stock: left));
+      expect(
+        usualStock(
+          round(sold: 3, left: 5),
+          const PreviouslySold(rounds: 2, averageSold: 10),
+        ),
+        8,
+      );
+      expect(usualStock(round(sold: 4, left: 0), const PreviouslySold()), 4);
+      expect(usualStock(round(sold: 0, left: 6), const PreviouslySold()), null);
+      expect(
+        usualStock(
+          round(sold: 0, left: 0),
+          const PreviouslySold(rounds: 3, averageSold: 0.1),
+        ),
+        1,
+      );
     });
   });
 

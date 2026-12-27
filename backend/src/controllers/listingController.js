@@ -33,6 +33,8 @@ const repeats = require('../services/listingRepeatService');
 const { stallRating } = require('../services/ratingService');
 const { onSaleFilter } = require('../services/onSale');
 const { removedBody, isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
+const { scoreStages, fitsPrefsMatch } = require('../services/foodScore');
+const recommendations = require('../services/recommendationService');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
 const smartSearch = createSmartSearch();
@@ -49,6 +51,10 @@ const TOP_RESULTS = 3;
 const SEARCH_MAX_LENGTH = 50;
 const SENTENCE_MAX_LENGTH = 100;
 const STALLS_ROW_SIZE = 3;
+const FOR_YOU_SIZE = 6;
+const SAVED_TODAY_SIZE = 6;
+// Fewer than this and the saved-today strip is left out.
+const SAVED_TODAY_MIN = 3;
 const PAGE_PATTERN = /^[1-9]\d{0,4}$/;
 // More than any campus has on sale at once.
 const MAP_LISTING_LIMIT = 500;
@@ -110,7 +116,8 @@ const withSaving = {
 };
 
 const SORT_ORDERS = {
-  best: { _score: -1, ...NEWEST_FIRST },
+  best: { _score: -1, _foodScore: -1, ...NEWEST_FIRST },
+  recommended: { _foodScore: -1, ...NEWEST_FIRST },
   newest: NEWEST_FIRST,
   price_asc: { discountedPrice: 1, ...NEWEST_FIRST },
   price_desc: { discountedPrice: -1, ...NEWEST_FIRST },
@@ -310,13 +317,17 @@ async function runSearch(user, query) {
   await repeats.relistAllDue();
   const now = new Date();
   const match = await searchMatch(filters, user, now);
-  const sort = filters.sort ?? (hasKeyword ? 'best' : 'newest');
+  const sort = filters.sort ?? (hasKeyword ? 'best' : 'recommended');
   const words = hasKeyword ? searchWords(q) : null;
+  // Best Match breaks ties by the score's food-saving points; Recommended also uses the customer's own.
+  const scored = sort === 'best' || sort === 'recommended';
+  const context = sort === 'recommended' ? await recommendations.scoreContext(user, { now }) : null;
   const found = await Listing.aggregate([
     ...(words ? searchStages(now, words, match) : [{ $match: { ...availableMatch(now).$match, ...match } }, ...withStall]),
     withListedAt,
     ...(sort === 'saving' ? [withSaving] : []),
-    ...distanceStages(filters, sort === 'nearest'),
+    ...distanceStages(filters, sort === 'nearest' || (scored && filters.near !== null)),
+    ...(scored ? scoreStages({ now, near: filters.near, context }) : []),
     { $sort: SORT_ORDERS[sort] },
     { $skip: (Number(page) - 1) * PAGE_SIZE },
     { $limit: PAGE_SIZE + 1 },
@@ -421,17 +432,68 @@ async function getAvailable(req, res) {
   return res.json({ listings: found.slice(0, PAGE_SIZE), hasMore: found.length > PAGE_SIZE });
 }
 
+const runningOutPipeline = (now) => availablePipeline({
+  now,
+  stock: { $gt: 0, $lte: LOW_STOCK_LIMIT },
+  sort: { quantityAvailable: 1, pickupEnd: 1, _id: 1 },
+  limit: RUNNING_OUT_SIZE,
+});
+
 async function getRunningOut(req, res) {
   await repeats.relistAllDue();
-  const listings = await Listing.aggregate(
-    availablePipeline({
-      now: new Date(),
-      stock: { $gt: 0, $lte: LOW_STOCK_LIMIT },
-      sort: { quantityAvailable: 1, pickupEnd: 1, _id: 1 },
-      limit: RUNNING_OUT_SIZE,
-    })
-  );
+  const listings = await Listing.aggregate(runningOutPipeline(new Date()));
   return res.json({ listings });
+}
+
+const recommendedFields = { $project: { ...searchFields.$project, _savedToday: 1 } };
+
+// For You: the food that scores highest for this customer, leaving out food that goes against their
+// preferences and food already in Running Out Soon. Saved today: food still on sale that saved the most
+// meals today.
+async function getRecommendations(req, res) {
+  await repeats.relistAllDue();
+  const location = parseFilters({ lat: req.query.lat, lng: req.query.lng });
+  if (location.error) return res.status(400).json({ error: location.error });
+  const near = location.near;
+  const now = new Date();
+
+  const [context, runningOut, saved] = await Promise.all([
+    recommendations.scoreContext(req.user, { now, refreshTaste: true }),
+    Listing.aggregate(runningOutPipeline(now)),
+    recommendations.savedToday(now),
+  ]);
+  const scored = (extraMatch) => [
+    { $match: { ...availableMatch(now).$match, ...extraMatch } },
+    ...withStall,
+    withListedAt,
+    ...(near ? [withDistance(near)] : []),
+    ...scoreStages({ now, near, context }),
+  ];
+
+  const [forYou, mostSaved] = await Promise.all([
+    Listing.aggregate([
+      ...scored({ ...fitsPrefsMatch(context.prefs), _id: { $nin: runningOut.map((item) => item._id) } }),
+      { $sort: { _foodScore: -1, ...NEWEST_FIRST } },
+      { $limit: FOR_YOU_SIZE },
+      recommendedFields,
+    ]),
+    saved.ids.length >= SAVED_TODAY_MIN
+      ? Listing.aggregate([
+        ...scored({ _id: { $in: saved.ids } }),
+        { $addFields: { _savedToday: { $arrayElemAt: [saved.counts, { $indexOfArray: [saved.ids, '$_id'] }] } } },
+        { $sort: { _savedToday: -1, _foodScore: -1, ...NEWEST_FIRST } },
+        { $limit: SAVED_TODAY_SIZE },
+        recommendedFields,
+      ])
+      : [],
+  ]);
+
+  return res.json({
+    forYou: forYou.map(({ _savedToday, ...listing }) => listing),
+    savedMostToday: mostSaved.length >= SAVED_TODAY_MIN
+      ? mostSaved.map(({ _savedToday, ...listing }) => ({ ...listing, savedToday: _savedToday }))
+      : [],
+  });
 }
 
 async function getDetails(req, res) {
@@ -877,6 +939,7 @@ module.exports = {
   createListing,
   getAvailable,
   getRunningOut,
+  getRecommendations,
   getFavourites,
   search,
   searchSentence,

@@ -8,11 +8,19 @@ const User = require('../src/models/User');
 const Listing = require('../src/models/Listing');
 const Favourite = require('../src/models/Favourite');
 const Vendor = require('../src/models/Vendor');
+const Order = require('../src/models/Order');
 const { signToken } = require('../src/services/tokenService');
 const { parseFilters } = require('../src/validators/searchFilters');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
 const stage = (pipeline, name) => pipeline.find((item) => name in item)?.[name];
+// A query result that also supports .sort() and .limit(), like Mongoose.
+function rows(docs) {
+  const promise = Promise.resolve(docs);
+  promise.sort = () => promise;
+  promise.limit = () => promise;
+  return promise;
+}
 
 let customer;
 let token;
@@ -28,6 +36,8 @@ beforeEach(() => {
     calls.push(pipeline);
     return [];
   });
+  mock.method(Order, 'find', () => rows([]));
+  mock.method(Favourite, 'find', () => rows([]));
 });
 
 const search = (params) => call(`/api/listings/search?${params}`, { token });
@@ -63,7 +73,7 @@ test('without a keyword or filter the search is still refused', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('filters alone list available listings, newest first, with no score', async () => {
+test('filters alone list available listings, recommended first, with no keyword score', async () => {
   const before = Date.now();
   const res = await search('category=Rice,Noodles&halal=1&maxPrice=5&avoid=egg,milk&openNow=1');
 
@@ -77,9 +87,10 @@ test('filters alone list available listings, newest first, with no score', async
   assert.deepEqual(match.discountedPrice, { $lte: 5 });
   assert.deepEqual(match.allergens, { $nin: ['egg', 'milk'] });
   assert.ok(new Date(match.pickupStart.$lte).getTime() >= before);
-  assert.deepEqual(stage(calls[0], '$sort'), { _listedAt: -1, _id: -1 });
+  assert.deepEqual(stage(calls[0], '$sort'), { _foodScore: -1, _listedAt: -1, _id: -1 });
   assert.equal(stage(calls[0], '$lookup').from, 'vendors');
   assert.equal(calls[0].some((item) => item.$addFields?._score), false);
+  assert.equal(calls[0].some((item) => item.$addFields?._foodScore), true);
   assert.deepEqual(res.body.otherStalls, []);
 });
 
@@ -90,13 +101,14 @@ test('a keyword and filters combine, and other stalls are left out', async () =>
   const match = calls[0][0].$match;
   assert.equal(match.isHalal, true);
   assert.ok(calls[0].some((item) => item.$addFields?._score));
-  assert.deepEqual(stage(calls[0], '$sort'), { _score: -1, _listedAt: -1, _id: -1 });
+  assert.deepEqual(stage(calls[0], '$sort'), { _score: -1, _foodScore: -1, _listedAt: -1, _id: -1 });
   assert.deepEqual(res.body.otherStalls, []);
   assert.equal(calls.length, 1);
 });
 
 test('each sort orders the results, ties newest first', async () => {
   const expected = {
+    recommended: { _foodScore: -1, _listedAt: -1, _id: -1 },
     newest: { _listedAt: -1, _id: -1 },
     price_asc: { discountedPrice: 1, _listedAt: -1, _id: -1 },
     price_desc: { discountedPrice: -1, _listedAt: -1, _id: -1 },

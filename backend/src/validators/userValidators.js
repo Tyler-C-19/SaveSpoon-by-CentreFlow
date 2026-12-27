@@ -1,4 +1,5 @@
 const { isText, PHONE_PATTERN, passwordError } = require('./authValidators');
+const { ALLERGENS } = require('../models/listingOptions');
 
 function detailsError(body = {}) {
   const { name, phone } = body;
@@ -30,4 +31,14 @@ function cropError(crop) {
   return null;
 }
 
-module.exports = { detailsError, newPasswordError, cropError };
+// Returns { error } or the cleaned preferences.
+function readFoodPrefs(body) {
+  const { halalOnly, avoid } = body ?? {};
+  if (typeof halalOnly !== 'boolean') return { error: 'Choose whether you want halal food only.' };
+  if (!Array.isArray(avoid) || avoid.some((item) => !ALLERGENS.includes(item))) {
+    return { error: 'Choose allergens from the list.' };
+  }
+  return { prefs: { halalOnly, avoid: ALLERGENS.filter((item) => avoid.includes(item)) } };
+}
+
+module.exports = { detailsError, newPasswordError, cropError, readFoodPrefs };

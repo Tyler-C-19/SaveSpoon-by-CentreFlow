@@ -2,6 +2,7 @@ import 'listing.dart';
 
 enum SearchSort {
   bestMatch('best', 'Best Match'),
+  recommended('recommended', 'For You'),
   newest('newest', 'Newest'),
   priceLowToHigh('price_asc', 'Price: Low to High'),
   priceHighToLow('price_desc', 'Price: High to Low'),
@@ -65,7 +66,7 @@ class SearchFilters {
   final bool favouritesOnly;
   final bool openNow;
   final bool takesCard;
-  // Empty means the default: Best Match with a keyword, Newest without.
+  // Empty means the default: Best Match with a keyword, For You without.
   final SearchSort? sort;
 
   bool get hasFilters =>
@@ -91,7 +92,7 @@ class SearchFilters {
       (sort != null ? 1 : 0);
 
   SearchSort sortFor({required bool hasKeyword}) =>
-      sort ?? (hasKeyword ? SearchSort.bestMatch : SearchSort.newest);
+      sort ?? (hasKeyword ? SearchSort.bestMatch : SearchSort.recommended);
 
   // Best Match needs a keyword, so without one it falls back to the default.
   SearchFilters forKeyword({required bool hasKeyword}) =>

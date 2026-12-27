@@ -340,9 +340,16 @@ class _SearchPageState extends State<SearchPage>
   }
 
   // Nearest falls back to the default sort while the location is unknown.
+  // For You sends the location too, when known, so distance counts.
   ({SearchFilters filters, GeoPoint? near, int? within}) get _sent {
     if (_filters.sort != SearchSort.nearest) {
-      return (filters: _filters, near: null, within: null);
+      final recommended =
+          _filters.sortFor(hasKeyword: _keyword.isNotEmpty) ==
+          SearchSort.recommended;
+      final near = recommended
+          ? context.read<UserLocationProvider?>()?.position
+          : null;
+      return (filters: _filters, near: near, within: null);
     }
     final place = _understood?.place;
     if (place != null) {

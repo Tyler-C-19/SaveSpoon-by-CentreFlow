@@ -19,6 +19,7 @@ import '../../../payments/data/card_payments.dart';
 import '../../../payments/presentation/widgets/payment_settings_section.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
 import '../widgets/delete_account_flow.dart';
 import '../widgets/profile_avatar.dart';
 import '../widgets/profile_heading.dart';
@@ -358,6 +359,38 @@ class _ProfilePageState extends State<ProfilePage> {
                     const _Note('Signed in with Google, no password.'),
                 ],
               ),
+              if (role == 'customer') ...[
+                gap,
+                _Section(
+                  key: const ValueKey('food-prefs-section'),
+                  title: 'Food Preferences',
+                  onEdit: profile == null
+                      ? null
+                      : () => _open(
+                          AppRoutes.customerProfileFoodPrefs,
+                          extra: profile.foodPrefs,
+                        ),
+                  editLabel: 'Edit food preferences',
+                  children: [
+                    _Row(
+                      key: const ValueKey('food-prefs-halal-value'),
+                      icon: Icons.restaurant_outlined,
+                      label: 'Halal only',
+                      value: profile?.foodPrefs.halalOnly == true
+                          ? 'Yes'
+                          : 'No',
+                      animateValue: true,
+                    ),
+                    _Row(
+                      key: const ValueKey('food-prefs-avoid-value'),
+                      icon: Icons.no_food_outlined,
+                      label: 'Allergens to avoid',
+                      value: profile?.foodPrefs.avoidLabel ?? 'None',
+                      animateValue: true,
+                    ),
+                  ],
+                ),
+              ],
               if (role == 'vendor' && profile?.vendor != null) ...[
                 gap,
                 _Section(
@@ -497,6 +530,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
 class _Section extends StatelessWidget {
   const _Section({
+    super.key,
     required this.title,
     required this.children,
     this.onEdit,
@@ -556,11 +590,14 @@ class _Row extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.animateValue = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  // Only the value folds to its new text; the icon and label stay still.
+  final bool animateValue;
 
   @override
   Widget build(BuildContext context) {
@@ -585,7 +622,16 @@ class _Row extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
-                Text(value),
+                if (animateValue)
+                  FoldSwitcher(
+                    child: Align(
+                      key: ValueKey(value),
+                      alignment: Alignment.centerLeft,
+                      child: Text(value),
+                    ),
+                  )
+                else
+                  Text(value),
               ],
             ),
           ),

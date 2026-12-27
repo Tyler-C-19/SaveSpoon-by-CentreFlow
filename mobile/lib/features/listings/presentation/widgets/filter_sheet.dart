@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/option_grid.dart';
 import '../../../map/data/position_source.dart';
 import '../../../map/presentation/providers/user_location_provider.dart';
 import '../../../map/presentation/widgets/location_note.dart';
@@ -57,7 +58,7 @@ class _FilterSheetState extends State<FilterSheet> {
   );
 
   SearchSort get _defaultSort =>
-      widget.hasKeyword ? SearchSort.bestMatch : SearchSort.newest;
+      widget.hasKeyword ? SearchSort.bestMatch : SearchSort.recommended;
 
   void _update(SearchFilters next) => setState(() => _draft = next);
 
@@ -133,12 +134,14 @@ class _FilterSheetState extends State<FilterSheet> {
                 children: [
                   if (widget.showSort) ...[
                     const _Heading('Sort By'),
-                    _Chips(
+                    OptionGrid(
+                      columns: 2,
                       children: [
                         for (final sort in sorts)
                           ChoiceChip(
                             key: ValueKey('sort-${sort.value}'),
-                            label: Text(sort.label),
+                            showCheckmark: false,
+                            label: OptionLabel(sort.label),
                             selected: sort == selectedSort,
                             onSelected: _locating
                                 ? null
@@ -173,12 +176,14 @@ class _FilterSheetState extends State<FilterSheet> {
                             ),
                   ],
                   const _Heading('Category'),
-                  _Chips(
+                  OptionGrid(
+                    columns: 3,
                     children: [
                       for (final category in ListingOptions.categories)
                         FilterChip(
                           key: ValueKey('filter-category-$category'),
-                          label: Text(category),
+                          showCheckmark: false,
+                          label: OptionLabel(category),
                           selected: _draft.categories.contains(category),
                           onSelected: (_) => _update(
                             _draft.copyWith(
@@ -189,32 +194,37 @@ class _FilterSheetState extends State<FilterSheet> {
                     ],
                   ),
                   const _Heading('Show Only'),
-                  _Chips(
+                  OptionGrid(
+                    columns: 2,
                     children: [
                       FilterChip(
                         key: const ValueKey('filter-halal'),
-                        label: const Text('Halal Only'),
+                        showCheckmark: false,
+                        label: const OptionLabel('Halal Only'),
                         selected: _draft.halalOnly,
                         onSelected: (value) =>
                             _update(_draft.copyWith(halalOnly: value)),
                       ),
                       FilterChip(
                         key: const ValueKey('filter-favourites'),
-                        label: const Text('Favourites'),
+                        showCheckmark: false,
+                        label: const OptionLabel('Favourites'),
                         selected: _draft.favouritesOnly,
                         onSelected: (value) =>
                             _update(_draft.copyWith(favouritesOnly: value)),
                       ),
                       FilterChip(
                         key: const ValueKey('filter-open-now'),
-                        label: const Text('Pickup Open Now'),
+                        showCheckmark: false,
+                        label: const OptionLabel('Pickup Open Now'),
                         selected: _draft.openNow,
                         onSelected: (value) =>
                             _update(_draft.copyWith(openNow: value)),
                       ),
                       FilterChip(
                         key: const ValueKey('filter-takes-card'),
-                        label: const Text('Takes Card'),
+                        showCheckmark: false,
+                        label: const OptionLabel('Takes Card'),
                         selected: _draft.takesCard,
                         onSelected: (value) =>
                             _update(_draft.copyWith(takesCard: value)),
@@ -241,12 +251,14 @@ class _FilterSheetState extends State<FilterSheet> {
                     ),
                   ),
                   const _Heading('Avoid Allergens'),
-                  _Chips(
+                  OptionGrid(
+                    columns: 3,
                     children: [
                       for (final allergen in ListingOptions.allergens)
                         FilterChip(
                           key: ValueKey('filter-avoid-$allergen'),
-                          label: Text(allergenLabel(allergen)),
+                          showCheckmark: false,
+                          label: OptionLabel(allergenLabel(allergen)),
                           selected: _draft.avoid.contains(allergen),
                           onSelected: (_) => _update(
                             _draft.copyWith(
@@ -328,21 +340,6 @@ class _Heading extends StatelessWidget {
         style: Theme.of(context).textTheme.titleSmall
             ?.copyWith(fontWeight: FontWeight.w700),
       ),
-    );
-  }
-}
-
-class _Chips extends StatelessWidget {
-  const _Chips({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: children,
     );
   }
 }

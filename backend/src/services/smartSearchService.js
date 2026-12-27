@@ -13,7 +13,7 @@ const CACHE_SIZE = 500;
 const KEYWORD_MAX_LENGTH = 50;
 // Near a campus place means about a 6-minute walk.
 const PLACE_RADIUS_METRES = 500;
-const AI_SORTS = SORTS.filter((sort) => sort !== 'best' && sort !== 'nearest');
+const AI_SORTS = SORTS.filter((sort) => !['best', 'nearest', 'recommended'].includes(sort));
 const PLACE_LIST = CAMPUS_PLACES.map((place) => `${place.id}: ${place.aliases.join(', ')}`).join('\n');
 
 // Words that name no food or stall, so they never narrow the search.

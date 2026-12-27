@@ -51,6 +51,29 @@ class SmartSearchResults {
   final SearchResults results;
 }
 
+// Home's picked food: For You, and Others Saved These Today.
+class Recommendations {
+  const Recommendations({
+    this.forYou = const [],
+    this.savedMostToday = const [],
+  });
+
+  factory Recommendations.fromJson(dynamic data) => Recommendations(
+    forYou: _listingsIn(data['forYou']),
+    savedMostToday: _listingsIn(data['savedMostToday']),
+  );
+
+  static List<Listing> _listingsIn(dynamic items) => [
+    for (final item in items as List? ?? const [])
+      Listing.fromJson(item as Map<String, dynamic>),
+  ];
+
+  static const Recommendations none = Recommendations();
+
+  final List<Listing> forYou;
+  final List<Listing> savedMostToday;
+}
+
 // A vendor's own listing plus the items sold in its earlier rounds.
 class OwnListing {
   const OwnListing({
@@ -95,6 +118,15 @@ class ListingRepository {
 
   Future<List<Listing>> fetchRunningOut() async =>
       _parseListings(await api.get('/api/listings/running-out'));
+
+  // [near] makes distance count when the phone's location is known.
+  Future<Recommendations> fetchRecommendations({GeoPoint? near}) async {
+    final params = Uri(queryParameters: _nearQuery(near)).query;
+    final data = await api.get(
+      '/api/listings/recommendations${params.isEmpty ? '' : '?$params'}',
+    );
+    return Recommendations.fromJson(data);
+  }
 
   Future<ListingPage> fetchFavourites() async {
     final data = await api.get('/api/listings/favourites');

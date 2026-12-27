@@ -37,11 +37,23 @@ function evaluate(expr, doc) {
   if (typeof expr === 'string' && expr.startsWith('$')) {
     return expr.slice(1).split('.').reduce((value, key) => value?.[key], doc);
   }
-  if (expr === null || typeof expr !== 'object' || Array.isArray(expr)) return expr;
+  if (expr === null || typeof expr !== 'object' || Array.isArray(expr) || expr instanceof Date) return expr;
   const [op, args] = Object.entries(expr)[0];
   switch (op) {
     case '$add':
       return args.reduce((sum, item) => sum + evaluate(item, doc), 0);
+    case '$subtract':
+      return evaluate(args[0], doc) - evaluate(args[1], doc);
+    case '$multiply':
+      return args.reduce((product, item) => product * evaluate(item, doc), 1);
+    case '$divide':
+      return evaluate(args[0], doc) / evaluate(args[1], doc);
+    case '$min':
+      return Math.min(...args.map((item) => evaluate(item, doc)));
+    case '$max':
+      return Math.max(...args.map((item) => evaluate(item, doc)));
+    case '$gte':
+      return evaluate(args[0], doc) >= evaluate(args[1], doc);
     case '$cond':
       return evaluate(args[0], doc) ? evaluate(args[1], doc) : evaluate(args[2], doc);
     case '$ifNull':
@@ -220,7 +232,7 @@ test('ties are newest first, and the server sorts by score then date', async () 
   const docs = [doc('Nasi Ayam', { createdAt: 1 }), doc('Nasi Kerabu', { createdAt: 2 })];
   const { titles, pipeline } = await searchFor('nasi', docs);
   assert.deepEqual(titles, ['Nasi Kerabu', 'Nasi Ayam']);
-  assert.deepEqual(stage(pipeline, '$sort'), { _score: -1, _listedAt: -1, _id: -1 });
+  assert.deepEqual(stage(pipeline, '$sort'), { _score: -1, _foodScore: -1, _listedAt: -1, _id: -1 });
 });
 
 test('symbols are treated as plain text', async () => {
