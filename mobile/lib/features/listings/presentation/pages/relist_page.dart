@@ -11,11 +11,12 @@ import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../../domain/listing_validators.dart';
 import '../../domain/pickup_times.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../../../sales/domain/sales_summary.dart';
 import '../widgets/food_thumbnail.dart';
 import '../widgets/listing_image.dart';
 import '../widgets/pickup_day_choice.dart';
 import '../widgets/repeat_settings.dart';
-import '../../../orders/presentation/widgets/fold_switcher.dart';
 import 'add_listing_page.dart' show TimePicker;
 
 Future<TimeOfDay?> _materialTimePicker(
@@ -24,6 +25,17 @@ Future<TimeOfDay?> _materialTimePicker(
 ) => showTimePicker(context: context, initialTime: initial);
 
 DateTime _systemNow() => DateTime.now();
+
+// About how many the item sells per round: its earlier rounds in the last 30
+// days plus the round that just ended. Null when it hasn't sold before.
+int? usualStock(Listing listing, PreviouslySold previous) {
+  final offered = listing.soldCount + listing.quantityAvailable;
+  final rounds = previous.rounds + (offered > 0 ? 1 : 0);
+  if (rounds == 0) return null;
+  final sold = previous.averageSold * previous.rounds + listing.soldCount;
+  if (sold <= 0) return null;
+  return (sold / rounds).round().clamp(1, 999);
+}
 
 // Puts an ended listing back on sale with new stock and pickup times.
 class RelistPage extends StatefulWidget {
@@ -54,10 +66,25 @@ class _RelistPageState extends State<RelistPage> {
   bool _submitted = false;
   bool _isSaving = false;
   bool _shown = true;
+  int? _usual;
+
+  Future<void> _loadUsual() async {
+    final repository = context.read<ListingRepository?>();
+    if (repository == null) return;
+    try {
+      final previous = await repository.fetchPreviouslySold(widget.listing.id);
+      if (mounted) {
+        setState(() => _usual = usualStock(widget.listing, previous));
+      }
+    } on ApiException {
+      return;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadUsual();
     final now = widget.now();
     _day = PickupTimes.defaultDay(now);
     final start = PickupTimes.defaultStartOn(_day, now);
@@ -138,6 +165,34 @@ class _RelistPageState extends State<RelistPage> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  Widget _usualHint(ThemeData theme) {
+    final usual = _usual;
+    if (usual == null) return const SizedBox.shrink(key: ValueKey('no-usual'));
+    return Padding(
+      key: const ValueKey('usual-stock'),
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        children: [
+          Icon(Icons.insights_outlined, size: 16, color: AppColors.textMuted),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              'Usually sells about $usual (last 30 days)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('use-usual-stock'),
+            onPressed: () => setState(() => _stock.text = '$usual'),
+            child: Text('Use $usual'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _timeField(String label, TimeOfDay time, {required bool isStart}) {
@@ -255,6 +310,7 @@ class _RelistPageState extends State<RelistPage> {
                   keyboardType: TextInputType.number,
                   validator: ListingValidators.stock,
                 ),
+                FoldSwitcher(child: _usualHint(theme)),
                 Padding(
                   padding: const EdgeInsets.only(
                     top: AppSpacing.lg,
