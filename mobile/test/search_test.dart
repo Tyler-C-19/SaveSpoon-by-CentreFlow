@@ -230,7 +230,7 @@ void main() {
     });
     expect(find.byType(SearchResultRow), findsOneWidget);
     expect(find.byKey(const ValueKey('active-filter-category-Rice')), findsOne);
-    expect(find.text('Newest'), findsOneWidget);
+    expect(find.text('For You'), findsOneWidget);
     expect(_box, findsOneWidget);
     expect(store.saved, isEmpty);
   });

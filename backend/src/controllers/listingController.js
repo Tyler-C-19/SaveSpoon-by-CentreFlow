@@ -115,7 +115,8 @@ const withSaving = {
 };
 
 const SORT_ORDERS = {
-  best: { _score: -1, ...NEWEST_FIRST },
+  best: { _score: -1, _foodScore: -1, ...NEWEST_FIRST },
+  recommended: { _foodScore: -1, ...NEWEST_FIRST },
   newest: NEWEST_FIRST,
   price_asc: { discountedPrice: 1, ...NEWEST_FIRST },
   price_desc: { discountedPrice: -1, ...NEWEST_FIRST },
@@ -315,13 +316,17 @@ async function runSearch(user, query) {
   await repeats.relistAllDue();
   const now = new Date();
   const match = await searchMatch(filters, user, now);
-  const sort = filters.sort ?? (hasKeyword ? 'best' : 'newest');
+  const sort = filters.sort ?? (hasKeyword ? 'best' : 'recommended');
   const words = hasKeyword ? searchWords(q) : null;
+  // Best Match breaks ties by the score's food-saving points; Recommended also uses the customer's own.
+  const scored = sort === 'best' || sort === 'recommended';
+  const context = sort === 'recommended' ? await recommendations.scoreContext(user, { now }) : null;
   const found = await Listing.aggregate([
     ...(words ? searchStages(now, words, match) : [{ $match: { ...availableMatch(now).$match, ...match } }, ...withStall]),
     withListedAt,
     ...(sort === 'saving' ? [withSaving] : []),
-    ...distanceStages(filters, sort === 'nearest'),
+    ...distanceStages(filters, sort === 'nearest' || (scored && filters.near !== null)),
+    ...(scored ? scoreStages({ now, near: filters.near, context }) : []),
     { $sort: SORT_ORDERS[sort] },
     { $skip: (Number(page) - 1) * PAGE_SIZE },
     { $limit: PAGE_SIZE + 1 },

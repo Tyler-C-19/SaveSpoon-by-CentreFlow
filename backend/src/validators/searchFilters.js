@@ -1,6 +1,6 @@
 const { CATEGORIES, ALLERGENS } = require('../models/listingOptions');
 
-const SORTS = ['best', 'newest', 'price_asc', 'price_desc', 'ending', 'sold', 'saving', 'nearest'];
+const SORTS = ['best', 'recommended', 'newest', 'price_asc', 'price_desc', 'ending', 'sold', 'saving', 'nearest'];
 const MAX_PRICE_LIMIT = 999;
 const PRICE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
 const FILTER_KEYS = ['category', 'halal', 'maxPrice', 'avoid', 'favourites', 'openNow', 'card', 'within'];

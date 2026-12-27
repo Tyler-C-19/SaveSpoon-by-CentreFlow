@@ -204,3 +204,19 @@ test('taste tags are refreshed from order and favourite names, newest first', as
   assert.deepEqual(context.tags, ['mee']);
   assert.equal(tagsFor.mock.callCount(), 1);
 });
+
+test('the For You search sort uses what the score knows about the customer', async () => {
+  const favourite = id();
+  favourites = [{ listing: favourite, createdAt: new Date() }];
+  const res = await call('/api/listings/search?category=Rice', { token });
+  assert.equal(res.status, 200);
+  const [pipeline] = pipelines;
+  const terms = pipeline.find((item) => item.$addFields?.[TERM_FIELDS.favourite]).$addFields;
+  assert.deepEqual(terms[TERM_FIELDS.favourite].$cond[0], { $in: ['$_id', [favourite]] });
+});
+
+test('Best Match never loads the customer history', async () => {
+  await call('/api/listings/search?q=nasi', { token });
+  assert.equal(Order.find.mock.callCount(), 0);
+  assert.equal(Favourite.find.mock.callCount(), 0);
+});
