@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../core/components/Icon'
 import LoadError from '../../core/components/LoadError'
 import RefreshIcon from '../../core/components/RefreshIcon'
+import ExportDialog, { ExportButton } from '../export/ExportDialog'
 import FilterSwitch from '../moderation/FilterSwitch'
 import { filterValue, plural } from '../moderation/moderation'
 import useModerationList from '../moderation/useModerationList'
@@ -24,6 +26,7 @@ export default function ReportsPage({ Actions, Insights }) {
   const openId = params.get('report')
   const trail = trailOf(params.get('from'))
   const list = useModerationList('/api/admin/reports', 'reports', { status, type, q })
+  const [exporting, setExporting] = useState(false)
 
   const update = (changes, replace = true) => setParams(reportParams({ status, type, q, report: openId, from: trail.join(','), ...changes }), { replace })
   // A report opened from another one goes back to it; the first one goes back to the list.
@@ -41,6 +44,7 @@ export default function ReportsPage({ Actions, Insights }) {
             <p className="caption">What customers and vendors reported about food, photos, stalls and customers. Review each one, act on it if needed, then resolve or dismiss it.</p>
           </div>
           <div className="page-actions">
+            <ExportButton onClick={() => setExporting(true)} />
             <button type="button" className="icon-btn" onClick={list.reload} disabled={list.loading} aria-label="Refresh reports">
               <RefreshIcon busy={list.loading} />
             </button>
@@ -81,16 +85,18 @@ export default function ReportsPage({ Actions, Insights }) {
               renderItem={(report) => (
                 <button
                   type="button"
-                  className={`vendor-row${report.id === openId ? ' is-open' : ''}`}
+                  className={`vendor-row report-row${report.id === openId ? ' is-open' : ''}`}
                   onClick={() => update({ report: report.id, from: null }, false)}
                   aria-current={report.id === openId ? 'true' : undefined}
                 >
                   <span className="vendor-row-main">
-                    <span className="vendor-row-name">{report.reasonLabel}</span>
+                    <span className="report-row-title">
+                      <span className="vendor-row-name">{report.reasonLabel}</span>
+                      <span className="report-row-type">{report.typeLabel} Report</span>
+                    </span>
                     <span className="vendor-row-meta">{reportedLine(report)}</span>
                     <span className="vendor-row-meta">{reportedByLine(report)}</span>
                   </span>
-                  <span className="vendor-row-figures caption">{report.typeLabel} Report</span>
                   <Swap as="span" className="vendor-row-status" swapKey={`${report.status}-${report.outcome ?? ''}`}>
                     <ReportStatus status={report.status} outcomeLabel={report.outcomeLabel} />
                   </Swap>
@@ -106,6 +112,8 @@ export default function ReportsPage({ Actions, Insights }) {
           </div>
         )}
       </div>
+
+      {exporting && <ExportDialog page="reports" initial={{ status, type }} onClose={() => setExporting(false)} />}
 
       {openId && (
         <ReportPanel
