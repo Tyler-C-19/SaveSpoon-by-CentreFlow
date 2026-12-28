@@ -2,6 +2,7 @@ import '../../profile/domain/photo_crop.dart';
 import '../../seller_profile/domain/geo_point.dart';
 import '../../seller_profile/domain/vendor_info.dart';
 import 'listing_repeat.dart';
+import '../../../core/utils/money_format.dart';
 
 // Keep in sync with backend listingOptions.js.
 abstract final class ListingOptions {
@@ -39,7 +40,7 @@ enum ListingBadge { lowStock, sellingFast, endingSoon, isNew }
 String allergenLabel(String value) =>
     '${value[0].toUpperCase()}${value.substring(1)}';
 
-String moneyLabel(double value) => 'RM ${value.toStringAsFixed(2)}';
+String moneyLabel(double value) => formatMoney(value);
 
 class Listing {
   const Listing({

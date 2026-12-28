@@ -6,9 +6,9 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../domain/listing.dart';
-import '../pages/food_details_page.dart' show addToCartFailed;
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../pages/food_details_page.dart' show addToCartFailed, serverProblem;
 import 'favourite_button.dart';
-import 'icon_scale.dart';
 import '../../../../core/widgets/page_messages.dart';
 
 // Trial: adds one of the item to the cart straight from a card or row.
@@ -43,7 +43,17 @@ class _QuickAddButtonState extends State<QuickAddButton> {
       added = true;
     } on ApiException catch (e) {
       final status = e.statusCode;
-      message = status == null || status >= 500 ? addToCartFailed : e.message;
+      if (status == null || status >= 500) {
+        if (!mounted) return;
+        showFailureSnackBar(
+          context,
+          what: addToCartFailed,
+          reason: status == null ? e.message : serverProblem,
+          onRetry: _add,
+        );
+        return;
+      }
+      message = e.message;
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -86,7 +96,7 @@ class ListingActions extends StatelessWidget {
 
   // How much room the two buttons take, at the current text size.
   static double widthOf(BuildContext context) =>
-      ListingIconButton.compactSize * 2 * iconScale(context);
+      ListingIconButton.boxSize(context) * 2;
 
   @override
   Widget build(BuildContext context) {

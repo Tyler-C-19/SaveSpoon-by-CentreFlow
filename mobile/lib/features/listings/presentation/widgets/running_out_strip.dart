@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../domain/listing.dart';
 import 'listing_card.dart';
 
@@ -25,40 +26,47 @@ class RunningOutStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: actionsFor == null
-          ? ListingCard.browseHeight
-          : ListingCard.heightWithActions(context),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final cardWidth =
-              (constraints.maxWidth - AppSpacing.md * 2 - AppSpacing.sm) / 2;
-          return ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            itemCount: listings.length,
-            separatorBuilder: (context, index) =>
-                const SizedBox(width: AppSpacing.sm),
-            itemBuilder: (context, index) => SizedBox(
-              width: cardWidth,
-              child: ListingCard(
-                listing: listings[index],
-                showBadges: true,
-                onTap: onOpen == null ? null : () => onOpen!(listings[index]),
-                onShowVendor: onShowVendor == null
-                    ? null
-                    : () => onShowVendor!(listings[index]),
-                onPressDown: onPressDown == null
-                    ? null
-                    : () => onPressDown!(listings[index]),
-                actions: actionsFor?.call(listings[index]),
-                actionsWidth: actionsWidth,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = ListingCard.stripCardWidth(
+          context,
+          constraints.maxWidth - AppSpacing.md * 2,
+        );
+        return SizedBox(
+          height: ListingCard.heightFor(
+            context,
+            width: cardWidth,
+            listings: listings,
+            withActions: actionsFor != null,
+          ),
+          child: ScrollEdgeFade.horizontal(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              itemCount: listings.length,
+              separatorBuilder: (context, index) =>
+                  const SizedBox(width: AppSpacing.sm),
+              itemBuilder: (context, index) => SizedBox(
+                width: cardWidth,
+                child: ListingCard(
+                  listing: listings[index],
+                  showBadges: true,
+                  onTap: onOpen == null ? null : () => onOpen!(listings[index]),
+                  onShowVendor: onShowVendor == null
+                      ? null
+                      : () => onShowVendor!(listings[index]),
+                  onPressDown: onPressDown == null
+                      ? null
+                      : () => onPressDown!(listings[index]),
+                  actions: actionsFor?.call(listings[index]),
+                  actionsWidth: actionsWidth,
+                ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

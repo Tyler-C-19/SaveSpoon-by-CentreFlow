@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'dart:math' as math;
+
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../domain/listing.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
-import 'favourite_button.dart';
-import 'icon_scale.dart';
 import 'listing_card.dart';
 import 'listing_image.dart';
+import 'quick_add_button.dart' show ListingActions;
 
 class SearchResultRow extends StatelessWidget {
   const SearchResultRow({
@@ -21,9 +23,13 @@ class SearchResultRow extends StatelessWidget {
   // The photo is up to this wide, and never more than 40% of the row.
   static const double thumbnailSize = 140;
   static const double thumbnailShare = 0.4;
-
-  // Every row is this tall, so a short name or missing address leaves space.
+  // A row is never shorter than this, so a short name leaves space.
   static const double contentHeight = 140;
+
+  // At large text or on a narrow phone the photo goes on top, across the
+  // full width, at this share of the width and never taller than the cap.
+  static const double stackedPhotoShare = 0.56;
+  static const double stackedPhotoMax = 180;
 
   final Listing listing;
   final VoidCallback? onTap;
@@ -42,6 +48,73 @@ class SearchResultRow extends StatelessWidget {
       color: AppColors.textMuted,
     );
 
+    final text = Column(
+      key: const ValueKey('search-result-text'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (listing.stallName != null)
+          Text(
+            'From ${listing.stallName}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+        _NameLine(listing: listing),
+        const SizedBox(height: AppSpacing.xs),
+        // Wraps onto a second line rather than shrink the price.
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              moneyLabel(listing.discountedPrice),
+              softWrap: false,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: colors.primary,
+              ),
+            ),
+            Text(
+              moneyLabel(listing.originalPrice),
+              softWrap: false,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppColors.textMuted,
+                decoration: TextDecoration.lineThrough,
+              ),
+            ),
+            _Pill(
+              text: 'Save ${listing.savePercent}%',
+              color: AppColors.onWarning,
+              fill: AppColors.warningPale,
+              large: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _besideActionsOf(
+          context,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _InfoLine(
+                icon: Icons.schedule,
+                text: pickupLabel(context, listing, compact: true),
+                maxLines: null,
+              ),
+              if (listing.pickupAddress != null)
+                _InfoLine(
+                  icon: Icons.place_outlined,
+                  text: listing.pickupAddress!,
+                ),
+            ],
+          ),
+          actions,
+        ),
+      ],
+    );
+
     return Material(
       color: colors.surface,
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -57,129 +130,98 @@ class SearchResultRow extends StatelessWidget {
             border: Border.all(color: colors.outlineVariant),
           ),
           padding: const EdgeInsets.all(AppSpacing.sm),
-          child: SizedBox(
-            height:
-                _textGrowth(context) * contentHeight +
-                (_actionsBelow(context)
-                    ? ListingIconButton.compactSize * iconScale(context)
-                    : 0),
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          // The row is as tall as its words (never less than the photo's
+          // usual size), and the photo fills its height. Stacked, the photo
+          // sits above the words.
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (LargeText.isCompact(context)) {
+                final height = math.min(
+                  stackedPhotoMax,
+                  constraints.maxWidth * stackedPhotoShare,
+                );
+                return Column(
+                  key: const ValueKey('search-result-stacked'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: height,
+                      child: _Thumbnail(
+                        listing: listing,
+                        width: constraints.maxWidth,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    text,
+                  ],
+                );
+              }
+              final share = constraints.maxWidth * thumbnailShare;
+              final width = share < thumbnailSize ? share : thumbnailSize;
+              return Stack(
                 children: [
-                  _Thumbnail(
-                    listing: listing,
-                    width: constraints.maxWidth * thumbnailShare < thumbnailSize
-                        ? constraints.maxWidth * thumbnailShare
-                        : thumbnailSize,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      key: const ValueKey('search-result-text'),
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (listing.stallName != null)
-                          Text(
-                            'From ${listing.stallName}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: muted,
-                          ),
-                        _NameLine(listing: listing),
-                        const SizedBox(height: AppSpacing.xs),
-                        // Shrinks only when a narrow screen can't fit the line.
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            children: [
-                              Text(
-                                moneyLabel(listing.discountedPrice),
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: colors.primary,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Text(
-                                moneyLabel(listing.originalPrice),
-                                style: muted?.copyWith(
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              _Pill(
-                                text: 'Save ${listing.savePercent}%',
-                                color: AppColors.onWarning,
-                                fill: AppColors.warningPale,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        _besideActions(
-                          context,
-                          _InfoLine(
-                            icon: Icons.schedule,
-                            text: pickupLabel(context, listing),
-                          ),
-                          listing.pickupAddress == null
-                              ? null
-                              : _InfoLine(
-                                  icon: Icons.place_outlined,
-                                  text: listing.pickupAddress!,
-                                ),
-                        ),
-                      ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: contentHeight),
+                    child: Padding(
+                      padding: EdgeInsets.only(left: width + AppSpacing.sm),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: text,
+                      ),
                     ),
                   ),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: width,
+                    child: _Thumbnail(listing: listing, width: width),
+                  ),
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
     );
   }
+}
 
-  // With very large text the buttons go under the lines instead of beside
-  // them, and the row grows to fit.
-  bool _actionsBelow(BuildContext context) =>
-      actions != null && iconScale(context) > 1.5;
+// About the width "Tomorrow, 11:30 AM - 12:30 PM" needs beside its icon.
+const double _infoRoom = 200;
 
-  // The pickup and address lines, with the buttons at the bottom right.
-  Widget _besideActions(BuildContext context, Widget pickup, Widget? address) {
-    final lines = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [pickup, ?address],
-    );
-    if (actions == null) return lines;
-    if (_actionsBelow(context)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+// The pickup and address lines, with the buttons at their bottom right; when
+// that would squeeze the lines, the buttons go under them instead.
+Widget _besideActionsOf(BuildContext context, Widget lines, Widget? actions) {
+  if (actions == null) return lines;
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final room =
+          constraints.maxWidth -
+          ListingActions.widthOf(context) -
+          AppSpacing.xs;
+      if (LargeText.isLarge(context) ||
+          room < _infoRoom * LargeText.iconScale(context)) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            lines,
+            Align(alignment: Alignment.centerRight, child: actions),
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          lines,
-          Align(alignment: Alignment.centerRight, child: actions),
+          Expanded(child: lines),
+          const SizedBox(width: AppSpacing.xs),
+          actions,
         ],
       );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(child: lines),
-        const SizedBox(width: AppSpacing.xs),
-        actions!,
-      ],
-    );
-  }
-
-  // Android grows small text far more than a large size like the row height,
-  // so the row grows by as much as its smallest text does.
-  static double _textGrowth(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(_smallestText) / _smallestText;
-  static const double _smallestText = 12;
+    },
+  );
 }
 
 class _Thumbnail extends StatelessWidget {
@@ -191,40 +233,45 @@ class _Thumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final badge = listing.badgeAt(DateTime.now());
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Container(
-        width: width,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppColors.primaryPale, AppColors.primarySoft],
-          ),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ListingImage(
-              url: listing.cardImageUrl,
-              category: listing.category,
-              iconSize: 96 * 0.45,
+    final photo = MediaQuery.of(context)
+        .copyWith(textScaler: LargeText.ribbonScaler(context));
+    return MediaQuery(
+      data: photo,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          width: width,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.primaryPale, AppColors.primarySoft],
             ),
-            if (badge != null)
-              Positioned(
-                top: AppSpacing.sm,
-                left: 0,
-                right: AppSpacing.xs,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: ListingRibbon(badge: badge, listing: listing),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ListingImage(
+                url: listing.cardImageUrl,
+                category: listing.category,
+                iconSize: 96 * 0.45,
+              ),
+              if (badge != null)
+                Positioned(
+                  top: AppSpacing.sm,
+                  left: 0,
+                  right: AppSpacing.xs,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ListingRibbon(badge: badge, listing: listing),
+                    ),
                   ),
                 ),
-              ),
-            PhotoDistance(pin: listing.pickupLocation),
-          ],
+              PhotoDistance(pin: listing.pickupLocation),
+            ],
+          ),
         ),
       ),
     );
@@ -262,7 +309,7 @@ class _NameLine extends StatelessWidget {
     );
     final name = Text(
       listing.title,
-      maxLines: 1,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: nameStyle,
     );
@@ -312,14 +359,23 @@ class _Pill extends StatelessWidget {
     required this.text,
     required this.color,
     required this.fill,
+    this.large = false,
   });
 
   final String text;
   final Color color;
   final Color fill;
+  // Easier to read beside a price: label size rather than the smallest text.
+  final bool large;
 
-  static TextStyle? textStyle(BuildContext context, Color? color) =>
-      Theme.of(context).textTheme.labelSmall
+  static TextStyle? textStyle(
+    BuildContext context,
+    Color? color, {
+    bool large = false,
+  }) =>
+      (large
+              ? Theme.of(context).textTheme.labelMedium
+              : Theme.of(context).textTheme.labelSmall)
           ?.copyWith(color: color, fontWeight: FontWeight.w700);
 
   @override
@@ -334,36 +390,41 @@ class _Pill extends StatelessWidget {
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
         ),
-        child: Text(text, style: textStyle(context, color)),
+        child: Text(text, style: textStyle(context, color, large: large)),
       ),
     );
   }
 }
 
 class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.icon, required this.text});
+  const _InfoLine({required this.icon, required this.text, this.maxLines = 3});
 
   final IconData icon;
   final String text;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.textMuted);
+    final size = LargeText.icon(context, 13);
+    final line = MediaQuery.textScalerOf(context)
+        .scale((style?.fontSize ?? 12) * (style?.height ?? 1.33));
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 13 * iconScale(context), color: AppColors.textMuted),
-          const SizedBox(width: AppSpacing.xs),
+          SizedBox(
+            height: math.max(line, size),
+            child: Icon(icon, size: size, color: AppColors.textMuted),
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Expanded(
             child: Text.rich(
-              highlightTomorrow(
-                context,
-                text,
-                Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              highlightTomorrow(context, text, style),
+              maxLines: maxLines,
+              overflow: maxLines == null ? null : TextOverflow.ellipsis,
             ),
           ),
         ],

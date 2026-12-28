@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -390,7 +391,11 @@ void main() {
             width: (width - AppSpacing.md * 2 - AppSpacing.sm) / 2,
             child: Builder(
               builder: (context) => SizedBox(
-                height: ListingCard.heightWithActions(context),
+                height: ListingCard.heightWithActions(
+                  context,
+                  width: (width - AppSpacing.md * 2 - AppSpacing.sm) / 2,
+                  listings: [listing],
+                ),
                 child: ListingCard(
                   listing: listing,
                   showBadges: true,
@@ -413,8 +418,14 @@ void main() {
           final price = tester.getRect(find.text('RM 4.50'));
           final allergens = find.textContaining('Allergens:');
           final save = tester.getRect(find.textContaining('Save'));
-          if (scale == 1) {
-            expect(card.height, ListingCard.browseHeight, reason: reason);
+          // The name and allergens are never cut short.
+          for (final text in [find.text(_longName), allergens]) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: text, matching: find.byType(RichText)).first,
+            );
+            if (scale <= 1.5) {
+              expect(paragraph.size.height, greaterThan(0), reason: reason);
+            }
           }
           expect(heart.top, greaterThanOrEqualTo(photo.bottom), reason: reason);
           expect(heart.top, greaterThanOrEqualTo(price.bottom), reason: reason);
@@ -521,7 +532,7 @@ void main() {
     expect(find.byTooltip('Remove from Favourites'), findsOneWidget);
   });
 
-  testWidgets('icons grow as much as the text, but never shrink', (
+  testWidgets('icons grow with the text up to a cap, but never shrink', (
     tester,
   ) async {
     final listing = Listing.fromJson(_listing());
@@ -529,7 +540,7 @@ void main() {
       (0.85, 32.0),
       (1.0, 32.0),
       (1.3, 32 * 1.3),
-      (2.0, 64.0),
+      (2.0, 32 * 1.6),
     ]) {
       await tester.pumpWidget(
         ChangeNotifierProvider<FavouritesProvider>(
@@ -551,10 +562,18 @@ void main() {
         ),
       );
       expect(
-        tester.getSize(_heart('l1')).width,
-        moreOrLessEquals(expected, epsilon: 0.5),
+        tester
+            .getSize(
+              find.descendant(of: _heart('l1'), matching: find.byType(Icon)),
+            )
+            .width,
+        moreOrLessEquals(expected * 0.62, epsilon: 0.5),
         reason: 'text x$scale',
       );
+      // However small the icon, the area that takes a tap is 48 dp or more.
+      final tap = tester.getSize(_heart('l1'));
+      expect(tap.width, greaterThanOrEqualTo(48), reason: 'text x$scale');
+      expect(tap.height, greaterThanOrEqualTo(48), reason: 'text x$scale');
     }
   });
 
@@ -691,11 +710,11 @@ void main() {
 
   testWidgets('Home fades in once its first load is back', (tester) async {
     await _pumpHome(tester, _Server(), settle: false);
-    FadeTransition fade() => tester.widget<FadeTransition>(
+    SliverFadeTransition fade() => tester.widget<SliverFadeTransition>(
       find
           .descendant(
             of: find.byType(CustomerHomePage),
-            matching: find.byType(FadeTransition),
+            matching: find.byType(SliverFadeTransition),
           )
           .first,
     );
@@ -717,17 +736,18 @@ void main() {
       ..favourites = [_listing(id: 'b', title: 'Teh Tarik')]
       ..favouritesWait = Completer<void>();
     await _pumpHome(tester, server, settle: false);
-    FadeTransition fade() => tester.widget<FadeTransition>(
+    SliverFadeTransition fade() => tester.widget<SliverFadeTransition>(
       find
           .descendant(
             of: find.byType(CustomerHomePage),
-            matching: find.byType(FadeTransition),
+            matching: find.byType(SliverFadeTransition),
           )
           .first,
     );
 
     await tester.pump(const Duration(milliseconds: 500));
     expect(fade().opacity.value, 0);
+    expect(find.textContaining('Welcome back'), findsOneWidget);
 
     server.favouritesWait!.complete();
     await tester.pumpAndSettle();

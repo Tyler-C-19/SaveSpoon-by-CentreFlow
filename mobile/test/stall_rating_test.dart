@@ -12,6 +12,9 @@ void main() {
       expect(stallRatingText(5, 1), 'New · 1 rating');
       expect(stallRatingText(4.5, 2), 'New · 2 ratings');
       expect(stallRatingText(4.56, 12), '4.6 · 12 ratings');
+      expect(stallRatingText(4.6, 12840), '4.6 · 12,840 ratings');
+      expect(groupDigits(1234567), '1,234,567');
+      expect(groupDigits(999), '999');
       expect(stallRatingLabel(4.6, 12), 'Rated 4.6 out of 5 from 12 ratings');
       expect(stallRatingLabel(null, 0), 'No ratings yet');
     });

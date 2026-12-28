@@ -387,16 +387,21 @@ void main() {
     },
   );
 
-  testWidgets('a failed sentence search can be tried again', (tester) async {
+  testWidgets('when SaveSpoon AI fails, the words are searched with a note', (
+    tester,
+  ) async {
     final server = _Server()..fail = true;
     await _pump(tester, server);
 
     await _submit(tester, 'halal roti near FC');
-    expect(find.text('Server is down'), findsOneWidget);
+    expect(find.text('Server is down'), findsNothing);
+    expect(server.searches, isNotEmpty);
+    expect(find.text('Roti Bakar'), findsOneWidget);
+    expect(find.text(SearchPage.aiFallbackNote), findsOneWidget);
 
     server.fail = false;
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
+    await _submit(tester, 'halal roti near FC');
+    expect(find.text(SearchPage.aiFallbackNote), findsNothing);
     expect(find.text('Roti Bakar'), findsOneWidget);
   });
 

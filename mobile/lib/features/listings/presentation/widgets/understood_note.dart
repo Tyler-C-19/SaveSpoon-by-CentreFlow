@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../domain/smart_search.dart';
-import 'icon_scale.dart';
+import '../../../vendor_orders/presentation/widgets/vendor_layout.dart';
 
 // Says how a sentence was read: a line when the AI found filters in it, plus
 // anything it couldn't filter. The word rules used when the AI can't answer
@@ -58,42 +59,25 @@ class UnderstoodNote extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (ai)
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome,
-                  size: 16 * iconScale(context),
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: Text(
-                    'Understood by SaveSpoon AI',
-                    key: const ValueKey('understood-label'),
-                    style: style?.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+            IconNote(
+              icon: Icons.auto_awesome,
+              color: AppColors.primary,
+              text: 'Understood by SaveSpoon AI',
+              textKey: const ValueKey('understood-label'),
+              style: style?.copyWith(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           for (final (index, line) in lines.indexed)
             Padding(
               padding: EdgeInsets.only(
                 top: index == 0 && !ai ? 0 : AppSpacing.xs,
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 16 * iconScale(context),
-                    color: AppColors.textMuted,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(child: Text(line, style: style)),
-                ],
+              child: IconNote(
+                icon: Icons.info_outline,
+                text: line,
+                style: style,
               ),
             ),
         ],
@@ -158,12 +142,12 @@ class _AiReadingState extends State<AiReading>
               scale: pulse,
               child: Icon(
                 Icons.auto_awesome,
-                size: 16 * iconScale(context),
+                size: LargeText.icon(context, 16),
                 color: AppColors.primary,
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.xs),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Expanded(child: Text(AiReading.text, style: style)),
         ],
       ),

@@ -8,7 +8,12 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/chip_row.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/nav_bar_fade.dart';
 import '../../../orders/presentation/widgets/list_change.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../orders/presentation/widgets/fold_switcher.dart';
@@ -16,6 +21,7 @@ import '../../../seller_profile/presentation/pages/stall_page.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../../seller_profile/presentation/widgets/verified_badge.dart';
 import '../../../map/presentation/widgets/distance_pill.dart';
+import '../../../map/presentation/widgets/location_note.dart';
 import '../../../map/presentation/pages/food_map_page.dart';
 import '../../../map/presentation/providers/user_location_provider.dart';
 import '../../../seller_profile/domain/geo_point.dart';
@@ -31,7 +37,6 @@ import '../providers/search_shortcut.dart';
 import '../widgets/active_filter_chips.dart';
 import '../widgets/fade_slide_in.dart';
 import '../widgets/filter_sheet.dart';
-import '../widgets/icon_scale.dart';
 import '../widgets/quick_add_button.dart';
 import '../widgets/listing_image.dart';
 import '../widgets/category_picker.dart';
@@ -48,6 +53,17 @@ class SearchPage extends StatefulWidget {
   static const Duration typingPause = Duration(milliseconds: 150);
   static const int maxLength = 100;
   static const Duration preloadMapAfter = Duration(milliseconds: 800);
+  static const String hint = 'Search by food or stall';
+  static const String shortHint = 'Food or stall';
+  static const String aiFallbackNote =
+      "SaveSpoon AI couldn't read your search right now, so these are plain "
+      'search results.';
+  // Tapping one searches for it, when there are no recent searches yet.
+  static const List<String> examples = [
+    'nasi lemak',
+    'halal lunch under RM 5',
+    'roti',
+  ];
 
   final RecentSearchStore store;
   final SearchFilterStore filterStore;
@@ -102,6 +118,8 @@ class _SearchPageState extends State<SearchPage>
   SearchFilters _filtersBefore = SearchFilters.none;
   // The AI is reading a sentence.
   bool _reading = false;
+  // The AI couldn't read the last sentence, so plain results show instead.
+  bool _aiFallback = false;
   Timer? _readingTimer;
   Timer? _mapAhead;
   List<String> _recent = const [];
@@ -325,13 +343,14 @@ class _SearchPageState extends State<SearchPage>
       _browsing = false;
       _results = null;
       _otherStalls = const [];
-      _stalls = const [];
       _goneIds.clear();
       _newIds.clear();
       _messageLeaving = false;
+      _stalls = const [];
       _error = null;
       _loadMoreError = null;
       _stopReading();
+      _aiFallback = false;
       _searching = false;
       _hasMore = false;
       _loadingMore = false;
@@ -362,11 +381,16 @@ class _SearchPageState extends State<SearchPage>
   }
 
   // Earlier results stay on screen while the next search loads.
-  Future<void> _search(String term, {bool silent = false}) async {
+  Future<void> _search(
+    String term, {
+    bool silent = false,
+    bool aiFallback = false,
+  }) async {
     final request = ++_requestId;
     if (!silent) {
       setState(() {
         _query = term;
+        _aiFallback = aiFallback;
         _stopReading();
         _searching = true;
         _error = null;
@@ -387,6 +411,9 @@ class _SearchPageState extends State<SearchPage>
       if (!mounted || request != _requestId) return;
       if (silent) return;
       setState(() => _showError(e.message));
+    } catch (_) {
+      if (!mounted || request != _requestId || silent) return;
+      setState(() => _showError(ServerMessages.unreadable));
     }
   }
 
@@ -457,6 +484,7 @@ class _SearchPageState extends State<SearchPage>
     setState(() {
       _query = term;
       _browsing = false;
+      _aiFallback = false;
       _searching = true;
       _error = null;
       _loadMoreError = null;
@@ -479,9 +507,11 @@ class _SearchPageState extends State<SearchPage>
         _filters = understood.filters;
         _show(found.results, fresh: true);
       });
-    } on ApiException catch (e) {
+    } on ApiException {
+      // When the AI is down or busy, the words typed are still searched, with
+      // a note saying so.
       if (!mounted || request != _requestId) return;
-      setState(() => _showError(e.message));
+      _search(term, aiFallback: true);
     } catch (_) {
       // An answer that can't be read still searches the words typed.
       if (!mounted || request != _requestId) return;
@@ -575,6 +605,12 @@ class _SearchPageState extends State<SearchPage>
         _loadMoreError = e.message;
         _loadingMore = false;
       });
+    } catch (_) {
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _loadMoreError = ServerMessages.unreadable;
+        _loadingMore = false;
+      });
     }
   }
 
@@ -615,39 +651,139 @@ class _SearchPageState extends State<SearchPage>
     ];
   }
 
+  // The map and filter buttons sit inside the box while there is room for
+  // the words, then beside it; when that would leave the box too narrow to
+  // read, the box takes the full width and the buttons share the row below.
   Widget _searchBox() {
-    return TextField(
-      key: const ValueKey('search-box'),
-      controller: _controller,
-      focusNode: _focus,
-      textInputAction: TextInputAction.search,
-      inputFormatters: [LengthLimitingTextInputFormatter(SearchPage.maxLength)],
-      onChanged: _onChanged,
-      onSubmitted: _onSubmitted,
-      decoration: InputDecoration(
-        hintText: 'Search by food or vendor',
-        prefixIcon: Icon(Icons.search, size: 24 * iconScale(context)),
-        suffixIcon: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_searching && _results != null)
-              const SizedBox.square(
-                key: ValueKey('search-progress'),
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            if (_controller.text.isNotEmpty)
-              IconButton(
-                tooltip: 'Clear',
-                icon: Icon(Icons.close, size: 24 * iconScale(context)),
-                onPressed: _clear,
-              ),
-            _mapButton(),
-            _filterButton(),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final iconButton = LargeText.icon(context, 24) + AppSpacing.md;
+        final button = iconButton < 48 ? 48.0 : iconButton;
+        final buttons = button * 2;
+        final hasSuffix =
+            _controller.text.isNotEmpty || (_searching && _results != null);
+        final ends = button * (hasSuffix ? 2 : 1);
+        final full = _textWidth(SearchPage.hint);
+        // Laid out as if the clear button always showed, so the field stays
+        // put (and keeps the keyboard) as typing starts or the box empties.
+        final typing = width - buttons - button * 2;
+        final inside = LargeText.scaleOf(context) < 1.3 && typing >= 180;
+        final beside = !inside && !LargeText.isLarge(context) && typing >= 180;
+        // The field's own padding on both sides and a little slack, so the
+        // full hint is only used when it shows whole.
+        final room =
+            width -
+            ends -
+            AppSpacing.md * 2 -
+            AppSpacing.sm -
+            (inside || beside ? buttons : 0);
+        final hint = full <= room ? SearchPage.hint : SearchPage.shortHint;
+        final field = TextField(
+          key: const ValueKey('search-box'),
+          controller: _controller,
+          focusNode: _focus,
+          textInputAction: TextInputAction.search,
+          inputFormatters: [
+            LengthLimitingTextInputFormatter(SearchPage.maxLength),
           ],
-        ),
-      ),
+          onChanged: _onChanged,
+          onSubmitted: _onSubmitted,
+          // A long search wraps onto more lines rather than showing its end.
+          minLines: 1,
+          maxLines: LargeText.isLarge(context) ? 2 : 3,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintMaxLines: 1,
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: !hasSuffix && !inside
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_searching && _results != null)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                          ),
+                          child: SizedBox.square(
+                            key: ValueKey('search-progress'),
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      if (_controller.text.isNotEmpty)
+                        IconButton(
+                          tooltip: 'Clear',
+                          icon: const Icon(Icons.close),
+                          onPressed: _clear,
+                        ),
+                      if (inside) ...[_mapButton(), _filterButton()],
+                    ],
+                  ),
+          ),
+        );
+        if (inside) return field;
+        if (beside) {
+          return Row(
+            children: [
+              Expanded(child: field),
+              _mapButton(),
+              _filterButton(),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            field,
+            const SizedBox(height: AppSpacing.sm),
+            LayoutBuilder(
+              builder: (context, box) {
+                final half = (box.maxWidth - AppSpacing.sm) / 2;
+                final paired =
+                    _WideButton.widthFor(context, 'Map') <= half &&
+                    _WideButton.widthFor(
+                          context,
+                          _filtersLabel(_activeFilterCount),
+                        ) <=
+                        half;
+                if (paired) {
+                  return Row(
+                    children: [
+                      Expanded(child: _mapButton(wide: true)),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(child: _filterButton(wide: true)),
+                    ],
+                  );
+                }
+                return Column(
+                  key: const ValueKey('search-buttons-stacked'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _mapButton(wide: true),
+                    const SizedBox(height: AppSpacing.sm),
+                    _filterButton(wide: true),
+                  ],
+                );
+              },
+            ),
+          ],
+        );
+      },
     );
+  }
+
+  double _textWidth(String text) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: Theme.of(context).textTheme.bodyLarge),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   // Shows what was last searched on the map, loading it while the map is still
@@ -684,37 +820,63 @@ class _SearchPageState extends State<SearchPage>
     _search(text);
   }
 
-  Widget _mapButton() {
-    return IconButton(
-      key: const ValueKey('search-map-button'),
-      tooltip: 'Map',
-      onPressed: () {
-        _focus.unfocus();
-        openFoodMap(
-          context,
-          query: _controller.text,
-          filters: _filters,
-          understanding: _understood,
-          onSearchChanged: _takeMapSearch,
-        );
-      },
-      icon: Icon(Icons.map_outlined, size: 24 * iconScale(context)),
+  void _showMap() {
+    _focus.unfocus();
+    openFoodMap(
+      context,
+      query: _controller.text,
+      filters: _filters,
+      understanding: _understood,
+      onSearchChanged: _takeMapSearch,
     );
   }
 
-  Widget _filterButton() {
-    final count = _filters
-        .forKeyword(hasKeyword: _keyword.isNotEmpty)
-        .activeCount;
+  // [wide]: a button filling its share of the row under the search box,
+  // with its name when the name fits.
+  Widget _mapButton({bool wide = false}) {
+    const key = ValueKey('search-map-button');
+    if (wide) {
+      return _WideButton(
+        buttonKey: key,
+        tooltip: 'Map',
+        label: 'Map',
+        icon: const Icon(Icons.map_outlined),
+        onPressed: _showMap,
+      );
+    }
     return IconButton(
-      key: const ValueKey('filter-button'),
+      key: key,
+      tooltip: 'Map',
+      onPressed: _showMap,
+      icon: const Icon(Icons.map_outlined),
+    );
+  }
+
+  int get _activeFilterCount =>
+      _filters.forKeyword(hasKeyword: _keyword.isNotEmpty).activeCount;
+
+  // On the wide button the count is in the words, so no badge sits against
+  // them.
+  String _filtersLabel(int count) => count > 0 ? 'Filters ($count)' : 'Filters';
+
+  Widget _filterButton({bool wide = false}) {
+    const key = ValueKey('filter-button');
+    final count = _activeFilterCount;
+    final icon = FilterCountIcon(count: count);
+    if (wide) {
+      return _WideButton(
+        buttonKey: key,
+        tooltip: 'Filter and Sort',
+        label: _filtersLabel(count),
+        icon: const Icon(Icons.tune),
+        onPressed: _openFilters,
+      );
+    }
+    return IconButton(
+      key: key,
       tooltip: 'Filter and Sort',
       onPressed: _openFilters,
-      icon: Badge(
-        isLabelVisible: count > 0,
-        label: Text('$count'),
-        child: Icon(Icons.tune, size: 24 * iconScale(context)),
-      ),
+      icon: icon,
     );
   }
 
@@ -738,27 +900,23 @@ class _SearchPageState extends State<SearchPage>
       ),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: _CategoryTile.size * iconScale(context),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            itemCount: ListingOptions.categories.length,
-            separatorBuilder: (context, index) =>
-                const SizedBox(width: AppSpacing.sm),
-            itemBuilder: (context, index) {
-              final category = ListingOptions.categories[index];
-              return _CategoryTile(
-                category: category,
-                onTap: () => _browseCategory(category),
-              );
-            },
+          key: const ValueKey('category-row'),
+          height: _CategoryTile.sizeOf(context),
+          child: ChipRow(
+            children: [
+              for (final category in ListingOptions.categories)
+                _CategoryTile(
+                  category: category,
+                  onTap: () => _browseCategory(category),
+                ),
+            ],
           ),
         ),
       ),
       const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
       SliverToBoxAdapter(
         child: _recent.isEmpty
-            ? const SizedBox.shrink()
+            ? _examples(context)
             : _Shrink(
                 key: const ValueKey('recent-searches'),
                 leaving: _clearingRecent,
@@ -784,13 +942,18 @@ class _SearchPageState extends State<SearchPage>
                           ),
                           TextButton(
                             onPressed: _clearingRecent ? null : _clearRecent,
-                            child: const Text('Clear All'),
+                            child: const Text(
+                              'Clear All',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      Wrap(
-                        runSpacing: AppSpacing.sm,
+                      ChipRow(
+                        key: const ValueKey('recent-row'),
+                        padding: EdgeInsets.zero,
+                        spacing: 0,
                         children: [
                           for (final term in _recent)
                             _Shrink(
@@ -817,8 +980,61 @@ class _SearchPageState extends State<SearchPage>
                 ),
               ),
       ),
+      if (_recent.isNotEmpty)
+        SliverToBoxAdapter(child: SizedBox(height: _bottomSpace(context))),
     ];
   }
+
+  // With no recent searches yet, a few searches to try fill the start screen.
+  Widget _examples(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: const ValueKey('search-examples'),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.lg + _bottomSpace(context),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionTitle(
+            icon: Icons.lightbulb_outline,
+            color: theme.colorScheme.primary,
+            text: 'Try Searching For',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Type a food or stall name, or describe what you want and '
+            'SaveSpoon AI will find it.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ChipRow(
+            key: const ValueKey('search-example-row'),
+            padding: EdgeInsets.zero,
+            children: [
+              for (final term in SearchPage.examples)
+                ActionChip(
+                  key: ValueKey('search-example-$term'),
+                  avatar: Icon(Icons.search, color: theme.colorScheme.primary),
+                  label: Text(term),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onPressed: () => _searchFor(term, remember: false),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Room under the page for the floating tab bar.
+  double _bottomSpace(BuildContext context) =>
+      MediaQuery.paddingOf(context).bottom + NavBarFade.height;
 
   // The fresh results, with the ones no longer there kept in their places
   // until they've folded away.
@@ -900,22 +1116,25 @@ class _SearchPageState extends State<SearchPage>
   );
 
   List<Widget> _resultSlivers(BuildContext context) {
+    final bottom = _bottomSpace(context);
     if (_error != null) {
       return [
         SliverFillRemaining(
           hasScrollBody: false,
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_error!, textAlign: TextAlign.center),
-                const SizedBox(height: AppSpacing.sm),
-                TextButton(
-                  onPressed: () => _search(_query),
-                  child: const Text('Try again'),
-                ),
-              ],
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg + bottom,
+            ),
+            child: Center(
+              child: LoadError(
+                key: const ValueKey('search-error'),
+                title: "Couldn't search right now",
+                message: _error!,
+                onRetry: () => _search(_query),
+              ),
             ),
           ),
         ),
@@ -924,10 +1143,13 @@ class _SearchPageState extends State<SearchPage>
 
     final loaded = _results;
     if (loaded == null) {
-      return const [
+      return [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: Center(child: CircularProgressIndicator()),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottom),
+            child: const Center(child: CircularProgressIndicator()),
+          ),
         ),
       ];
     }
@@ -952,10 +1174,15 @@ class _SearchPageState extends State<SearchPage>
       return [
         SliverFillRemaining(
           hasScrollBody: false,
-          child: FadeSlideIn(
-            key: ValueKey('no-results-$_resultSet'),
-            index: 0,
-            child: message,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottom),
+            child: Center(
+              child: FadeSlideIn(
+                key: ValueKey('no-results-$_resultSet'),
+                index: 0,
+                child: message,
+              ),
+            ),
           ),
         ),
       ];
@@ -1003,10 +1230,11 @@ class _SearchPageState extends State<SearchPage>
         ),
       ),
       if (others.isNotEmpty) ...[
-        _heading(Icons.storefront, 'Other Vendors You Might Like'),
+        _heading(Icons.storefront, 'Other Stalls You Might Like'),
         ..._rows(others),
         const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
       ],
+      SliverToBoxAdapter(child: SizedBox(height: bottom)),
     ];
   }
 
@@ -1016,11 +1244,10 @@ class _SearchPageState extends State<SearchPage>
     }
     final error = _loadMoreError;
     if (error == null) return const SizedBox.shrink();
-    return Column(
-      children: [
-        Text(error, textAlign: TextAlign.center),
-        TextButton(onPressed: _loadMore, child: const Text('Try again')),
-      ],
+    return LoadError(
+      title: "Couldn't load more results",
+      message: error,
+      onRetry: _loadMore,
     );
   }
 
@@ -1042,8 +1269,29 @@ class _SearchPageState extends State<SearchPage>
     );
   }
 
+  // Nearest was picked but the location is off: one line with Turn On.
+  Widget _nearestNote() {
+    final wantsNearest =
+        _showingResults &&
+        _filters.sort == SearchSort.nearest &&
+        _understood?.place == null;
+    if (!wantsNearest) {
+      return const SizedBox(
+        key: ValueKey('no-nearest-note'),
+        width: double.infinity,
+      );
+    }
+    return const LocationNote.compact(
+      key: ValueKey('nearest-location-note'),
+      padding: EdgeInsets.only(top: AppSpacing.xs),
+    );
+  }
+
   Widget _understoodNote() {
     if (_reading) return const AiReading();
+    if (_aiFallback && _error == null && _query.isNotEmpty) {
+      return const _FallbackNote(key: ValueKey('ai-fallback-note'));
+    }
     final understood = _understood;
     final found = _results;
     // Nothing found says so on its own, so the note stays out of the way.
@@ -1067,53 +1315,89 @@ class _SearchPageState extends State<SearchPage>
     final theme = Theme.of(context);
 
     return SafeArea(
-      child: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.md,
-                AppSpacing.md,
-                AppSpacing.lg,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Search for Surplus Food',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
+      bottom: false,
+      child: NavBarFade(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // At large text the subtitle folds away once results
+                      // show, and on a short phone the heading goes too, so the
+                      // results start higher up.
+                      FoldSwitcher(
+                        child:
+                            _showingResults &&
+                                LargeText.isLarge(context) &&
+                                MediaQuery.sizeOf(context).height < 700
+                            ? const SizedBox(
+                                key: ValueKey('search-heading-hidden'),
+                                width: double.infinity,
+                              )
+                            : Align(
+                                key: const ValueKey('search-heading'),
+                                alignment: AlignmentDirectional.topStart,
+                                child: Text(
+                                  'Search for Surplus Food',
+                                  style: theme.textTheme.headlineSmall
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Find meals by item or vendor, or say what you want',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
+                      FoldSwitcher(
+                        child: _showingResults && LargeText.isLarge(context)
+                            ? const SizedBox(
+                                key: ValueKey('search-subtitle-hidden'),
+                                width: double.infinity,
+                              )
+                            : Align(
+                                key: const ValueKey('search-subtitle'),
+                                alignment: AlignmentDirectional.topStart,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: AppSpacing.xs,
+                                  ),
+                                  child: Text(
+                                    'Find meals by item or stall, or say what you '
+                                    'want',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _searchBox(),
-                    FoldSwitcher(child: _understoodNote()),
-                    FoldSwitcher(child: _chips()),
-                  ],
+                      const SizedBox(height: AppSpacing.md),
+                      _searchBox(),
+                      FoldSwitcher(child: _understoodNote()),
+                      FoldSwitcher(child: _chips()),
+                      FoldSwitcher(child: _nearestNote()),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (_showingResults)
-              ..._resultSlivers(context)
-            else
-              SliverFadeTransition(
-                opacity: _startFade,
-                sliver: SliverMainAxisGroup(slivers: _startSlivers(context)),
-              ),
-          ],
+              if (_showingResults)
+                ..._resultSlivers(context)
+              else
+                SliverFadeTransition(
+                  opacity: _startFade,
+                  sliver: SliverMainAxisGroup(slivers: _startSlivers(context)),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1125,15 +1409,19 @@ class _CategoryTile extends StatelessWidget {
 
   static const double size = 84;
 
+  static double sizeOf(BuildContext context) =>
+      size * LargeText.iconScale(context);
+
   final String category;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final scale = iconScale(context);
+    final scale = LargeText.iconScale(context);
     return SizedBox(
-      width: size * scale,
+      width: sizeOf(context),
+      height: sizeOf(context),
       child: Material(
         color: colors.surface,
         shape: RoundedRectangleBorder(
@@ -1154,18 +1442,17 @@ class _CategoryTile extends StatelessWidget {
                   color: AppColors.primaryPale,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  categoryIcon(category),
-                  size: 24 * scale,
-                  color: colors.primary,
-                ),
+                child: Icon(categoryIcon(category), color: colors.primary),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 category,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),
@@ -1276,10 +1563,10 @@ class _RecentPill extends StatelessWidget {
             children: [
               Icon(
                 Icons.history,
-                size: 16 * iconScale(context),
+                size: LargeText.icon(context, 16),
                 color: colors.primary,
               ),
-              const SizedBox(width: AppSpacing.xs),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 200),
                 child: Text(
@@ -1291,8 +1578,7 @@ class _RecentPill extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Remove',
-                visualDensity: VisualDensity.compact,
-                iconSize: 16 * iconScale(context),
+                iconSize: LargeText.icon(context, 16),
                 onPressed: onRemove,
                 icon: Icon(Icons.close, color: colors.primary),
               ),
@@ -1311,19 +1597,21 @@ class _Message extends StatelessWidget {
   final String title;
   final String text;
 
+  // Kept compact at large text so the whole message shows above the tab bar.
   @override
   Widget build(BuildContext context) {
+    final large = LargeText.isLarge(context);
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: EdgeInsets.all(large ? AppSpacing.sm : AppSpacing.lg),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             icon,
-            size: 56 * iconScale(context),
+            size: large ? 40 : 56,
             color: Theme.of(context).colorScheme.primary,
           ),
-          const SizedBox(height: AppSpacing.md),
+          SizedBox(height: large ? AppSpacing.sm : AppSpacing.md),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -1350,45 +1638,43 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.titleLarge
+        ?.copyWith(fontWeight: FontWeight.w700);
+    final size = LargeText.icon(context, 22);
+    final line = MediaQuery.textScalerOf(context)
+        .scale((style?.fontSize ?? 22) * (style?.height ?? 1.27));
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 22 * iconScale(context), color: color),
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(
-          child: Text(
-            text,
-            style: Theme.of(context).textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
+        SizedBox(
+          height: line > size ? line : size,
+          child: Icon(icon, size: size, color: color),
         ),
+        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+        Expanded(child: Text(text, style: style)),
       ],
     );
   }
 }
 
-// Up to 3 stalls whose name matches the search, side by side.
+// Up to 3 stalls whose name matches the search, one under another across
+// the full width, so their names and details have room.
 class _StallsRow extends StatelessWidget {
   const _StallsRow({required this.stalls, required this.onOpen});
-
-  static const double cardWidth = 260;
 
   final List<NamedStall> stalls;
   final ValueChanged<NamedStall> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (index, stall) in stalls.indexed) ...[
-            if (index > 0) const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: cardWidth,
-              child: _StallCard(stall: stall, onTap: () => onOpen(stall)),
-            ),
+            if (index > 0) const SizedBox(height: AppSpacing.sm),
+            _StallCard(stall: stall, onTap: () => onOpen(stall)),
           ],
         ],
       ),
@@ -1407,7 +1693,11 @@ class _StallCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final away = distanceAwayFrom(context, stall.listing.pickupLocation);
+    // "160 m" never splits across two lines.
+    final away = distanceAwayFrom(
+      context,
+      stall.listing.pickupLocation,
+    )?.replaceFirst(' ', '\u00A0');
     final items = stall.itemsOnSale == 1
         ? '1 item on sale'
         : '${stall.itemsOnSale} items on sale';
@@ -1424,15 +1714,15 @@ class _StallCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 child: SizedBox.square(
-                  dimension: photoSize * iconScale(context),
+                  dimension: LargeText.icon(context, photoSize),
                   child: ListingImage(
                     url: stall.photoUrl,
                     category: stall.listing.category,
-                    iconSize: 24,
+                    iconSize: LargeText.icon(context, 24),
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1440,6 +1730,7 @@ class _StallCard extends StatelessWidget {
                     StallNameText(
                       stall.stallName,
                       verified: stall.verified,
+                      maxLines: 2,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -1456,6 +1747,78 @@ class _StallCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// Said above plain results when SaveSpoon AI couldn't read a sentence.
+class _FallbackNote extends StatelessWidget {
+  const _FallbackNote({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: InfoBox.text(SearchPage.aiFallbackNote),
+    );
+  }
+}
+
+// A button filling its share of a row: its icon and name, or only the icon
+// (with the name as a tooltip) when the name doesn't fit.
+class _WideButton extends StatelessWidget {
+  const _WideButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final String label;
+  final Widget icon;
+  final VoidCallback onPressed;
+
+  static double widthFor(BuildContext context, String label) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: Theme.of(context).textTheme.labelLarge,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width =
+        painter.width +
+        LargeText.buttonIcon(context) +
+        AppSpacing.sm * 3 +
+        AppSpacing.md;
+    painter.dispose();
+    return width;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: OutlinedButton.icon(
+        key: buttonKey,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        ),
+        onPressed: onPressed,
+        icon: LargeText.buttonLead(context, icon),
+        label: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          textAlign: TextAlign.center,
         ),
       ),
     );

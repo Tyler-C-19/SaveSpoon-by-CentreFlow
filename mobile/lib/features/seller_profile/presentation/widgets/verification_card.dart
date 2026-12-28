@@ -6,7 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../domain/verification.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
 
 // The vendor's own verification status on My Profile, with what it means.
 // The first time a vendor sees a new verification, the seal plays once.
@@ -121,6 +128,7 @@ class _VerificationCardState extends State<VerificationCard> {
       ),
     };
     final reason = widget.reason ?? '';
+    final stacked = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
 
     // The card eases in when it appears, and a new status fades in over the
     // old one.
@@ -131,43 +139,52 @@ class _VerificationCardState extends State<VerificationCard> {
         container: true,
         label: 'Verification',
         child: Container(
+          width: double.infinity,
           padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.xs,
+            InfoBox.padding,
+            InfoBox.padding,
+            InfoBox.padding,
+            0,
           ),
           decoration: BoxDecoration(
             color: background,
             borderRadius: BorderRadius.circular(AppRadius.lg),
           ),
-          child: Row(
+          // At large text the icon sits above the words, so a long title
+          // like "Waiting for Verification" never breaks inside a word.
+          child: Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: stacked ? MainAxisSize.min : MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox.square(
-                dimension: 40,
+                dimension: LargeText.icon(context, 40),
                 child: Center(
                   child: switch (widget.status) {
                     VerificationStatus.verified => VerifiedSeal(
                       key: ValueKey(_celebrate),
-                      size: 36,
+                      size: LargeText.icon(context, 36),
                       celebrate: _celebrate,
                     ),
                     VerificationStatus.waiting => StatusIcon(
                       key: const ValueKey(VerificationStatus.waiting),
                       icon: Icons.hourglass_top_rounded,
                       color: foreground,
+                      size: LargeText.icon(context, 30),
                     ),
                     VerificationStatus.rejected => StatusIcon(
                       key: const ValueKey(VerificationStatus.rejected),
                       icon: Icons.info_outline,
                       color: foreground,
+                      size: LargeText.icon(context, 30),
                     ),
                   },
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
+              const SizedBox(width: AppSpacing.md, height: AppSpacing.sm),
+              Flexible(
+                flex: stacked ? 0 : 1,
+                fit: FlexFit.tight,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -191,8 +208,9 @@ class _VerificationCardState extends State<VerificationCard> {
                     TextButton(
                       style: TextButton.styleFrom(
                         foregroundColor: foreground,
+                        overlayColor: Colors.transparent,
                         padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 40),
+                        minimumSize: const Size(48, 48),
                         alignment: Alignment.centerLeft,
                       ),
                       onPressed: () => showVerificationDetails(
@@ -204,7 +222,10 @@ class _VerificationCardState extends State<VerificationCard> {
                         onEdit: widget.onEdit,
                         onReverify: widget.onReverify,
                       ),
-                      child: const Text(VerificationText.moreLabel),
+                      child: const Text(
+                        VerificationText.moreLabel,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ],
                 ),
@@ -246,10 +267,10 @@ class VerificationCardPlaceholder extends StatelessWidget {
         child: Container(
           key: const ValueKey('verification-placeholder'),
           padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.xs,
+            InfoBox.padding,
+            InfoBox.padding,
+            InfoBox.padding,
+            0,
           ),
           decoration: BoxDecoration(
             color: AppColors.field,
@@ -512,60 +533,80 @@ Widget _detailsBody(
     ),
   };
   return SafeArea(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          for (final text in [...paragraphs, VerificationText.recheckNote]) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(text, style: textTheme.bodyMedium),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          if (status == VerificationStatus.rejected) ...[
-            if (editable && onEdit != null) ...[
-              FilledButton.icon(
-                onPressed: () => Navigator.of(context).pop(_NextStep.edit),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text(VerificationText.editLabel),
+    child: ScrollEdgeFade(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          0,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetHeading(title, padding: EdgeInsets.zero),
+            for (final text in [
+              ...paragraphs,
+              VerificationText.recheckNote,
+            ]) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(text, style: textTheme.bodyMedium),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            if (status == VerificationStatus.rejected) ...[
+              if (editable && onEdit != null) ...[
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop(_NextStep.edit),
+                  icon: LargeText.buttonLead(
+                    context,
+                    const Icon(Icons.edit_outlined),
+                  ),
+                  label: const Text(
+                    VerificationText.editLabel,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (onReverify != null) ...[
+                editable
+                    ? OutlinedButton.icon(
+                        onPressed: () =>
+                            Navigator.of(context).pop(_NextStep.reverify),
+                        icon: LargeText.buttonLead(
+                          context,
+                          const Icon(Icons.refresh),
+                        ),
+                        label: const Text(
+                          VerificationText.reverifyLabel,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : FilledButton.icon(
+                        onPressed: () =>
+                            Navigator.of(context).pop(_NextStep.reverify),
+                        icon: LargeText.buttonLead(
+                          context,
+                          const Icon(Icons.refresh),
+                        ),
+                        label: const Text(
+                          VerificationText.reverifyLabel,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close', textAlign: TextAlign.center),
               ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            if (onReverify != null) ...[
-              editable
-                  ? OutlinedButton.icon(
-                      onPressed: () =>
-                          Navigator.of(context).pop(_NextStep.reverify),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text(VerificationText.reverifyLabel),
-                    )
-                  : FilledButton.icon(
-                      onPressed: () =>
-                          Navigator.of(context).pop(_NextStep.reverify),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text(VerificationText.reverifyLabel),
-                    ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
-            ),
-          ] else
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Got It'),
-            ),
-        ],
+            ] else
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Got It', textAlign: TextAlign.center),
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -573,26 +614,31 @@ Widget _detailsBody(
 
 enum _NextStep { edit, reverify }
 
-// On Vendor Details for a verified stall: what an edit to the checked details
+// On Stall Details for a verified stall: what an edit to the checked details
 // does to the badge.
 class BadgeReviewNote extends StatelessWidget {
   const BadgeReviewNote({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final seal = LargeText.icon(context, 20);
+    final line = FirstLineIcon.lineHeight(
+      context,
+      Theme.of(context).textTheme.bodyMedium,
+    );
+    return InfoBox(
       key: const ValueKey('badge-review-note'),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.primaryPale,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: const Row(
+      icon: null,
+      tone: InfoTone.success,
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          VerifiedSeal(size: 22),
-          SizedBox(width: AppSpacing.sm),
-          Expanded(child: Text(VerificationText.reviewNote)),
+          SizedBox(
+            height: line > seal ? line : seal,
+            child: Center(widthFactor: 1, child: VerifiedSeal(size: seal)),
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.sm + 2)),
+          const Expanded(child: Text(VerificationText.reviewNote)),
         ],
       ),
     );
@@ -604,23 +650,29 @@ class BadgeReviewNote extends StatelessWidget {
 // It takes the badge away, so its action is red, like the app's other
 // destructive steps.
 Future<bool> confirmBadgeChange(BuildContext context) async {
-  final error = Theme.of(context).colorScheme.error;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
       title: const Text(VerificationText.badgeChangeTitle),
-      content: const Text(VerificationText.badgeChangeBody),
-      actions: [
-        TextButton(
+      content: const ScrollEdgeFade(
+        child: SingleChildScrollView(
+          child: Text(VerificationText.badgeChangeBody),
+        ),
+      ),
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: const Text('Cancel', textAlign: TextAlign.center),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
+        primary: FilledButton(
+          style: AppButtonStyles.dangerFilled(context),
           onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Save Changes'),
+          child: const Text('Save Changes', textAlign: TextAlign.center),
         ),
-      ],
+      ),
     ),
   );
   return confirmed ?? false;
@@ -629,10 +681,16 @@ Future<bool> confirmBadgeChange(BuildContext context) async {
 // The hourglass and info icons ease in when a status is first shown or
 // changes; with animations turned off on the phone they only fade.
 class StatusIcon extends StatelessWidget {
-  const StatusIcon({super.key, required this.icon, required this.color});
+  const StatusIcon({
+    super.key,
+    required this.icon,
+    required this.color,
+    this.size = 30,
+  });
 
   final IconData icon;
   final Color color;
+  final double size;
 
   static const duration = Duration(milliseconds: 450);
 
@@ -649,7 +707,7 @@ class StatusIcon extends StatelessWidget {
           child: child,
         ),
       ),
-      child: Icon(icon, color: color, size: 30),
+      child: Icon(icon, color: color, size: size),
     );
   }
 }
@@ -700,7 +758,7 @@ class _VerifiedSealState extends State<VerifiedSeal>
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
     return Semantics(
-      label: 'Verified Vendor',
+      label: 'Verified Stall',
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {

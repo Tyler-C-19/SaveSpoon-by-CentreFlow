@@ -13,6 +13,7 @@ import '../providers/favourites_provider.dart';
 import '../providers/listing_changes.dart';
 import 'quick_add_button.dart';
 import 'running_out_strip.dart';
+import 'size_fade.dart';
 
 // Trial: "Your Favourites" on Home, up to 6 that are on sale now, with View All
 // when there are more. Hidden when there are none. Loads by itself, so Home
@@ -29,7 +30,7 @@ class FavouritesStrip extends StatefulWidget {
     this.onFirstLoad,
   });
 
-  static const Duration animation = Duration(milliseconds: 250);
+  static const Duration animation = sizeFadeDuration;
 
   final Widget heading;
   // Loads again whenever this changes, such as when Home reloads.
@@ -139,54 +140,58 @@ class _FavouritesStripState extends State<FavouritesStrip> with AutoRefresh {
         if (item.isAvailableAt(now)) item,
     ];
     if (!_loaded) return const SizedBox.shrink();
-    // Opens and closes smoothly, and cards fade in and out as hearts change.
-    return AnimatedSize(
-      duration: FavouritesStrip.animation,
-      curve: Curves.easeInOut,
-      alignment: Alignment.topCenter,
-      child: AnimatedSwitcher(
-        duration: FavouritesStrip.animation,
-        child: listings.isEmpty
-            ? const SizedBox(width: double.infinity)
-            : Column(
-                key: const ValueKey('favourites-strip'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.md,
-                      0,
-                      AppSpacing.md,
-                      AppSpacing.sm,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(child: widget.heading),
-                        if (_hasMore && widget.onSeeAll != null)
-                          TextButton(
-                            key: const ValueKey('favourites-view-all'),
-                            onPressed: widget.onSeeAll,
-                            child: const Text('View All'),
+    // The strip opens and closes its own height, and cards fade in and out
+    // as hearts change.
+    return SizeFadeSwitcher(
+      child: listings.isEmpty
+          ? const SizedBox(
+              key: ValueKey('favourites-none'),
+              width: double.infinity,
+            )
+          : Column(
+              key: const ValueKey('favourites-strip'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: widget.heading),
+                      if (_hasMore && widget.onSeeAll != null)
+                        TextButton(
+                          key: const ValueKey('favourites-view-all'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
                           ),
-                      ],
-                    ),
+                          onPressed: widget.onSeeAll,
+                          child: const Text(
+                            'View All',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                    ],
                   ),
-                  AnimatedSwitcher(
-                    duration: FavouritesStrip.animation,
-                    child: RunningOutStrip(
-                      key: ValueKey(listings.map((item) => item.id).join()),
-                      listings: listings,
-                      onOpen: widget.onOpen,
-                      onShowVendor: widget.onShowVendor,
-                      onPressDown: widget.onPressDown,
-                      actionsFor: (listing) => ListingActions(listing: listing),
-                      actionsWidth: ListingActions.widthOf(context),
-                    ),
+                ),
+                AnimatedSwitcher(
+                  duration: FavouritesStrip.animation,
+                  child: RunningOutStrip(
+                    key: ValueKey(listings.map((item) => item.id).join()),
+                    listings: listings,
+                    onOpen: widget.onOpen,
+                    onShowVendor: widget.onShowVendor,
+                    onPressDown: widget.onPressDown,
+                    actionsFor: (listing) => ListingActions(listing: listing),
+                    actionsWidth: ListingActions.widthOf(context),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-              ),
-      ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+            ),
     );
   }
 }

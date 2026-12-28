@@ -248,7 +248,11 @@ void main() {
   testWidgets('the stall page shows photos, About, pickup info, best sellers '
       'and everything on sale', (tester) async {
     final links = _Links()..install();
-    final server = await _pump(tester, _stallResponse);
+    final server = await _pump(
+      tester,
+      _stallResponse,
+      size: const Size(800, 2400),
+    );
 
     expect(server.paths, contains('/api/listings/m1/stall'));
     expect(find.byKey(const ValueKey('stall-photos')), findsOneWidget);
@@ -399,6 +403,11 @@ void main() {
     );
     expect(find.byKey(const ValueKey('stall-gone')), findsOneWidget);
     expect(find.text(vendorGone), findsOneWidget);
+    final page = tester.getRect(find.byKey(const ValueKey('stall-page')));
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('stall-gone'))).dy,
+      closeTo(page.center.dy, 1),
+    );
     expect(find.byKey(const ValueKey('stall-photos')), findsNothing);
   });
 
@@ -499,7 +508,7 @@ void main() {
   });
 
   for (final width in [320.0, 360.0, 411.0]) {
-    for (final scale in [1.0, 1.3, 2.0]) {
+    for (final scale in [1.0, 1.3, 1.5, 2.0]) {
       testWidgets('the stall page fits at width $width and x$scale', (
         tester,
       ) async {

@@ -36,7 +36,7 @@ class VerificationText {
 
   static const moreLabel = 'What does this mean?';
 
-  static const verifiedTitle = 'Verified Vendor';
+  static const verifiedTitle = 'Verified Stall';
   static const verifiedShort =
       'Customers see a green badge next to your stall.';
   static const verifiedBody =
@@ -47,7 +47,7 @@ class VerificationText {
       'SaveSpoon can remove it if your details change, if your stall breaks '
       'the rules, or after reports about it are reviewed.';
 
-  static const waitingTitle = 'Waiting for Verification';
+  static const waitingTitle = 'Awaiting Verification';
   static const waitingShort =
       "We're checking your details. You may sell as usual.";
   static const waitingBody =
@@ -58,7 +58,7 @@ class VerificationText {
   static const rejectedTitle = 'Not Verified';
   static const rejectedShort = 'Update your details to be re-verified.';
   static const rejectedBody =
-      'Update your stall name, pickup location or contact number in Vendor '
+      'Update your stall name, pickup location or contact number in Stall '
       'Details to be re-verified. If no changes are needed, for example '
       'because the issue has since been resolved, tap Re-verify to request '
       'another review. You may sell as usual meanwhile.';
@@ -86,15 +86,15 @@ class VerificationText {
       'Your stall is back in the queue to be re-verified.';
 
   // What customers see when they tap the badge.
-  static const customerTitle = 'Verified Vendor';
+  static const customerTitle = 'Verified Stall';
   static const customerBody =
       "SaveSpoon checked this stall's name, pickup location and contact "
       'number.';
   static const customerLimits =
       "This isn't a check of food safety, hygiene, allergens or halal status. "
-      'Ask the vendor if you have an allergy or a dietary need.';
+      'Ask the stall if you have an allergy or a dietary need.';
 
-  // At the top of Vendor Details for a verified stall.
+  // At the top of Stall Details for a verified stall.
   static const reviewNote =
       'Your stall is verified. Changing its name, contact number, pickup '
       'address or pin removes the badge for a while, until SaveSpoon reviews '
