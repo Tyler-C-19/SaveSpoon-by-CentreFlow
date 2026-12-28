@@ -347,6 +347,23 @@ void main() {
     expect((fade().before, fade().after), (1.0, 0.0));
   });
 
+  testWidgets('the stall page shows the stall\'s rating under its name', (
+    tester,
+  ) async {
+    final rated = _stall();
+    (rated['vendor'] as Map<String, dynamic>)
+      ..['ratingAverage'] = 4.6
+      ..['ratingCount'] = 12;
+    await _pump(tester, (request) => _stallResponse(request, rated));
+    expect(find.byKey(const ValueKey('stall-page-rating')), findsOneWidget);
+    expect(find.textContaining('4.6 · 12 ratings'), findsOneWidget);
+  });
+
+  testWidgets('a stall with no ratings says so', (tester) async {
+    await _pump(tester, _stallResponse);
+    expect(find.textContaining('No ratings yet'), findsOneWidget);
+  });
+
   testWidgets('tapping a stall photo shows it full screen', (tester) async {
     await _pump(tester, _stallResponse);
     await tester.tap(find.byKey(const ValueKey('stall-photos')));

@@ -6,7 +6,12 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../map/presentation/providers/user_location_provider.dart';
 import '../../../orders/data/order_repository.dart';
+import '../../../sales/domain/sales_summary.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../../../profile/data/profile_repository.dart';
+import '../widgets/for_you_info_sheet.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../providers/listing_changes.dart';
@@ -59,6 +64,7 @@ class _CustomerHomePageState extends State<CustomerHomePage>
   List<Listing>? _listings;
   List<Listing> _runningOut = const [];
   List<Listing> _orderAgain = const [];
+  Recommendations _recommended = Recommendations.none;
   String? _error;
   String? _loadMoreError;
   bool _hasMore = false;
@@ -98,6 +104,29 @@ class _CustomerHomePageState extends State<CustomerHomePage>
     }
   }
 
+  // Edit Food Preferences opens the same page as Profile. Coming back to Home
+  // loads For You again with the new choices.
+  Future<void> _explainForYou() async {
+    final canEdit = context.read<ProfileRepository?>() != null;
+    final edit = await showForYouInfo(context, canEditPrefs: canEdit);
+    if (edit && mounted) {
+      await context.push<String>(AppRoutes.customerProfileFoodPrefs);
+    }
+  }
+
+  // Home still works without these strips when they can't load.
+  Future<Recommendations> _fetchRecommendations(
+    ListingRepository repository,
+  ) async {
+    try {
+      return await repository.fetchRecommendations(
+        near: context.read<UserLocationProvider?>()?.position,
+      );
+    } on ApiException {
+      return Recommendations.none;
+    }
+  }
+
   Future<List<Listing>> _fetchOrderAgain() async {
     try {
       return await context.read<OrderRepository>().fetchOrderAgain();
@@ -116,15 +145,18 @@ class _CustomerHomePageState extends State<CustomerHomePage>
     final repository = context.read<ListingRepository>();
     final runningOut = _fetchRunningOut(repository);
     final orderAgain = _fetchOrderAgain();
+    final recommended = _fetchRecommendations(repository);
     try {
       final first = await repository.fetchAvailable();
       final strip = await runningOut;
       final again = await orderAgain;
+      final picked = await recommended;
       if (!mounted || request != _requestId) return;
       setState(() {
         _listings = first.listings;
         _runningOut = strip;
         _orderAgain = again;
+        _recommended = picked;
         _hasMore = first.hasMore;
         _page = 1;
         _error = null;
@@ -347,6 +379,14 @@ class _CustomerHomePageState extends State<CustomerHomePage>
       for (final item in _orderAgain)
         if (item.isAvailableAt(now)) item,
     ];
+    final forYou = [
+      for (final item in _recommended.forYou)
+        if (item.isAvailableAt(now)) item,
+    ];
+    final savedMostToday = [
+      for (final item in _recommended.savedMostToday)
+        if (item.isAvailableAt(now)) item,
+    ];
 
     return SafeArea(
       child: RefreshIndicator(
@@ -378,6 +418,13 @@ class _CustomerHomePageState extends State<CustomerHomePage>
                   ],
                 ),
               ),
+            ),
+            _pickedStrip(
+              name: 'for-you',
+              icon: Icons.auto_awesome,
+              title: 'For You',
+              listings: forYou,
+              onInfo: _explainForYou,
             ),
             SliverToBoxAdapter(
               child: FavouritesStrip(
@@ -425,6 +472,12 @@ class _CustomerHomePageState extends State<CustomerHomePage>
               ),
               const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
             ],
+            _pickedStrip(
+              name: 'saved-today',
+              icon: Icons.eco,
+              title: 'Others Saved These Today',
+              listings: savedMostToday,
+            ),
             if (orderAgain.isNotEmpty) ...[
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(
@@ -477,6 +530,78 @@ class _CustomerHomePageState extends State<CustomerHomePage>
   }
 }
 
+extension on _CustomerHomePageState {
+  // A strip that folds open when it has food and closed when it has none.
+  Widget _pickedStrip({
+    required String name,
+    required IconData icon,
+    required String title,
+    required List<Listing> listings,
+    VoidCallback? onInfo,
+  }) {
+    final theme = Theme.of(context);
+    return SliverToBoxAdapter(
+      key: ValueKey('$name-strip'),
+      child: FoldSwitcher(
+        child: listings.isEmpty
+            ? SizedBox.shrink(key: ValueKey('$name-none'))
+            : Column(
+                key: ValueKey('$name-shown'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                    ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: _SectionTitle(
+                            icon: icon,
+                            color: theme.colorScheme.primary,
+                            text: title,
+                          ),
+                        ),
+                        if (onInfo != null)
+                          IconButton(
+                            key: ValueKey('$name-info'),
+                            tooltip: 'Why these?',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: AppColors.textMuted,
+                            ),
+                            onPressed: onInfo,
+                          ),
+                      ],
+                    ),
+                  ),
+                  // Cards fade to the new ones when the picks change.
+                  AnimatedSwitcher(
+                    duration: FoldSwitcher.duration,
+                    child: RunningOutStrip(
+                      key: ValueKey(listings.map((item) => item.id).join()),
+                      listings: listings,
+                      onOpen: _open,
+                      onShowVendor: _showVendor,
+                      onPressDown: _prefetchVendor,
+                      actionsFor: (listing) => ListingActions(listing: listing),
+                      actionsWidth: ListingActions.widthOf(context),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+// The first name only: the full name can be long, and Profile shows it.
 class _Greeting extends StatelessWidget {
   const _Greeting({required this.name});
 
@@ -486,7 +611,7 @@ class _Greeting extends StatelessWidget {
     text: lead,
     children: [
       TextSpan(
-        text: name,
+        text: firstNameOf(name),
         style: TextStyle(color: Theme.of(context).colorScheme.primary),
       ),
     ],

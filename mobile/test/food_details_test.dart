@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
+import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
 import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/presentation/pages/food_details_page.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
@@ -69,6 +70,8 @@ Future<_Harness> _open(
   Map<String, dynamic>? listing,
   http.Response Function(_Harness harness)? onOrder,
   http.Response? onDetails,
+  http.Response? Function()? detailsNow,
+  ListingChanges? changes,
   Future<String> Function()? onAdd,
 }) async {
   tester.view.physicalSize = const Size(800, 1600);
@@ -79,7 +82,9 @@ Future<_Harness> _open(
   final api = ApiClient(
     client: MockClient((request) async {
       if (request.method == 'GET') {
-        return onDetails ?? jsonResponse({'listing': listing ?? _listing()});
+        return detailsNow?.call() ??
+            onDetails ??
+            jsonResponse({'listing': listing ?? _listing()});
       }
       harness.orderBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
       if (onOrder != null) return onOrder(harness);
@@ -93,6 +98,8 @@ Future<_Harness> _open(
         Provider<ListingRepository>(create: (_) => ListingRepository(api)),
         Provider<OrderRepository>(create: (_) => OrderRepository(api)),
         favouritesProvider((_) async => jsonResponse({'listingIds': []})),
+        if (changes != null)
+          ChangeNotifierProvider<ListingChanges>.value(value: changes),
       ],
       child: MaterialApp(
         theme: AppTheme.light,
@@ -381,20 +388,27 @@ void main() {
     });
   }
 
-  testWidgets('a sold-out listing leaves as soon as it opens', (tester) async {
-    final harness = await _open(tester, listing: _listing(stock: 0));
+  testWidgets('a sold-out listing says so instead of closing as it opens', (
+    tester,
+  ) async {
+    await _open(tester, listing: _listing(stock: 0));
 
-    expect(find.byType(FoodDetailsPage), findsNothing);
-    expect(harness.popped, 'Sorry, Nasi Lemak has just sold out.');
+    expect(find.byType(FoodDetailsPage), findsOneWidget);
+    expect(find.text('No Longer Available'), findsOneWidget);
+    expect(find.text('Sorry, Nasi Lemak has just sold out.'), findsOneWidget);
   });
 
-  testWidgets('a closed listing leaves as soon as it opens', (tester) async {
-    final harness = await _open(tester, listing: _listing(endsInHours: -1));
+  testWidgets('a closed listing says so instead of closing as it opens', (
+    tester,
+  ) async {
+    await _open(tester, listing: _listing(endsInHours: -1));
 
-    expect(harness.popped, 'Pickup for Nasi Lemak has ended.');
+    expect(find.text('Pickup for Nasi Lemak has ended.'), findsOneWidget);
   });
 
-  testWidgets('a deleted listing leaves as soon as it opens', (tester) async {
+  testWidgets('a removed or deleted listing says so, and Back returns', (
+    tester,
+  ) async {
     final harness = await _open(
       tester,
       onDetails: _problem(
@@ -404,7 +418,35 @@ void main() {
       ),
     );
 
-    expect(harness.popped, 'This item is no longer available.');
+    expect(find.text('No Longer Available'), findsOneWidget);
+    expect(find.text('This item is no longer available.'), findsOneWidget);
+    expect(harness.popped, isNull);
+
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FoodDetailsPage), findsNothing);
+    expect(harness.popped, isNull);
+  });
+
+  testWidgets('food removed while its page is open turns into No Longer '
+      'Available in place', (tester) async {
+    final changes = ListingChanges();
+    http.Response? now;
+    final harness = await _open(
+      tester,
+      changes: changes,
+      detailsNow: () => now,
+    );
+    expect(find.text('Order Now'), findsOneWidget);
+
+    now = _problem(404, 'LISTING_GONE', 'This item is no longer available.');
+    changes.markChanged();
+    await tester.pumpAndSettle();
+
+    expect(find.text('No Longer Available'), findsOneWidget);
+    expect(find.text('Order Now').hitTestable(), findsNothing);
+    expect(find.byType(FoodDetailsPage), findsOneWidget);
+    expect(harness.popped, isNull);
   });
 
   testWidgets('a connection error on opening offers Try again', (tester) async {

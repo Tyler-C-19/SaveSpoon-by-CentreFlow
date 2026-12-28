@@ -254,7 +254,7 @@ test('the customer gets one "Pickup verified" per stall, always pushed, then a r
   assert.equal(saved.length, 1);
   assert.equal(saved[0].type, 'pickup_verified');
   assert.equal(saved[0].title, 'Pickup verified');
-  assert.equal(saved[0].body, 'You collected 2 x Nasi Lemak and 1 x Teh Tarik from Warung Pak Din. Thanks for saving food!');
+  assert.equal(saved[0].body, 'You collected 2 x Nasi Lemak and 1 x Teh Tarik from Warung Pak Din. Thanks for saving food! Tap to rate the stall.');
   const visible = pushes.filter((push) => !push.message.silent);
   assert.equal(visible.length, 1, 'no switch turns it off');
   assert.equal(visible[0].message.data.type, 'pickup_verified');

@@ -13,6 +13,7 @@ import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/presentation/pages/add_listing_page.dart';
 import 'package:savespoon/features/listings/presentation/pages/relist_page.dart';
 import 'package:savespoon/features/listings/presentation/pages/vendor_listing_page.dart';
+import 'package:savespoon/features/sales/domain/sales_summary.dart';
 
 import 'helpers.dart';
 
@@ -387,6 +388,8 @@ void main() {
     Future<(List<http.Request>, List<Object?>)> pumpRelist(
       WidgetTester tester, {
       http.Response? reply,
+      Listing? listing,
+      Map<String, dynamic> previous = const {'rounds': 0, 'averageSold': 0},
     }) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1;
@@ -408,7 +411,7 @@ void main() {
           GoRoute(
             path: '/relist',
             builder: (context, state) =>
-                RelistPage(listing: ended, now: () => fixedNow),
+                RelistPage(listing: listing ?? ended, now: () => fixedNow),
           ),
         ],
       );
@@ -418,6 +421,10 @@ void main() {
           create: (_) => ListingRepository(
             ApiClient(
               client: MockClient((request) async {
+                if (request.method == 'GET' &&
+                    request.url.path.endsWith('/sales')) {
+                  return jsonResponse({'previouslySold': previous});
+                }
                 requests.add(request);
                 return reply ??
                     jsonResponse({
@@ -450,7 +457,7 @@ void main() {
       expect(was.style?.decoration, TextDecoration.lineThrough);
       expect(was.style?.color, AppColors.textMuted);
       expect(find.text('Allergens: Egg'), findsOneWidget);
-      expect(find.text('Pickup time today'), findsOneWidget);
+      expect(find.text('Pickup time'), findsOneWidget);
       expect(
         find.text('Other details can be edited while the listing is live.'),
         findsOneWidget,
@@ -534,6 +541,62 @@ void main() {
       expect(find.text('This item has already been relisted.'), findsOneWidget);
       expect(results, isEmpty);
     });
+
+    testWidgets('suggests the usual stock, and Use fills it in', (
+      tester,
+    ) async {
+      await pumpRelist(
+        tester,
+        previous: {'rounds': 2, 'averageSold': 10, 'averageOffered': 12},
+      );
+
+      expect(find.text('Usually sells about 8 (last 30 days)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('use-usual-stock')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField))
+            .controller!
+            .text,
+        '8',
+      );
+    });
+
+    testWidgets('no stock hint for an item that has never sold', (
+      tester,
+    ) async {
+      await pumpRelist(
+        tester,
+        listing: Listing.fromJson({
+          ..._json(sold: 0),
+          'pickupEnd': DateTime(2026, 11, 6, 8).toUtc().toIso8601String(),
+        }),
+      );
+
+      expect(find.byKey(const ValueKey('usual-stock')), findsNothing);
+      expect(find.byKey(const ValueKey('use-usual-stock')), findsNothing);
+    });
+
+    test('the usual stock averages earlier rounds with the one just ended', () {
+      Listing round({required int sold, required int left}) =>
+          Listing.fromJson(_json(sold: sold, stock: left));
+      expect(
+        usualStock(
+          round(sold: 3, left: 5),
+          const PreviouslySold(rounds: 2, averageSold: 10),
+        ),
+        8,
+      );
+      expect(usualStock(round(sold: 4, left: 0), const PreviouslySold()), 4);
+      expect(usualStock(round(sold: 0, left: 6), const PreviouslySold()), null);
+      expect(
+        usualStock(
+          round(sold: 0, left: 0),
+          const PreviouslySold(rounds: 3, averageSold: 0.1),
+        ),
+        1,
+      );
+    });
   });
 
   group('Same name warning', () {
@@ -615,7 +678,10 @@ void main() {
         ' nasi  LEMAK ',
       );
       await tester.enterText(find.bySemanticsLabel('Original (RM)'), '8');
-      await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.50');
+      await tester.enterText(
+        find.bySemanticsLabel('Price after discount (RM)'),
+        '4.50',
+      );
       await tester.enterText(find.bySemanticsLabel('Stock'), '6');
       await tester.tap(find.text('Rice'));
       await tester.tap(find.text('Yes'));
@@ -851,5 +917,74 @@ void main() {
     expect(ended.unlistedLabelAt(_now), 'Unlisted - Pickup Ended');
     expect(ended.canChangeAt(_now), isFalse);
     expect(ended.canRelistAt(_now), isTrue);
+  });
+
+  Map<String, dynamic> removed({Duration endsIn = const Duration(hours: 2)}) =>
+      {
+        ..._json(endsIn: endsIn),
+        'status': 'removed',
+        'removedReason': 'Food safety concern',
+      };
+
+  testWidgets('a removed listing shows why, with no stock, switch or edit', (
+    tester,
+  ) async {
+    await _pump(tester, _Server(removed()));
+
+    expect(find.byKey(const ValueKey('listing-status')), findsOneWidget);
+    expect(find.text('Removed by SaveSpoon'), findsNWidgets(2));
+    expect(
+      find.textContaining(
+        'SaveSpoon removed this listing: Food safety concern.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('support@savespoon.com'), findsOneWidget);
+    expect(find.text('Save Changes'), findsNothing);
+    expect(find.byKey(const ValueKey('shown-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('relist-button')), findsNothing);
+    expect(find.byKey(const ValueKey('edit-listing')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-listing')), findsOneWidget);
+  });
+
+  test('a removed listing is never on sale and is never relisted', () {
+    final listing = Listing.fromJson(removed());
+    expect(listing.isRemoved, isTrue);
+    expect(listing.isAvailableAt(_now), isFalse);
+    expect(listing.canChangeAt(_now), isFalse);
+    expect(listing.unlistedLabelAt(_now), 'Removed by SaveSpoon');
+
+    final ended = Listing.fromJson(removed(endsIn: const Duration(hours: -1)));
+    expect(ended.canRelistAt(_now), isFalse);
+    expect(ended.unlistedLabelAt(_now), 'Removed by SaveSpoon');
+  });
+
+  test('a removal reason ending in a full stop is not doubled', () {
+    final listing = Listing.fromJson({
+      ...removed(),
+      'removedReason': 'Photo shows another stall.',
+    });
+    expect(
+      listing.removedMessage,
+      'SaveSpoon removed this listing: Photo shows another stall.',
+    );
+    expect(
+      Listing.fromJson({...removed(), 'removedReason': null}).removedMessage,
+      'SaveSpoon removed this listing.',
+    );
+  });
+
+  testWidgets('a listing hidden while the account is being suspended says so', (
+    tester,
+  ) async {
+    await _pump(tester, _Server({..._json(), 'vendorSuspended': true}));
+
+    expect(find.text('Hidden by SaveSpoon'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('hidden-note')), findsOneWidget);
+    expect(find.textContaining('to appeal'), findsOneWidget);
+
+    final listing = Listing.fromJson({..._json(), 'vendorSuspended': true});
+    expect(listing.isAvailableAt(_now), isFalse);
+    expect(listing.unlistedLabelAt(_now), 'Hidden by SaveSpoon');
   });
 }

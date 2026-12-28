@@ -1,6 +1,7 @@
 import '../../profile/domain/photo_crop.dart';
 import '../../seller_profile/domain/geo_point.dart';
 import '../../seller_profile/domain/vendor_info.dart';
+import 'listing_repeat.dart';
 
 // Keep in sync with backend listingOptions.js.
 abstract final class ListingOptions {
@@ -68,6 +69,9 @@ class Listing {
     this.pickupPlaceId,
     this.vendorPhone,
     this.acceptsCard = false,
+    this.repeat,
+    this.removedReason,
+    this.vendorSuspended = false,
   });
 
   // Listing photos are framed 4:3.
@@ -107,6 +111,9 @@ class Listing {
     pickupPlaceId: json['pickupPlaceId'] as String?,
     vendorPhone: json['vendorPhone'] as String?,
     acceptsCard: json['acceptsCard'] == true,
+    repeat: ListingRepeat.fromJson(json['repeat']),
+    removedReason: json['removedReason'] as String?,
+    vendorSuspended: json['vendorSuspended'] == true,
   );
 
   final String id;
@@ -140,6 +147,32 @@ class Listing {
   final String? vendorPhone;
   // The stall takes card payments in the app; sent on Food Details.
   final bool acceptsCard;
+  // Vendor only: the days a new round goes on sale by itself.
+  final ListingRepeat? repeat;
+  // Vendor only: why SaveSpoon removed it, when status is removed.
+  final String? removedReason;
+
+  // Vendor only: hidden from customers while the account's suspension waits
+  // for its current orders, or while it is suspended.
+  final bool vendorSuspended;
+
+  static const removedLabel = 'Removed by SaveSpoon';
+  static const hiddenLabel = 'Hidden by SaveSpoon';
+  static const hiddenMessage =
+      'Your account is being suspended once your current orders are '
+      'completed, so this listing is hidden from customers.\n\n'
+      'Please complete your existing orders as planned.\n\n'
+      'If you think this is a mistake, email support@savespoon.com to '
+      'appeal.';
+
+  bool get isRemoved => status == 'removed';
+
+  String get removedMessage {
+    final reason = removedReason?.trim().replaceFirst(RegExp(r'[.!]+$'), '');
+    return reason == null || reason.isEmpty
+        ? 'SaveSpoon removed this listing.'
+        : 'SaveSpoon removed this listing: $reason.';
+  }
 
   String? get cardImageUrl => imageThumbUrl ?? imageUrl;
 
@@ -165,6 +198,8 @@ class Listing {
 
   String? unlistedLabelAt(DateTime time) {
     if (isAvailableAt(time)) return null;
+    if (isRemoved) return removedLabel;
+    if (vendorSuspended) return hiddenLabel;
     if (isPaused && pickupEnd.isAfter(time)) return 'Unlisted - Turned Off';
     if (quantityAvailable <= 0 || status == 'sold_out') {
       return 'Unlisted - No Stock';
@@ -174,7 +209,10 @@ class Listing {
   }
 
   bool isAvailableAt(DateTime time) =>
-      status == 'active' && quantityAvailable > 0 && pickupEnd.isAfter(time);
+      status == 'active' &&
+      !vendorSuspended &&
+      quantityAvailable > 0 &&
+      pickupEnd.isAfter(time);
 
   bool get isPaused => status == 'paused';
 
@@ -182,7 +220,7 @@ class Listing {
   bool canChangeAt(DateTime time) =>
       (status == 'active' || isPaused) && pickupEnd.isAfter(time);
 
-  bool canRelistAt(DateTime time) => !pickupEnd.isAfter(time);
+  bool canRelistAt(DateTime time) => !isRemoved && !pickupEnd.isAfter(time);
 
   bool get isLowStock =>
       quantityAvailable > 0 &&

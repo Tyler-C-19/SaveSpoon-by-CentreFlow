@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Listing = require('../models/Listing');
 const Order = require('../models/Order');
 const { CANCEL_REASONS } = require('../models/Order');
+const { onSaleFilter } = require('./onSale');
 
 const TIME_ZONE = 'Asia/Kuala_Lumpur';
 const ZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -180,7 +181,7 @@ async function getOverview(now = new Date(), range = DEFAULT_RANGE) {
   ] = await Promise.all([
     User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
     User.countDocuments({ ...people, ...inRange }),
-    Listing.countDocuments({ status: 'active', quantityAvailable: { $gt: 0 }, pickupEnd: { $gt: now } }),
+    Listing.countDocuments(onSaleFilter(now)),
     Order.countDocuments({ createdAt: { $gte: dayStart(now) } }),
     Order.aggregate([{ $match: inRange }, byStatusGroup]),
     Order.aggregate([

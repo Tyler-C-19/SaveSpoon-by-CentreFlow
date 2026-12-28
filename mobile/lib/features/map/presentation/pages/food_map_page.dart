@@ -12,9 +12,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/search_filters.dart';
+import '../../../listings/domain/smart_search.dart';
 import '../../../listings/presentation/widgets/active_filter_chips.dart';
 import '../../../listings/presentation/widgets/filter_sheet.dart';
 import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../listings/presentation/widgets/understood_note.dart';
 import '../../../seller_profile/domain/geo_point.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../domain/distance.dart';
@@ -56,26 +58,79 @@ typedef StallMapBuilder = Widget Function(
 Widget googleStallMap(BuildContext context, StallMapView view) =>
     GoogleStallMap(view: view);
 
-// Opened from Search with its keyword and filters. Location is asked here,
-// over Search, so the map slides in afterwards; the stalls start loading at
-// the same time.
+// What the map shows for Search's text, filters and understood sentence.
+// Null [keyword] means the sentence still has to be read.
+({String typed, String? keyword, SearchFilters shown, SearchPlace? place})
+_mapViewOf(
+  String query,
+  SearchFilters filters,
+  SearchUnderstanding? understanding,
+) {
+  final typed = query.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final place = understanding?.place;
+  final nearPlace = place != null && filters.sort == SearchSort.nearest;
+  return (
+    typed: typed,
+    keyword: understanding == null && isSentence(typed)
+        ? null
+        : understanding?.keyword ?? shortenedKeyword(typed),
+    shown: nearPlace ? filters : filters.copyWith(sort: null),
+    place: nearPlace ? place : null,
+  );
+}
+
+// Starts loading the stalls the map would show for this search, so it opens
+// with them.
+void preloadFoodMap(
+  BuildContext context, {
+  String query = '',
+  SearchFilters filters = SearchFilters.none,
+  SearchUnderstanding? understanding,
+}) {
+  final view = _mapViewOf(query, filters, understanding);
+  final keyword = view.keyword;
+  if (keyword == null) return;
+  context.read<ListingRepository>().preloadMap(
+    query: keyword,
+    filters: view.shown,
+    near: view.place?.point,
+    within: view.place?.within,
+  );
+}
+
+// Opened from Search with its text and filters, and what a searched sentence
+// was understood as. Location is asked here, over Search, so the map slides in
+// afterwards; the stalls start loading at the same time. A sentence Search
+// hasn't read yet is read when the map opens. Each search changed on the map
+// goes to [onSearchChanged], so Search shows the same when it is back.
 Future<void> openFoodMap(
   BuildContext context, {
   String query = '',
   SearchFilters filters = SearchFilters.none,
+  SearchUnderstanding? understanding,
+  ValueChanged<MapSearch>? onSearchChanged,
 }) async {
-  final keyword = query.trim();
-  final shown = filters.copyWith(sort: null);
-  final firstLoad = context.read<ListingRepository>().fetchMap(
-    query: keyword,
-    filters: shown,
-  )..ignore();
+  final view = _mapViewOf(query, filters, understanding);
+  final keyword = view.keyword;
+  final firstLoad = keyword == null
+      ? null
+      : (context.read<ListingRepository>().fetchMap(
+          query: keyword,
+          filters: view.shown,
+          near: view.place?.point,
+          within: view.place?.within,
+        )..ignore());
   await context.read<UserLocationProvider?>()?.askPermission();
   if (!context.mounted) return;
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          FoodMapPage(query: keyword, filters: shown, firstLoad: firstLoad),
+      builder: (_) => FoodMapPage(
+        query: view.typed,
+        filters: view.shown,
+        firstLoad: firstLoad,
+        understanding: understanding,
+        onSearchChanged: onSearchChanged,
+      ),
     ),
   );
 }
@@ -87,6 +142,8 @@ class FoodMapPage extends StatefulWidget {
     this.filters = SearchFilters.none,
     this.mapBuilder = googleStallMap,
     this.firstLoad,
+    this.understanding,
+    this.onSearchChanged,
   });
 
   // The veil lifts by itself after this, even if the map hasn't said so.
@@ -94,7 +151,7 @@ class FoodMapPage extends StatefulWidget {
   static const Duration revealFade = Duration(milliseconds: 300);
 
   static const String title = 'Discover Nearby Food';
-  static const int maxKeywordLength = 50;
+  static const int maxKeywordLength = 100;
   static const String emptyMessage = 'No food on sale right now.';
   static const String noMatchMessage = 'No stalls match your search.';
   // The search card never takes more of the map than this; it scrolls inside.
@@ -105,6 +162,9 @@ class FoodMapPage extends StatefulWidget {
   final StallMapBuilder mapBuilder;
   // Stalls already loading when the map icon was tapped.
   final Future<List<MapStall>>? firstLoad;
+  // What [query] was understood as, when it is a sentence Search has read.
+  final SearchUnderstanding? understanding;
+  final ValueChanged<MapSearch>? onSearchChanged;
 
   @override
   State<FoodMapPage> createState() => _FoodMapPageState();
@@ -114,7 +174,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
   final ValueNotifier<(MapMove, int)?> _moves = ValueNotifier(null);
   final GlobalKey _cardKey = GlobalKey();
   late SearchFilters _filters = widget.filters;
-  late String _query = widget.query;
+  late String _query = widget.understanding?.keyword ?? widget.query;
   late final TextEditingController _keyword = TextEditingController(
     text: widget.query,
   );
@@ -131,6 +191,16 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
   bool _veilGone = false;
   Timer? _revealTimer;
   late Future<List<MapStall>>? _firstLoad = widget.firstLoad;
+  // What the last searched sentence asked for, the sentence itself and the
+  // filters before it.
+  late SearchUnderstanding? _understood = widget.understanding;
+  late String? _sentence = widget.understanding == null ? null : widget.query;
+  SearchFilters _filtersBefore = SearchFilters.none;
+  bool _reading = false;
+  Timer? _readingTimer;
+
+  SearchPlace? get _nearPlace =>
+      _filters.sort == SearchSort.nearest ? _understood?.place : null;
 
   bool get _searching => _query.isNotEmpty || _filters.hasFilters;
 
@@ -139,7 +209,13 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
     super.initState();
     _keyword.addListener(_onKeywordChanged);
     _revealTimer = Timer(FoodMapPage.revealAfter, _reveal);
-    _load();
+    if (widget.understanding == null && isSentence(widget.query)) {
+      _query = '';
+      _readSentence(widget.query);
+    } else {
+      _query = shortenedKeyword(_query);
+      _load();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
   }
 
@@ -150,6 +226,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
   @override
   void dispose() {
     _revealTimer?.cancel();
+    _readingTimer?.cancel();
     _moves.dispose();
     _keyword.dispose();
     super.dispose();
@@ -193,7 +270,12 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
       _firstLoad = null;
       final stalls =
           await (early ??
-              repository.fetchMap(query: _query, filters: _filters));
+              repository.fetchMap(
+                query: _query,
+                filters: _filters,
+                near: _nearPlace?.point,
+                within: _nearPlace?.within,
+              ));
       if (!mounted || request != _requestId) return;
       setState(() {
         _stalls = stalls;
@@ -222,12 +304,25 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
   }
 
   void _changeFilters(SearchFilters next) {
+    final understood = _understood;
+    if (understood?.place != null && next.sort != SearchSort.nearest) {
+      _understood = understood!.withoutPlace();
+    }
     setState(() {
       _filters = next;
       _fitted = false;
     });
     _load();
+    _report();
   }
+
+  void _report() => widget.onSearchChanged?.call(
+    MapSearch(
+      text: _keyword.text.trim(),
+      filters: _filters,
+      understanding: _understood,
+    ),
+  );
 
   // A search here only changes the map, not the Search tab.
   // The keyboard only comes back when the search box is tapped again, so a
@@ -236,18 +331,110 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
 
   void _search(String text) {
     _hideKeyboard();
-    final query = text.trim();
-    if (query == _query) return;
+    final typed = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (_sentence != null && typed == _sentence) return;
+    final dropped = _dropUnderstanding();
+    if (isSentence(typed)) {
+      _readSentence(typed);
+      return;
+    }
+    final query = shortenedKeyword(typed);
+    if (query == _query && !dropped) return;
     setState(() {
       _query = query;
+      _stopReading();
       _fitted = false;
     });
     _load();
+    _report();
+  }
+
+  // The sentence's filters go with it, and the earlier ones come back.
+  bool _dropUnderstanding() {
+    if (_understood == null) return false;
+    setState(() {
+      _filters = _filtersBefore;
+      _understood = null;
+      _sentence = null;
+      _filtersBefore = SearchFilters.none;
+    });
+    return true;
+  }
+
+  // The sparkle only shows when the AI takes long enough to notice.
+  void _startReading() {
+    _readingTimer?.cancel();
+    _readingTimer = Timer(AiReading.showAfter, () {
+      if (mounted) setState(() => _reading = true);
+    });
+  }
+
+  void _stopReading() {
+    _readingTimer?.cancel();
+    _reading = false;
+  }
+
+  Future<void> _readSentence(String sentence) async {
+    final request = ++_requestId;
+    setState(() => _error = null);
+    _startReading();
+    try {
+      final understood = await context
+          .read<ListingRepository>()
+          .understandSearch(
+            sentence,
+            here: context.read<UserLocationProvider?>()?.position,
+          );
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _stopReading();
+        _filtersBefore = _filters;
+        _understood = understood;
+        _sentence = sentence;
+        _filters = understood.place != null
+            ? understood.filters
+            : understood.filters.copyWith(sort: null);
+        _query = shortenedKeyword(understood.keyword);
+        _fitted = false;
+      });
+      _load();
+      _report();
+    } on ApiException catch (e) {
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _stopReading();
+        _error = e.message;
+        _serverDown = e.statusCode == null || e.statusCode! >= 500;
+      });
+    } catch (_) {
+      // An answer that can't be read still searches the words typed.
+      if (!mounted || request != _requestId) return;
+      setState(() {
+        _stopReading();
+        _query = shortenedKeyword(sentence);
+        _fitted = false;
+      });
+      _load();
+    }
+  }
+
+  void _removeKeyword() {
+    _understood = _understood?.withoutKeyword();
+    _query = '';
   }
 
   void _clearSearch() {
+    final dropped = _dropUnderstanding();
     _keyword.clear();
-    _search('');
+    if (!dropped) return _search('');
+    _hideKeyboard();
+    setState(() {
+      _query = '';
+      _stopReading();
+      _fitted = false;
+    });
+    _load();
+    _report();
   }
 
   Future<void> _openFilters() async {
@@ -363,6 +550,10 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
                       onClear: _clearSearch,
                       onFilters: _openFilters,
                       onChanged: _changeFilters,
+                      understood: _understood,
+                      showNote: stalls != null && stalls.isNotEmpty,
+                      reading: _reading,
+                      onKeywordRemoved: _removeKeyword,
                     ),
                   ),
                   if (_error != null)
@@ -443,6 +634,10 @@ class _SearchCard extends StatelessWidget {
     required this.onClear,
     required this.onFilters,
     required this.onChanged,
+    this.understood,
+    this.showNote = true,
+    this.reading = false,
+    this.onKeywordRemoved,
   });
 
   final String heading;
@@ -453,11 +648,18 @@ class _SearchCard extends StatelessWidget {
   final VoidCallback onClear;
   final VoidCallback onFilters;
   final ValueChanged<SearchFilters> onChanged;
+  final SearchUnderstanding? understood;
+  // Nothing found says so on its own, so the note stays out of the way.
+  final bool showNote;
+  final bool reading;
+  final VoidCallback? onKeywordRemoved;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = filters.copyWith(sort: null).activeCount;
+    final read = understood;
+    final sentenceKeyword = read?.keyword ?? '';
     return DecoratedBox(
       key: const ValueKey('map-card'),
       decoration: BoxDecoration(
@@ -547,13 +749,35 @@ class _SearchCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (filters.hasFilters)
+                if (reading)
+                  const Padding(
+                    padding: EdgeInsets.only(right: AppSpacing.sm),
+                    child: AiReading(),
+                  )
+                else if (read != null &&
+                    showNote &&
+                    UnderstoodNote.hasContent(read, showLocation: false))
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.sm),
+                    child: UnderstoodNote(
+                      understanding: read,
+                      showLocation: false,
+                    ),
+                  ),
+                if (filters.hasFilters ||
+                    filters.sort != null ||
+                    sentenceKeyword.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(right: AppSpacing.sm),
                     child: ActiveFilterChips(
                       filters: filters,
                       hasKeyword: hasKeyword,
                       onChanged: onChanged,
+                      keyword: sentenceKeyword,
+                      onKeywordRemoved: onKeywordRemoved,
+                      nearLabel: read?.place == null
+                          ? null
+                          : 'Near ${read!.place!.name}',
                     ),
                   ),
                 const LocationNote(

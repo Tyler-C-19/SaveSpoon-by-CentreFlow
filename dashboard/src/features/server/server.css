@@ -93,6 +93,8 @@ button.server-pill:hover {
 }
 
 .server-popover {
+  transform-origin: top right;
+  animation: popover-in 0.22s var(--ease) both;
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
@@ -162,5 +164,30 @@ button.server-pill:hover {
     width: auto;
     max-height: calc(100dvh - var(--topbar) - 24px);
     overflow-y: auto;
+  }
+}
+
+.server-popover.is-closing {
+  animation: popover-out 0.18s ease-in both;
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+@keyframes popover-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-popover,
+  .server-popover.is-closing {
+    animation: none;
   }
 }

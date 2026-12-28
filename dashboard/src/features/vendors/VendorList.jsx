@@ -78,7 +78,7 @@ function AnimatedItem({ as = 'li', phase, onGone, className, children }) {
 }
 
 // A list whose rows grow in and close where they were, so nothing below jumps. The empty message
-// closes before the first row opens, and the last row closes before it opens. A new resetKey
+// grows while the last rows close, and closes while the first rows grow. A new resetKey
 // (another tab) shows the new rows at once.
 export function AnimatedList({ as = 'ul', values, keyOf, resetKey, renderItem, renderEmpty, className, itemClassName }) {
   const Tag = as

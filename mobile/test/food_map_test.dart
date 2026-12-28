@@ -13,6 +13,7 @@ import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/data/recent_searches.dart';
 import 'package:savespoon/features/listings/data/saved_filters.dart';
 import 'package:savespoon/features/listings/domain/search_filters.dart';
+import 'package:savespoon/features/listings/domain/smart_search.dart';
 import 'package:savespoon/features/listings/presentation/pages/search_page.dart';
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
 import 'package:savespoon/features/map/data/position_source.dart';
@@ -89,6 +90,13 @@ class _Server {
     _stall('Kafe Cendana', 1, id: 'l2'),
   ];
   bool failing = false;
+  Map<String, dynamic> understood = {
+    'source': 'ai',
+    'keyword': 'nasi',
+    'filters': {'halal': '1', 'card': '1', 'sort': 'nearest'},
+    'place': {'id': 'fc', 'name': 'FC', 'lat': 1.564, 'lng': 103.638},
+    'cantFilter': ['mango'],
+  };
   final List<Uri> sent = [];
 
   Future<http.Response> handle(http.Request request) async {
@@ -97,6 +105,9 @@ class _Server {
     if (path == '/api/favourites/ids') return jsonResponse({'listingIds': []});
     if (failing) return jsonResponse({'error': 'Server unavailable.'}, 503);
     if (path == '/api/listings/map') return jsonResponse({'stalls': stalls});
+    if (path == '/api/listings/smart-search') {
+      return jsonResponse({'understood': understood});
+    }
     if (path.endsWith('/vendor')) {
       return jsonResponse({
         'vendor': {'stallName': 'Warung Pak Din', 'address': 'Cafeteria A'},
@@ -505,6 +516,174 @@ void main() {
       expect(find.text('Food Near You'), findsOneWidget);
     });
 
+    testWidgets('a sentence on the map is read into filters and chips', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpMap(tester, server, _allowed());
+
+      await tester.enterText(
+        _key('map-search-box'),
+        'halal nasi near FC by card without mango',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      final read = server.sent.lastWhere(
+        (url) => url.path == '/api/listings/smart-search',
+      );
+      expect(read.queryParameters['results'], '0');
+      expect(server.mapRequests.last.queryParameters, {
+        'q': 'nasi',
+        'halal': '1',
+        'card': '1',
+      });
+      expect(find.text('Understood by SaveSpoon AI'), findsOneWidget);
+      expect(
+        find.text(
+          "Can't filter out mango yet, so check each item's allergens.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('"nasi"'), findsOneWidget);
+      expect(find.text('Takes Card'), findsOneWidget);
+      expect(find.text('Results for "nasi"'), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: _key('active-filter-keyword'),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(server.mapRequests.last.queryParameters, {
+        'halal': '1',
+        'card': '1',
+      });
+
+      await tester.tap(_key('map-search-clear'));
+      await tester.pumpAndSettle();
+      expect(server.mapRequests.last.query, isEmpty);
+      expect(find.text('Takes Card'), findsNothing);
+      expect(find.text('Understood by SaveSpoon AI'), findsNothing);
+    });
+
+    testWidgets('a sentence from Search comes over with its chips and place', (
+      tester,
+    ) async {
+      final server = _Server();
+      final map = _FakeMap();
+      tester.view.physicalSize = const Size(411, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _providers(
+          server,
+          UserLocationProvider(_allowed()),
+          MaterialApp(
+            theme: AppTheme.light,
+            home: FoodMapPage(
+              query: 'halal nasi near FC by card',
+              filters: const SearchFilters(
+                halalOnly: true,
+                takesCard: true,
+                sort: SearchSort.nearest,
+              ),
+              understanding: SearchUnderstanding.fromJson({
+                'source': 'ai',
+                'keyword': 'nasi',
+                'filters': {'halal': '1', 'card': '1', 'sort': 'nearest'},
+                'place': {
+                  'name': 'FC',
+                  'lat': 1.564,
+                  'lng': 103.638,
+                  'within': 500,
+                },
+              }),
+              mapBuilder: map.build,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TextField>(_key('map-search-box')).controller!.text,
+        'halal nasi near FC by card',
+      );
+      expect(find.text('"nasi"'), findsOneWidget);
+      expect(find.text('Near FC'), findsOneWidget);
+      expect(find.text('Understood by SaveSpoon AI'), findsOneWidget);
+      expect(server.mapRequests.last.queryParameters, {
+        'q': 'nasi',
+        'halal': '1',
+        'card': '1',
+        'lat': '1.564',
+        'lng': '103.638',
+        'within': '500',
+      });
+      expect(
+        server.sent.where((url) => url.path.endsWith('/smart-search')),
+        isEmpty,
+      );
+
+      await tester.tap(
+        find.descendant(
+          of: _key('active-filter-sort'),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(server.mapRequests.last.queryParameters['within'], isNull);
+    });
+
+    testWidgets('a sentence Search has not read is read when the map opens', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpMap(tester, server, _allowed(), query: 'halal nasi please');
+
+      final read = server.sent.where(
+        (url) => url.path == '/api/listings/smart-search',
+      );
+      expect(read, hasLength(1));
+      expect(read.single.queryParameters['q'], 'halal nasi please');
+      expect(server.mapRequests.last.queryParameters['q'], 'nasi');
+      expect(find.text('Halal Only'), findsOneWidget);
+    });
+
+    testWidgets('the AI line hides when the map finds nothing', (tester) async {
+      final server = _Server()..stalls = [];
+      await _pumpMap(tester, server, _allowed());
+
+      await tester.enterText(_key('map-search-box'), 'halal nasi near FC');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Understood by SaveSpoon AI'), findsNothing);
+      expect(find.text(FoodMapPage.noMatchMessage), findsOneWidget);
+    });
+
+    testWidgets('a word-rules answer on the map adds no AI line', (
+      tester,
+    ) async {
+      final server = _Server()
+        ..understood = {
+          'source': 'rules',
+          'keyword': 'kopi',
+          'filters': {'halal': '1'},
+        };
+      await _pumpMap(tester, server, _allowed());
+
+      await tester.enterText(_key('map-search-box'), 'halal kopi please');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Understood by SaveSpoon AI'), findsNothing);
+      expect(find.text('Halal Only'), findsOneWidget);
+      expect(server.mapRequests.last.queryParameters['q'], 'kopi');
+    });
+
     testWidgets('zoom buttons sit above My Location, the same size', (
       tester,
     ) async {
@@ -791,6 +970,104 @@ void main() {
         'q': 'nasi',
         'halal': '1',
       });
+    });
+
+    testWidgets('a search changed on the map comes back to Search', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpSearch(tester, server, _allowed());
+
+      await tester.enterText(_key('search-box'), 'nasi');
+      await tester.pumpAndSettle();
+      await tester.tap(_key('search-map-button'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_key('map-search-box'), 'halal nasi by card');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FoodMapPage), findsNothing);
+      expect(
+        tester.widget<TextField>(_key('search-box')).controller!.text,
+        'halal nasi by card',
+      );
+      expect(find.text('"nasi"'), findsOneWidget);
+      expect(find.text('Halal Only'), findsOneWidget);
+      expect(find.text('Takes Card'), findsOneWidget);
+      final searched = server.sent.lastWhere(
+        (url) => url.path == '/api/listings/search',
+      );
+      expect(searched.queryParameters['q'], 'nasi');
+      expect(searched.queryParameters['card'], '1');
+      expect(
+        server.sent.where((url) => url.path.endsWith('/smart-search')),
+        hasLength(1),
+        reason: 'the map already read it',
+      );
+    });
+
+    testWidgets('Search loads the map ahead, so the map opens with it', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpSearch(tester, server, _allowed());
+
+      await tester.enterText(_key('search-box'), 'nasi');
+      await tester.pumpAndSettle();
+      await tester.pump(SearchPage.preloadMapAfter);
+      await tester.pumpAndSettle();
+      expect(server.mapRequests, hasLength(1));
+      expect(server.mapRequests.single.queryParameters, {'q': 'nasi'});
+
+      await tester.tap(_key('search-map-button'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FoodMapPage), findsOneWidget);
+      expect(server.mapRequests, hasLength(1), reason: 'nothing to wait for');
+    });
+
+    testWidgets('a map search loads in Search before going back', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpSearch(tester, server, _allowed());
+      await tester.tap(_key('search-map-button'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_key('map-search-box'), 'kopi');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FoodMapPage), findsOneWidget);
+      final searched = server.sent.lastWhere(
+        (url) => url.path == '/api/listings/search',
+      );
+      expect(searched.queryParameters['q'], 'kopi');
+    });
+
+    testWidgets('leaving the map unchanged keeps Search as it was', (
+      tester,
+    ) async {
+      final server = _Server();
+      await _pumpSearch(tester, server, _allowed());
+      await tester.enterText(_key('search-box'), 'nasi');
+      await tester.pumpAndSettle();
+
+      await tester.tap(_key('search-map-button'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final last = server.sent.lastWhere(
+        (url) => url.path == '/api/listings/search',
+      );
+      expect(last.queryParameters, {'q': 'nasi', 'page': '1'});
+      expect(
+        tester.widget<TextField>(_key('search-box')).controller!.text,
+        'nasi',
+      );
     });
 
     testWidgets('the search box fits the map button at every size', (

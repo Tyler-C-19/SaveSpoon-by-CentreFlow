@@ -306,6 +306,10 @@ test('confirming tells each customer once per stall, with the pickup time', asyn
   const visible = pushes.filter((push) => !push.message.silent);
   assert.deepEqual(visible.map((push) => push.tokens), [['c-phone'], ['o-phone']], 'no switch turns these off');
   assert.equal(visible[0].message.data.type, 'order_confirmed');
+  // Open order pages on their phones reload at once.
+  const silent = pushes.filter((push) => push.message.silent);
+  assert.deepEqual(silent.map((push) => push.tokens), [['c-phone'], ['o-phone']]);
+  assert.deepEqual(silent[0].message.data, { type: 'orders_changed' });
 });
 
 test('a stall cancel tells the customer why and re-syncs their reminders', async () => {
@@ -403,6 +407,14 @@ test('a relist says back on sale', async () => {
   mock.method(Notification, 'find', () => selectable([]));
   await notifications.favouriteBack(listing(), { stallName: 'Kak Ros' }, 'relisted', NOW);
   assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup until 6:00 PM.');
+});
+
+test('a round for tomorrow says pickup tomorrow', async () => {
+  mock.method(Favourite, 'find', () => selectable([{ customer }]));
+  mock.method(Notification, 'find', () => selectable([]));
+  const tomorrow = { pickupStart: new Date('2026-11-21T09:00:00Z'), pickupEnd: new Date('2026-11-21T10:00:00Z') };
+  await notifications.favouriteBack(listing(tomorrow), { stallName: 'Kak Ros' }, 'relisted', NOW);
+  assert.equal(saved[0].body, 'Back on sale at Kak Ros, pickup tomorrow until 6:00 PM.');
 });
 
 test('no favourite alert for a paused, empty or ended listing', async () => {
@@ -564,6 +576,26 @@ test('a stall change sends its phones a silent push with nothing saved', async (
   assert.equal(pushes.length, 1);
   assert.deepEqual(pushes[0].tokens, ['a-phone']);
   assert.deepEqual(pushes[0].message, { silent: true, data: { type: 'stall_orders_changed' } });
+});
+
+test("a listing change sends every customer's phones one silent push and drops dead tokens", async () => {
+  let asked;
+  User.find.mock.mockImplementation((filter) => {
+    asked = filter;
+    return selectable([{ _id: 'c1', deviceTokens: ['p1', 'p2'] }, { _id: 'c2', deviceTokens: ['p3'] }]);
+  });
+  const sent = [];
+  pushService.sendToTokens.mock.mockImplementation(async (tokens, message) => {
+    sent.push([tokens, message]);
+    return ['p2'];
+  });
+  const pulled = mock.method(User, 'updateMany', async () => ({}));
+
+  await notifications.listingsChanged();
+
+  assert.deepEqual(asked, { role: 'customer', status: { $ne: 'suspended' }, 'deviceTokens.0': { $exists: true } });
+  assert.deepEqual(sent, [[['p1', 'p2', 'p3'], { silent: true, data: { type: 'listings_changed' } }]]);
+  assert.deepEqual(pulled.mock.calls[0].arguments[1], { $pull: { deviceTokens: { $in: ['p2'] } } });
 });
 
 test("setting or clearing an arrival time tells the stall's phones", async () => {

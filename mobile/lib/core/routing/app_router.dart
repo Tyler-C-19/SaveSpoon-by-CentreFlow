@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/presentation/pages/account_suspended_page.dart';
 import '../../features/auth/presentation/pages/complete_google_page.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -28,11 +29,13 @@ import '../../features/payments/presentation/pages/payment_settings_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
-import '../../features/orders/presentation/pages/order_details_page.dart';
+import '../../features/orders/presentation/pages/order_route_page.dart';
 import '../../features/orders/presentation/pages/orders_page.dart';
+import '../../features/profile/domain/food_prefs.dart';
 import '../../features/profile/domain/user_profile.dart';
 import '../../features/profile/presentation/pages/change_password_page.dart';
 import '../../features/profile/presentation/pages/edit_details_page.dart';
+import '../../features/profile/presentation/pages/food_prefs_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/profile/presentation/widgets/location_change_dialog.dart';
 import '../../features/seller_profile/domain/vendor_profile.dart';
@@ -47,6 +50,7 @@ import '../widgets/page_messages.dart';
 abstract final class AppRoutes {
   static const String splash = '/';
   static const String login = '/login';
+  static const String accountSuspended = '/account-suspended';
   static const String register = '/register';
   static const String verifyEmail = '/verify-email';
   static const String forgotPassword = '/forgot-password';
@@ -81,6 +85,8 @@ abstract final class AppRoutes {
 
   // My Profile > Payment, customers only.
   static const String customerProfilePayment = '/customer/profile/payment';
+  static const String customerProfileFoodPrefs =
+      '/customer/profile/food-preferences';
 
   static String profileEditFor(String role) => '/$role/profile/edit';
   static String profilePasswordFor(String role) => '/$role/profile/password';
@@ -115,9 +121,18 @@ String? resolveRedirect({
   required bool signedIn,
   String? role,
   bool needsVendorSetup = false,
+  bool suspendedNotice = false,
 }) {
   if (location == AppRoutes.splash) return null;
 
+  if (!signedIn && suspendedNotice) {
+    return location == AppRoutes.accountSuspended
+        ? null
+        : AppRoutes.accountSuspended;
+  }
+  if (!signedIn && location == AppRoutes.accountSuspended) {
+    return AppRoutes.login;
+  }
   if (!signedIn) {
     final inApp =
         location.startsWith('/customer/') || location.startsWith('/vendor/');
@@ -202,6 +217,7 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
     signedIn: auth.status == AuthStatus.authenticated,
     role: auth.user?.role,
     needsVendorSetup: auth.user?.needsVendorSetup ?? false,
+    suspendedNotice: auth.showSuspendedNotice,
   ),
   routes: [
     GoRoute(
@@ -219,6 +235,19 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               child: const LoginPage(sheetRises: false),
             )
           : _fadeInPage(state, const LoginPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.accountSuspended,
+      pageBuilder: (context, state) => _fadeInPage(
+        state,
+        AccountSuspendedPage(
+          message: auth.signedOutMessage ?? '',
+          onDone: () {
+            auth.dismissSuspendedNotice();
+            context.go(AppRoutes.login);
+          },
+        ),
+      ),
     ),
     GoRoute(
       path: AppRoutes.register,
@@ -335,6 +364,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           _slideInPage<void>(state, const PaymentSettingsPage()),
     ),
     GoRoute(
+      path: AppRoutes.customerProfileFoodPrefs,
+      pageBuilder: (context, state) => _slideInPage<String>(
+        state,
+        FoodPrefsPage(current: state.extra as FoodPrefs?),
+      ),
+    ),
+    GoRoute(
       path: AppRoutes.vendorBusinessEdit,
       pageBuilder: (context, state) => _slideInPage<String>(
         state,
@@ -391,9 +427,9 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       path: AppRoutes.orderDetails,
       pageBuilder: (context, state) => _slideInPage<void>(
         state,
-        OrderDetailsPage(
+        OrderRoutePage(
           orderId: state.pathParameters['id']!,
-          initial: state.extra as Order?,
+          initial: state.extra,
         ),
       ),
     ),

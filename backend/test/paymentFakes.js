@@ -54,6 +54,16 @@ function apply(row, update) {
 function fakeStore({ orders = [], listings = [], records = [], carts = [] } = {}) {
   const pick = (rows, filter) => rows.filter((row) => matches(row, filter));
   mock.method(Order, 'find', async (filter) => pick(orders, filter).map((row) => ({ ...row })));
+  // My Orders' bundles: a checkout's orders at one stall together.
+  mock.method(Order, 'aggregate', async ([first]) => {
+    const groups = new Map();
+    for (const row of pick(orders, first.$match)) {
+      const key = row.checkoutId ? `${row.vendor}:${row.checkoutId}` : `order:${row._id}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ ...row });
+    }
+    return [...groups].map(([_id, rows]) => ({ _id, orders: rows }));
+  });
   mock.method(Order, 'findOne', async (filter) => {
     const found = pick(orders, filter)[0];
     return found ? { ...found } : null;

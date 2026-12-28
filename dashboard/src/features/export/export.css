@@ -1,0 +1,125 @@
+.export-dialog {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.export-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.export-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.export-dialog .status-filter {
+  justify-self: start;
+  margin-bottom: 0;
+}
+
+.export-done {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.page-actions .icon-btn {
+  width: 46px;
+  height: 46px;
+}
+
+.page-actions .export-button {
+  min-height: 46px;
+  padding: 0 18px;
+  border-color: var(--hairline);
+  border-radius: 999px;
+  box-shadow: var(--shadow-card);
+  transition: padding 0.3s var(--ease), gap 0.3s var(--ease), box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.export-button-text {
+  display: inline-block;
+  max-width: 5em;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 0.3s var(--ease), opacity 0.2s var(--ease);
+}
+
+/* The arrow drops into the tray and settles; the icon itself keeps its place beside the text. */
+.export-button .icon-arrow {
+  transform-box: fill-box;
+}
+
+@media (hover: hover) {
+  .page-actions .export-button:not(:disabled):hover .icon-arrow {
+    animation: export-arrow-drop 0.7s var(--ease);
+  }
+}
+
+@keyframes export-arrow-drop {
+  0% { transform: translateY(0); opacity: 1; }
+  40% { transform: translateY(5px); opacity: 0; }
+  41% { transform: translateY(-6px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+/* Phones: Export folds into a round icon like Refresh, so the actions fit beside the title. */
+:root[data-width="phone"] .page-actions {
+  gap: 8px;
+}
+
+:root[data-width="phone"] .page-actions .export-button {
+  gap: 0;
+  padding: 0 13px;
+}
+
+:root[data-width="phone"] .page-actions .export-button-text {
+  max-width: 0;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .export-button .icon-arrow,
+  .export-save,
+  .page-actions .export-button,
+  .export-button-text {
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.export-ready {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--primary-soft);
+  border-radius: var(--radius-md);
+  background: var(--primary-pale);
+  color: var(--primary-deep);
+}
+
+.export-ready-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.export-ready-text {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.export-save {
+  width: 100%;
+  margin-top: 10px;
+  animation: export-save-nudge 1.4s var(--ease) 0.4s 2;
+}
+
+@keyframes export-save-nudge {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(27, 138, 58, 0.45); }
+  60% { box-shadow: 0 0 0 10px rgba(27, 138, 58, 0); }
+}

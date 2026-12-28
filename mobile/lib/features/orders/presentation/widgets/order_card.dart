@@ -5,7 +5,9 @@ import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../domain/order.dart';
+import 'fold_switcher.dart';
 import 'order_status_chip.dart';
+import 'stall_rating_box.dart';
 import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 const String payAtPickupLabel = 'Pay at Pickup';
@@ -98,6 +100,7 @@ class OrderCard extends StatelessWidget {
     this.showPlacedDate = false,
     this.onShowQr,
     this.qrNote,
+    this.onRate,
   });
 
   final Order order;
@@ -108,6 +111,8 @@ class OrderCard extends StatelessWidget {
   final VoidCallback? onShowQr;
   // Says which other cards share this card's QR, e.g. "Same QR as Teh Tarik".
   final String? qrNote;
+  // Opens the stars for a collected order.
+  final VoidCallback? onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +120,14 @@ class OrderCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final placed = order.createdAt;
     final failed = order.paymentFailed;
+    final showsRating =
+        onRate != null &&
+        order.status == 'completed' &&
+        showsStallRating(
+          rating: order.rating,
+          rateUntil: order.rateUntil,
+          now: now,
+        );
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -141,9 +154,36 @@ class OrderCard extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        FoodThumbnail.fill(
-                          category: order.category,
-                          imageUrl: order.imageThumbUrl,
+                        // A cancelled order's photo is greyed, like a sold out
+                        // listing.
+                        Stack(
+                          children: [
+                            FoodThumbnail.fill(
+                              category: order.category,
+                              imageUrl: order.imageThumbUrl,
+                              available: order.status != 'cancelled',
+                            ),
+
+                            // Until rated, a ribbon on the photo asks for the
+                            // stars; it fades away once they're given.
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: AppSpacing.xs,
+                              child: AnimatedSwitcher(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : FoldSwitcher.duration,
+                                child: showsRating && order.rating == null
+                                    ? RateRibbon(
+                                        key: const ValueKey('card-rate'),
+                                        onTap: onRate!,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
@@ -189,6 +229,21 @@ class OrderCard extends StatelessWidget {
                                     order.pickupEnd,
                                   ),
                                 ),
+                              // Folds in once collected, while it can be
+                              // rated: one more line like the others.
+                              FoldSwitcher(
+                                child: showsRating && order.rating != null
+                                    ? CardRatingLine(
+                                        key: const ValueKey(
+                                          'card-rating-shown',
+                                        ),
+                                        rating: order.rating!,
+                                      )
+                                    : const SizedBox(
+                                        key: ValueKey('card-rating-none'),
+                                        width: double.infinity,
+                                      ),
+                              ),
                             ],
                           ),
                         ),

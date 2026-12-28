@@ -468,3 +468,80 @@ test('malformed JSON gets a 400, not a crash', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// Suspended accounts
+function suspend(email, reason = 'Repeated no-shows') {
+  const user = users.get(email);
+  user.status = 'suspended';
+  user.suspendedReasonCode = 'no_shows';
+  user.suspendedReason = reason;
+  return user;
+}
+
+const SUSPENDED = 'This account has been suspended: Repeated no-shows.\n\nIf you think this is a mistake, email support@savespoon.com to appeal.';
+
+test('a suspended account is told why at login, but only with the right password', async () => {
+  await registerAndVerify();
+  suspend(EMAIL);
+  const res = await api('POST', '/login', { email: EMAIL, password: valid.password });
+  assert.equal(res.status, 403);
+  assert.deepEqual(res.body, { error: SUSPENDED, code: 'ACCOUNT_SUSPENDED' });
+
+  const wrong = await api('POST', '/login', { email: EMAIL, password: 'Wrong1234' });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.body.error, 'Incorrect email or password.');
+});
+
+test('a suspended account with an unverified email gets no new code', async () => {
+  await api('POST', '/register', valid);
+  suspend(EMAIL);
+  const sent = emails.length;
+  const res = await api('POST', '/login', { email: EMAIL, password: valid.password });
+  assert.equal(res.body.code, 'ACCOUNT_SUSPENDED');
+  assert.equal(emails.length, sent);
+});
+
+test('a token issued before the suspension stops working at once', async () => {
+  const { body } = await registerAndVerify();
+  suspend(EMAIL, 'Some reason written by an admin.');
+  const res = await api('GET', '/me', undefined, { Authorization: `Bearer ${body.token}` });
+  assert.equal(res.status, 401);
+  assert.equal(res.body.code, 'ACCOUNT_SUSPENDED');
+  assert.equal(
+    res.body.error,
+    'This account has been suspended: Some reason written by an admin.\n\nIf you think this is a mistake, email support@savespoon.com to appeal.'
+  );
+});
+
+test('Google sign-in and email verification refuse a suspended account', async () => {
+  await api('POST', '/google/complete', googleProfile);
+  suspend(EMAIL);
+  const google = await api('POST', '/google', { idToken: 'good' });
+  assert.equal(google.status, 403);
+  assert.equal(google.body.code, 'ACCOUNT_SUSPENDED');
+  assert.equal(google.body.token, undefined);
+
+  const again = await api('POST', '/google/complete', googleProfile);
+  assert.equal(again.body.code, 'ACCOUNT_SUSPENDED');
+
+  users.clear();
+  await api('POST', '/register', valid);
+  suspend(EMAIL);
+  const verified = await api('POST', '/verify-email', { email: EMAIL, code: lastCode() });
+  assert.equal(verified.status, 403);
+  assert.equal(verified.body.token, undefined);
+});
+
+test('an unsuspended account logs in again', async () => {
+  await registerAndVerify();
+  const user = suspend(EMAIL);
+  user.status = 'active';
+  const res = await api('POST', '/login', { email: EMAIL, password: valid.password });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.token);
+});
+
+test('an account saved before suspensions existed counts as active', () => {
+  const user = new User({ name: 'Old', email: 'old@example.com' });
+  assert.equal(user.status, 'active');
+});

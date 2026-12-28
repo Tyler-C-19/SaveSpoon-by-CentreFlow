@@ -92,10 +92,30 @@ const PATHS = {
       <circle cx="8" cy="8" r="1.5" />
     </>
   ),
+  flag: (
+    <>
+      <path d="M5 21V4" />
+      <path d="M5 4h11l-2 4 2 4H5" />
+    </>
+  ),
   bag: (
     <>
       <path d="M5 8h14l-1 13H6z" />
       <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+    </>
+  ),
+  gavel: (
+    <>
+      <path d="m13 3 7 7-4 4-7-7z" />
+      <path d="m11 12-7 7" />
+      <path d="M14 21h7" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m21 16-5-5-9 9" />
     </>
   ),
   receipt: (
@@ -165,6 +185,15 @@ const PATHS = {
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
       <path d="M3 3v5h5" />
       <path d="M12 7v5l3 2" />
+    </>
+  ),
+  download: (
+    <>
+      <g className="icon-arrow">
+        <path d="M12 4v11" />
+        <path d="M7 10l5 5 5-5" />
+      </g>
+      <path d="M5 20h14" />
     </>
   ),
 }

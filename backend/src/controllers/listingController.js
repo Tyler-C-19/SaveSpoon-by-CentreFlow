@@ -12,10 +12,14 @@ const {
   stockChangeError,
   availabilityError,
   relistError,
+  repeatError,
+  repeatFrom,
 } = require('../validators/listingValidators');
 const SalesRecord = require('../models/SalesRecord');
 const Favourite = require('../models/Favourite');
 const { parseFilters, filterMatch, withDistance } = require('../validators/searchFilters');
+const { otherWordsFor } = require('../services/foodWords');
+const { createSmartSearch } = require('../services/smartSearchService');
 const { createUsageLimiter } = require('../services/usageLimiter');
 const { normaliseAllergens, LOW_STOCK_LIMIT } = require('../models/listingOptions');
 const { NO_PROFILE } = require('./vendorController');
@@ -25,8 +29,15 @@ const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
 const { groupByStall } = require('../services/stallMapService');
 const sales = require('../services/salesInsightsService');
+const repeats = require('../services/listingRepeatService');
+const { stallRating } = require('../services/ratingService');
+const { onSaleFilter } = require('../services/onSale');
+const { removedBody, isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
+const { scoreStages, fitsPrefsMatch } = require('../services/foodScore');
+const recommendations = require('../services/recommendationService');
 
 const suggestionLimiter = createUsageLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
+const smartSearch = createSmartSearch();
 
 const PAGE_SIZE = 20;
 const RUNNING_OUT_SIZE = 6;
@@ -38,6 +49,12 @@ const BEST_SELLERS_SIZE = 3;
 const FAVOURITES_STRIP_SIZE = 6;
 const TOP_RESULTS = 3;
 const SEARCH_MAX_LENGTH = 50;
+const SENTENCE_MAX_LENGTH = 100;
+const STALLS_ROW_SIZE = 3;
+const FOR_YOU_SIZE = 6;
+const SAVED_TODAY_SIZE = 6;
+// Fewer than this and the saved-today strip is left out.
+const SAVED_TODAY_MIN = 3;
 const PAGE_PATTERN = /^[1-9]\d{0,4}$/;
 // More than any campus has on sale at once.
 const MAP_LISTING_LIMIT = 500;
@@ -48,7 +65,7 @@ const SEARCH_POINTS = { titleWordStart: 10, titleInside: 6, stall: 4, address: 4
 const STALL_WORD_MIN = 3;
 
 const availableMatch = (now, stock = { $gt: 0 }) => ({
-  $match: { status: 'active', quantityAvailable: stock, pickupEnd: { $gt: now } },
+  $match: onSaleFilter(now, stock),
 });
 
 const withStall = [
@@ -99,7 +116,8 @@ const withSaving = {
 };
 
 const SORT_ORDERS = {
-  best: { _score: -1, ...NEWEST_FIRST },
+  best: { _score: -1, _foodScore: -1, ...NEWEST_FIRST },
+  recommended: { _foodScore: -1, ...NEWEST_FIRST },
   newest: NEWEST_FIRST,
   price_asc: { discountedPrice: 1, ...NEWEST_FIRST },
   price_desc: { discountedPrice: -1, ...NEWEST_FIRST },
@@ -140,19 +158,22 @@ const pointsIf = (condition, points) => ({ $cond: [condition, points, 0] });
 
 function wordScore(word) {
   const safe = escapeRegex(word);
+  const others = otherWordsFor(word).map(escapeRegex);
+  // The same food in the other language, as a whole word; it scores like a match inside a word.
+  const other = others.length ? `|(^|${NOT_WORD})(${others.join('|')})($|${NOT_WORD})` : '';
   return {
     $add: [
       {
         $cond: [
           matches('$title', `(^|${NOT_WORD})${safe}`),
           SEARCH_POINTS.titleWordStart,
-          pointsIf(matches('$title', safe), SEARCH_POINTS.titleInside),
+          pointsIf(matches('$title', `${safe}${other}`), SEARCH_POINTS.titleInside),
         ],
       },
       pointsIf(matches('$vendorProfile.stallName', safe), SEARCH_POINTS.stall),
       pointsIf(matches('$vendorProfile.address', safe), SEARCH_POINTS.address),
-      pointsIf(matches('$category', safe), SEARCH_POINTS.category),
-      pointsIf(matches('$description', `(^|${NOT_WORD})${safe}($|${NOT_WORD})`), SEARCH_POINTS.description),
+      pointsIf(matches('$category', `${safe}${other}`), SEARCH_POINTS.category),
+      pointsIf(matches('$description', `(^|${NOT_WORD})${safe}($|${NOT_WORD})${other}`), SEARCH_POINTS.description),
     ],
   };
 }
@@ -203,38 +224,110 @@ async function otherStalls(now, search, firstPage) {
   ]);
 }
 
-async function search(req, res) {
-  const { q, page = '1' } = req.query;
-  if (typeof page !== 'string' || !PAGE_PATTERN.test(page)) {
-    return res.status(400).json({ error: 'Page must be a whole number.' });
+// Works out each listing's distance when it is sorted or limited by it, and drops food too far away.
+function distanceStages(filters, sorted = false) {
+  if (!sorted && filters.within === null) return [];
+  return [
+    withDistance(filters.near),
+    ...(filters.within === null ? [] : [{ $match: { _distance: { $lte: filters.within } } }]),
+  ];
+}
+
+// The filters' listing conditions, plus those that need the customer's favourites or the stalls' settings.
+async function searchMatch(filters, user, now) {
+  const match = filterMatch(filters, now);
+  if (filters.favourites) {
+    match._id = { $in: await Favourite.distinct('listing', { customer: user._id }) };
   }
-  const filters = parseFilters(req.query);
-  if (filters.error) return res.status(400).json({ error: filters.error });
+  if (filters.takesCard) {
+    match.vendor = { $in: await Vendor.distinct('_id', { acceptsCard: true }) };
+  }
+  return match;
+}
+
+// Up to 3 stalls with food on sale whose name has a search word, most words matched first.
+async function namedStalls(now, words, match) {
+  const stallWords = words.filter((word) => word.length >= STALL_WORD_MIN);
+  if (!stallWords.length) return [];
+  const found = await Listing.aggregate([
+    { $match: { ...availableMatch(now).$match, ...match } },
+    ...withStall,
+    {
+      $addFields: {
+        _nameWords: { $add: stallWords.map((word) => pointsIf(matches('$vendorProfile.stallName', escapeRegex(word)), 1)) },
+      },
+    },
+    { $match: { _nameWords: { $gt: 0 } } },
+    withListedAt,
+    { $sort: NEWEST_FIRST },
+    {
+      $project: {
+        ...searchFields.$project,
+        _nameWords: 1,
+        _stall: '$vendor',
+        _verified: { $eq: ['$vendorProfile.verificationStatus', 'verified'] },
+        _stallPhoto: { $arrayElemAt: ['$vendorProfile.photos.thumbUrl', 0] },
+      },
+    },
+    {
+      $group: {
+        _id: '$_stall',
+        nameWords: { $max: '$_nameWords' },
+        itemsOnSale: { $sum: 1 },
+        listing: { $first: '$$ROOT' },
+      },
+    },
+    { $sort: { nameWords: -1, 'listing.stallName': 1, _id: 1 } },
+    { $limit: STALLS_ROW_SIZE },
+  ]);
+  return found.map(({ itemsOnSale, listing }) => {
+    const { _nameWords, _stall, _verified, _stallPhoto, ...item } = listing;
+    return {
+      stallName: item.stallName,
+      verified: _verified === true,
+      photoUrl: _stallPhoto ?? item.imageThumbUrl ?? null,
+      itemsOnSale,
+      listing: item,
+    };
+  });
+}
+
+const cleanLength = (q) => (typeof q === 'string' ? q.trim().replace(/\s+/g, ' ').length : 0);
+
+async function runSearch(user, query) {
+  const { q, page = '1' } = query;
+  if (typeof page !== 'string' || !PAGE_PATTERN.test(page)) {
+    return { status: 400, body: { error: 'Page must be a whole number.' } };
+  }
+  const filters = parseFilters(query);
+  if (filters.error) return { status: 400, body: { error: filters.error } };
 
   // The keyword is optional once a filter or sort is chosen.
   const hasKeyword = q !== undefined;
   if (hasKeyword || (!filters.filtered && !filters.sort)) {
-    const length = typeof q === 'string' ? q.trim().replace(/\s+/g, ' ').length : 0;
+    const length = cleanLength(q);
     if (length < 1 || length > SEARCH_MAX_LENGTH) {
-      return res.status(400).json({ error: `Enter 1 to ${SEARCH_MAX_LENGTH} characters to search.` });
+      return { status: 400, body: { error: `Enter 1 to ${SEARCH_MAX_LENGTH} characters to search.` } };
     }
   }
   if (filters.sort === 'best' && !hasKeyword) {
-    return res.status(400).json({ error: 'Best Match needs a keyword.' });
+    return { status: 400, body: { error: 'Best Match needs a keyword.' } };
   }
 
+  await repeats.relistAllDue();
   const now = new Date();
-  const match = filterMatch(filters, now);
-  if (filters.favourites) {
-    match._id = { $in: await Favourite.distinct('listing', { customer: req.user._id }) };
-  }
-  const sort = filters.sort ?? (hasKeyword ? 'best' : 'newest');
+  const match = await searchMatch(filters, user, now);
+  const sort = filters.sort ?? (hasKeyword ? 'best' : 'recommended');
   const words = hasKeyword ? searchWords(q) : null;
+  // Best Match breaks ties by the score's food-saving points; Recommended also uses the customer's own.
+  const scored = sort === 'best' || sort === 'recommended';
+  const context = sort === 'recommended' ? await recommendations.scoreContext(user, { now }) : null;
   const found = await Listing.aggregate([
     ...(words ? searchStages(now, words, match) : [{ $match: { ...availableMatch(now).$match, ...match } }, ...withStall]),
     withListedAt,
     ...(sort === 'saving' ? [withSaving] : []),
-    ...(sort === 'nearest' ? [withDistance(filters.near)] : []),
+    ...distanceStages(filters, sort === 'nearest' || (scored && filters.near !== null)),
+    ...(scored ? scoreStages({ now, near: filters.near, context }) : []),
     { $sort: SORT_ORDERS[sort] },
     { $skip: (Number(page) - 1) * PAGE_SIZE },
     { $limit: PAGE_SIZE + 1 },
@@ -245,8 +338,32 @@ async function search(req, res) {
   if (page === '1') {
     const plain = words && !filters.filtered && sort === 'best';
     body.otherStalls = plain ? await otherStalls(now, words, listings) : [];
+    body.stalls = words && listings.length ? await namedStalls(now, words.words, match) : [];
   }
-  return res.json(body);
+  return { status: 200, body };
+}
+
+async function search(req, res) {
+  const { status, body } = await runSearch(req.user, req.query);
+  return res.status(status).json(body);
+}
+
+// Turns a sentence into Search filters, then runs the first page of that search unless results=0.
+async function searchSentence(req, res) {
+  const { q, lat, lng } = req.query;
+  const length = cleanLength(q);
+  if (length < 1 || length > SENTENCE_MAX_LENGTH) {
+    return res.status(400).json({ error: `Enter 1 to ${SENTENCE_MAX_LENGTH} characters to search.` });
+  }
+  const location = parseFilters({ lat, lng });
+  if (location.error) return res.status(400).json({ error: location.error });
+
+  const text = q.trim().replace(/\s+/g, ' ');
+  const { query, understood } = await smartSearch.understand(text, { userId: req.user.id, here: location.near });
+  if (req.query.results === '0') return res.json({ understood });
+  const { status, body } = await runSearch(req.user, query);
+  if (status !== 200) return res.status(status).json(body);
+  return res.json({ understood, ...body });
 }
 
 // Stalls with food on sale now, one per map marker. Takes the same keyword and filters as search.
@@ -262,14 +379,13 @@ async function getMap(req, res) {
     }
   }
 
+  await repeats.relistAllDue();
   const now = new Date();
-  const match = filterMatch(filters, now);
-  if (filters.favourites) {
-    match._id = { $in: await Favourite.distinct('listing', { customer: req.user._id }) };
-  }
+  const match = await searchMatch(filters, req.user, now);
   const words = hasKeyword ? searchWords(q) : null;
   const found = await Listing.aggregate([
     ...(words ? searchStages(now, words, match) : [{ $match: { ...availableMatch(now).$match, ...match } }, ...withStall]),
+    ...distanceStages(filters),
     withListedAt,
     { $sort: NEWEST_FIRST },
     { $limit: MAP_LISTING_LIMIT },
@@ -283,6 +399,7 @@ async function getFavourites(req, res) {
   const saved = await Favourite.find({ customer: req.user._id }).sort({ createdAt: -1, _id: -1 }).select('listing');
   const ids = saved.map((item) => item.listing);
   if (!ids.length) return res.json({ listings: [], hasMore: false });
+  await repeats.relistAllDue();
 
   const found = await Listing.aggregate([
     { $match: { ...availableMatch(new Date()).$match, _id: { $in: ids } } },
@@ -303,6 +420,7 @@ async function getAvailable(req, res) {
     return res.status(400).json({ error: 'Page must be a whole number.' });
   }
 
+  await repeats.relistAllDue();
   const found = await Listing.aggregate(
     availablePipeline({
       now: new Date(),
@@ -314,19 +432,72 @@ async function getAvailable(req, res) {
   return res.json({ listings: found.slice(0, PAGE_SIZE), hasMore: found.length > PAGE_SIZE });
 }
 
+const runningOutPipeline = (now) => availablePipeline({
+  now,
+  stock: { $gt: 0, $lte: LOW_STOCK_LIMIT },
+  sort: { quantityAvailable: 1, pickupEnd: 1, _id: 1 },
+  limit: RUNNING_OUT_SIZE,
+});
+
 async function getRunningOut(req, res) {
-  const listings = await Listing.aggregate(
-    availablePipeline({
-      now: new Date(),
-      stock: { $gt: 0, $lte: LOW_STOCK_LIMIT },
-      sort: { quantityAvailable: 1, pickupEnd: 1, _id: 1 },
-      limit: RUNNING_OUT_SIZE,
-    })
-  );
+  await repeats.relistAllDue();
+  const listings = await Listing.aggregate(runningOutPipeline(new Date()));
   return res.json({ listings });
 }
 
+const recommendedFields = { $project: { ...searchFields.$project, _savedToday: 1 } };
+
+// For You: the food that scores highest for this customer, leaving out food that goes against their
+// preferences and food already in Running Out Soon. Saved today: food still on sale that saved the most
+// meals today.
+async function getRecommendations(req, res) {
+  await repeats.relistAllDue();
+  const location = parseFilters({ lat: req.query.lat, lng: req.query.lng });
+  if (location.error) return res.status(400).json({ error: location.error });
+  const near = location.near;
+  const now = new Date();
+
+  const [context, runningOut, saved] = await Promise.all([
+    recommendations.scoreContext(req.user, { now, refreshTaste: true }),
+    Listing.aggregate(runningOutPipeline(now)),
+    recommendations.savedToday(now),
+  ]);
+  const scored = (extraMatch) => [
+    { $match: { ...availableMatch(now).$match, ...extraMatch } },
+    ...withStall,
+    withListedAt,
+    ...(near ? [withDistance(near)] : []),
+    ...scoreStages({ now, near, context }),
+  ];
+
+  const [forYou, mostSaved] = await Promise.all([
+    Listing.aggregate([
+      ...scored({ ...fitsPrefsMatch(context.prefs), _id: { $nin: runningOut.map((item) => item._id) } }),
+      { $sort: { _foodScore: -1, ...NEWEST_FIRST } },
+      { $limit: FOR_YOU_SIZE },
+      recommendedFields,
+    ]),
+    saved.ids.length >= SAVED_TODAY_MIN
+      ? Listing.aggregate([
+        ...scored({ _id: { $in: saved.ids } }),
+        { $addFields: { _savedToday: { $arrayElemAt: [saved.counts, { $indexOfArray: [saved.ids, '$_id'] }] } } },
+        { $sort: { _savedToday: -1, _foodScore: -1, ...NEWEST_FIRST } },
+        { $limit: SAVED_TODAY_SIZE },
+        recommendedFields,
+      ])
+      : [],
+  ]);
+
+  return res.json({
+    forYou: forYou.map(({ _savedToday, ...listing }) => listing),
+    savedMostToday: mostSaved.length >= SAVED_TODAY_MIN
+      ? mostSaved.map(({ _savedToday, ...listing }) => ({ ...listing, savedToday: _savedToday }))
+      : [],
+  });
+}
+
 async function getDetails(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -334,7 +505,7 @@ async function getDetails(req, res) {
   }
 
   const {
-    vendor: vendorId, location, imageId, imageOriginalUrl, imageWidth, imageHeight, imageCrop, ...details
+    vendor: vendorId, location, imageId, imageOriginalUrl, imageWidth, imageHeight, imageCrop, repeat, ...details
   } = listing.toObject();
   return res.json({
     listing: {
@@ -350,6 +521,7 @@ async function getDetails(req, res) {
 }
 
 async function getVendorInfo(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -388,6 +560,7 @@ const publicStall = (vendor, owner) => ({
   location: vendor.location?.coordinates,
   placeId: vendor.placeId,
   photos: stallPhotos.publicPhotos(vendor),
+  ...stallRating(vendor),
 });
 
 // The items on sale that sold most in the last 30 days (sales records plus each listing's
@@ -401,6 +574,7 @@ const bestSellersOf = (listings, soldByItem) => listings
 
 // The stall page: the stall of the given listing, its photos and everything it has on sale.
 async function getStall(req, res) {
+  await repeats.relistAllDue();
   const { listing, vendor } = await findLiveListing(req.params.id);
   if (!listing || unavailableProblem(listing)?.code === LISTING_GONE) {
     const { status, ...problem } = GONE;
@@ -424,6 +598,7 @@ async function getStall(req, res) {
 }
 
 async function createListing(req, res) {
+  if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('add listings'));
   const invalid = listingError(req.body);
   if (invalid) return res.status(400).json({ error: invalid });
 
@@ -451,6 +626,7 @@ async function createListing(req, res) {
     pickupStart: new Date(req.body.pickupStart),
     pickupEnd: new Date(req.body.pickupEnd),
     ...normaliseAllergens(req.body.allergens, req.body.otherAllergens),
+    repeat: repeatFrom(req.body.repeat),
     location: { type: 'Point', coordinates: vendor.location.coordinates },
   });
   return res.status(201).json({ listing });
@@ -460,6 +636,7 @@ async function getMine(req, res) {
   const vendor = await Vendor.findOne({ user: req.user._id });
   if (!vendor) return res.status(404).json(NO_PROFILE);
 
+  await repeats.relistDue({ vendor: vendor._id });
   const listings = await Listing.find({ vendor: vendor._id }).sort({ createdAt: -1 });
   const listedTime = (item) => new Date(item.listedAt ?? item.createdAt ?? 0).getTime();
   listings.sort((a, b) => listedTime(b) - listedTime(a));
@@ -469,6 +646,8 @@ async function getMine(req, res) {
 const LISTING_NOT_FOUND = { code: 'LISTING_NOT_FOUND', error: 'Listing not found.' };
 const PICKUP_OVER = { code: 'PICKUP_ENDED', error: 'Pickup has ended.' };
 const EDITABLE_STATUSES = ['active', 'paused'];
+// Why a listing can't be changed: an admin removed it, or its pickup is over.
+const closedBody = (listing) => (listing?.status === 'removed' ? removedBody(listing) : PICKUP_OVER);
 
 // The vendor and their own listing, or null (after replying) when either is missing.
 async function findOwnListing(req, res) {
@@ -497,8 +676,11 @@ async function pastSoldFor(listingId) {
 }
 
 async function getMineOne(req, res) {
-  const found = await findOwnListing(req, res);
+  let found = await findOwnListing(req, res);
   if (!found) return undefined;
+  if (await repeats.relistDue({ _id: found.listing._id })) {
+    found = { ...found, listing: (await Listing.findById(found.listing._id)) ?? found.listing };
+  }
   const [pastSold, activeOrderCount] = await Promise.all([
     pastSoldFor(found.listing._id),
     countActiveOrders({ listing: found.listing._id }),
@@ -545,7 +727,7 @@ async function updateStock(req, res) {
   const current = await Listing.findById(listing._id);
   if (!current) return res.status(404).json(LISTING_NOT_FOUND);
   if (current.pickupEnd <= now || !EDITABLE_STATUSES.includes(current.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(current));
   }
   return res.status(409).json(stockChanged(expectedQuantity, current.quantityAvailable));
 }
@@ -562,7 +744,7 @@ async function updateAvailability(req, res) {
     { $set: { status: req.body.paused ? 'paused' : 'active' } },
     { returnDocument: 'after' }
   );
-  if (!updated) return res.status(409).json(PICKUP_OVER);
+  if (!updated) return res.status(409).json(closedBody(listing));
   if (listing.status === 'paused' && updated.status === 'active') {
     notifications.inBackground(() => notifications.favouriteBack(updated, vendor, 'relisted'));
   }
@@ -571,26 +753,6 @@ async function updateAvailability(req, res) {
 
 const PICKUP_STILL_OPEN = { code: 'PICKUP_NOT_ENDED', error: 'You can relist this once pickup has ended.' };
 const ALREADY_RELISTED = { code: 'ALREADY_RELISTED', error: 'This item has already been relisted.' };
-
-function salesRecordFrom(listing, vendor) {
-  const sold = listing.soldCount ?? 0;
-  const leftover = Math.max(listing.quantityAvailable, 0);
-  return {
-    listing: listing._id,
-    vendor: vendor._id,
-    stallName: vendor.stallName,
-    pickupAddress: vendor.address,
-    itemName: listing.title,
-    category: listing.category,
-    originalPrice: listing.originalPrice,
-    discountedPrice: listing.discountedPrice,
-    pickupStart: listing.pickupStart,
-    pickupEnd: listing.pickupEnd,
-    stockOffered: sold + leftover,
-    sold,
-    leftover,
-  };
-}
 
 // Saves the finished round as a sales record, then puts the same listing back on sale.
 async function relist(req, res) {
@@ -601,47 +763,32 @@ async function relist(req, res) {
   const found = await findOwnListing(req, res);
   if (!found) return undefined;
   const { listing, vendor } = found;
+  if (listing.status === 'removed') return res.status(409).json(removedBody(listing));
   if (listing.pickupEnd > now) return res.status(409).json(PICKUP_STILL_OPEN);
 
-  // Matching the old pickup end means two relists of the same round can't both succeed.
-  const before = await Listing.findOneAndUpdate(
-    { _id: listing._id, pickupEnd: listing.pickupEnd },
-    {
-      $set: {
-        quantityAvailable: req.body.quantityAvailable,
-        pickupStart: new Date(req.body.pickupStart),
-        pickupEnd: new Date(req.body.pickupEnd),
-        soldCount: 0,
-        status: req.body.paused === true ? 'paused' : 'active',
-        listedAt: now,
-      },
-    },
-    { returnDocument: 'before' }
-  );
-  if (!before) return res.status(409).json(ALREADY_RELISTED);
-
-  try {
-    await SalesRecord.create(salesRecordFrom(before, vendor));
-  } catch (err) {
-    await Listing.updateOne(
-      { _id: before._id, listedAt: now },
-      {
-        $set: {
-          quantityAvailable: before.quantityAvailable,
-          pickupStart: before.pickupStart,
-          pickupEnd: before.pickupEnd,
-          soldCount: before.soldCount,
-          status: before.status,
-          listedAt: before.listedAt ?? before.createdAt,
-        },
-      }
-    );
-    throw err;
-  }
-
-  const relisted = await Listing.findById(listing._id);
-  if (relisted) notifications.inBackground(() => notifications.favouriteBack(relisted, vendor, 'relisted'));
+  const relisted = await repeats.relistRound(listing, vendor, req.body, now);
+  if (!relisted) return res.status(409).json(ALREADY_RELISTED);
   return res.json({ listing: relisted, pastSold: await pastSoldFor(listing._id) });
+}
+
+// Turns repeating on or changes it, or turns it off with no days. A round already due goes on sale now.
+async function setRepeat(req, res) {
+  const invalid = repeatError(req.body);
+  if (invalid) return res.status(400).json({ error: invalid });
+
+  const found = await findOwnListing(req, res);
+  if (!found) return undefined;
+  const repeat = repeatFrom(req.body);
+  const updated = await Listing.findOneAndUpdate(
+    { _id: found.listing._id },
+    repeat ? { $set: { repeat } } : { $unset: { repeat: '' } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) return res.status(404).json(LISTING_NOT_FOUND);
+  if (repeat && (await repeats.relistDue({ _id: updated._id }))) {
+    return res.json({ listing: (await Listing.findById(updated._id)) ?? updated });
+  }
+  return res.json({ listing: updated });
 }
 
 const PICKUP_LOCKED = { code: 'PICKUP_LOCKED', error: "Pickup time can't change while you have active orders." };
@@ -653,7 +800,7 @@ async function updateListing(req, res) {
   const { listing, vendor } = found;
   const now = new Date();
   if (listing.pickupEnd <= now || !EDITABLE_STATUSES.includes(listing.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(listing));
   }
 
   const invalid = listingEditError(req.body, now);
@@ -714,14 +861,14 @@ async function updateListing(req, res) {
   const current = await Listing.findById(listing._id);
   if (!current) return res.status(404).json(LISTING_NOT_FOUND);
   if (current.pickupEnd <= now || !EDITABLE_STATUSES.includes(current.status)) {
-    return res.status(409).json(PICKUP_OVER);
+    return res.status(409).json(closedBody(current));
   }
   return res.status(409).json(stockChanged(expectedQuantity, current.quantityAvailable));
 }
 
 // The current round up to now, kept when the listing is deleted.
 function deletionRecordFrom(listing, vendor, now) {
-  const record = salesRecordFrom(listing, vendor);
+  const record = repeats.salesRecordFrom(listing, vendor);
   const pickupEnd = listing.pickupEnd < now ? listing.pickupEnd : now;
   return {
     ...record,
@@ -792,8 +939,10 @@ module.exports = {
   createListing,
   getAvailable,
   getRunningOut,
+  getRecommendations,
   getFavourites,
   search,
+  searchSentence,
   getMap,
   getDetails,
   getVendorInfo,
@@ -803,10 +952,12 @@ module.exports = {
   updateStock,
   updateAvailability,
   relist,
+  setRepeat,
   updateListing,
   deleteListing,
   suggestAllergens,
   findOwnListing,
   EDITABLE_STATUSES,
   PICKUP_OVER,
+  closedBody,
 };

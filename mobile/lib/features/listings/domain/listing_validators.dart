@@ -7,15 +7,19 @@ abstract final class ListingValidators {
     unicode: true,
   );
 
+  static const int titleMax = 50;
+  static const int descriptionMax = 200;
+
   static String? title(String? value) {
     final length = value?.trim().length ?? 0;
-    return length < 2 || length > 80
-        ? 'Item name must be 2 to 80 characters.'
+    return length < 2 || length > titleMax
+        ? 'Item name must be 2 to $titleMax characters.'
         : null;
   }
 
-  static String? description(String? value) => (value?.trim().length ?? 0) > 500
-      ? 'Description must be 500 characters or fewer.'
+  static String? description(String? value) =>
+      (value?.trim().length ?? 0) > descriptionMax
+      ? 'Description must be $descriptionMax characters or fewer.'
       : null;
 
   static double? _price(String? value) {

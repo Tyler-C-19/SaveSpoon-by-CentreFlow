@@ -80,10 +80,15 @@ class _Server {
   List<Map<String, dynamic>> results = [_listing()];
   bool hasMore = false;
   final List<Uri> searches = [];
+  final List<Uri> maps = [];
 
   Future<http.Response> handle(http.Request request) async {
     if (request.url.path == '/api/favourites/ids') {
       return jsonResponse({'listingIds': []});
+    }
+    if (request.url.path == '/api/listings/map') {
+      maps.add(request.url);
+      return jsonResponse({'stalls': []});
     }
     searches.add(request.url);
     final firstPage = request.url.queryParameters['page'] == '1';
@@ -206,10 +211,74 @@ void main() {
       expect(filters.forKeyword(hasKeyword: false).sort, isNull);
       expect(
         filters.forKeyword(hasKeyword: false).sortFor(hasKeyword: false),
-        SearchSort.newest,
+        SearchSort.recommended,
       );
       expect(filters.forKeyword(hasKeyword: true), filters);
     });
+  });
+
+  testWidgets('without a keyword For You comes first and is the default', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    await _openSheet(tester);
+
+    final sorts = [
+      for (final chip in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+        (chip.key! as ValueKey<String>).value,
+    ];
+    expect(sorts.first, 'sort-recommended');
+    expect(sorts, isNot(contains('sort-best')));
+    for (final chip in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip))) {
+      expect(chip.showCheckmark, isFalse);
+    }
+
+    await _tapInSheet(tester, 'filter-category-Rice');
+    await _tapInSheet(tester, 'sort-newest');
+    await _tapInSheet(tester, 'filter-apply');
+    expect(server.searches.last.queryParameters['sort'], 'newest');
+
+    await _openSheet(tester);
+    await _tapInSheet(tester, 'sort-recommended');
+    await _tapInSheet(tester, 'filter-apply');
+    expect(server.searches.last.queryParameters.containsKey('sort'), isFalse);
+    expect(find.text('For You'), findsOneWidget);
+  });
+
+  testWidgets('options sit in even columns, with no ticks', (tester) async {
+    await _pump(tester, _Server());
+    await _openSheet(tester);
+
+    Set<double> widths(String prefix) => {
+      for (final element
+          in find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget.key is ValueKey<String> &&
+                    (widget.key! as ValueKey<String>).value.startsWith(prefix),
+              )
+              .evaluate())
+        (element.renderObject! as RenderBox).size.width,
+    };
+    for (final prefix in ['sort-', 'filter-category-', 'filter-avoid-']) {
+      expect(widths(prefix), hasLength(1), reason: prefix);
+    }
+    final sort = widths('sort-').single;
+    expect(widths('filter-category-').single, lessThan(sort));
+    for (final key in [
+      'filter-halal',
+      'filter-open-now',
+      'filter-takes-card',
+    ]) {
+      expect(tester.getSize(find.byKey(ValueKey(key))).width, sort);
+    }
+
+    await _tapInSheet(tester, 'filter-category-Rice');
+    await _tapInSheet(tester, 'filter-halal');
+    for (final chip in tester.widgetList<FilterChip>(find.byType(FilterChip))) {
+      expect(chip.showCheckmark, isFalse);
+    }
   });
 
   testWidgets('Apply stays off until something changes, and back again', (
@@ -248,7 +317,7 @@ void main() {
       'page': '1',
     });
     expect(find.byType(SearchResultRow), findsOneWidget);
-    expect(find.text('Newest'), findsOneWidget);
+    expect(find.text('For You'), findsOneWidget);
     expect(_key('active-filter-category-Rice'), findsOneWidget);
     expect(_key('active-filter-avoid-egg'), findsOneWidget);
     expect(find.text('Avoid Egg'), findsOneWidget);
@@ -317,7 +386,10 @@ void main() {
 
       await _openSheet(tester);
       expect(_key('sort-best'), findsNothing);
-      expect(tester.widget<ChoiceChip>(_key('sort-newest')).selected, isTrue);
+      expect(
+        tester.widget<ChoiceChip>(_key('sort-recommended')).selected,
+        isTrue,
+      );
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 

@@ -47,6 +47,8 @@ class SalesSummary {
     this.orders = 0,
     this.collected = 0,
     this.bestSellers = const [],
+    this.ratingAverage,
+    this.ratingCount = 0,
   });
 
   factory SalesSummary.fromJson(
@@ -65,9 +67,14 @@ class SalesSummary {
       for (final item in json['bestSellers'] as List? ?? const [])
         BestSeller.fromJson(item as Map<String, dynamic>),
     ],
+    ratingAverage: (json['ratingAverage'] as num?)?.toDouble(),
+    ratingCount: _int(json['ratingCount']),
   );
 
   final SalesPeriod period;
+  // The stall's own rating from customers: only the average and count.
+  final double? ratingAverage;
+  final int ratingCount;
   final String stallName;
   // Items ordered and not cancelled, collected ones included.
   final int itemsSold;

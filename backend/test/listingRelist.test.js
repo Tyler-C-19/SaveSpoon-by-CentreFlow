@@ -12,7 +12,7 @@ const SalesRecord = require('../src/models/SalesRecord');
 const Order = require('../src/models/Order');
 const { signToken } = require('../src/services/tokenService');
 const { relistError } = require('../src/validators/listingValidators');
-const { call } = require('./testServer');
+const { call, malaysiaAt, tomorrowAt } = require('./testServer');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
 const inHours = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000);
@@ -43,8 +43,8 @@ const makeListing = (overrides = {}) => new Listing({
 
 const newRound = () => ({
   quantityAvailable: 15,
-  pickupStart: inHours(1).toISOString(),
-  pickupEnd: inHours(3).toISOString(),
+  pickupStart: tomorrowAt(17).toISOString(),
+  pickupEnd: tomorrowAt(19).toISOString(),
 });
 
 beforeEach(() => mock.restoreAll());
@@ -185,7 +185,7 @@ test('invalid relist input saves nothing', async () => {
     { ...newRound(), quantityAvailable: 0 },
     { ...newRound(), quantityAvailable: 1000 },
     { ...newRound(), pickupEnd: inHours(-1).toISOString() },
-    { ...newRound(), pickupEnd: inHours(30).toISOString() },
+    { pickupStart: malaysiaAt(2, 17).toISOString(), pickupEnd: malaysiaAt(2, 19).toISOString() },
     { ...newRound(), paused: 'yes' },
     { quantityAvailable: 5 },
   ]) {

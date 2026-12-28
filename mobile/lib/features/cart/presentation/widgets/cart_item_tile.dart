@@ -13,6 +13,7 @@ class CartItemTile extends StatelessWidget {
     required this.item,
     required this.onQuantityChanged,
     required this.onRemove,
+    this.maxQuantity,
   });
 
   static const double thumbnailSize = 72;
@@ -20,6 +21,8 @@ class CartItemTile extends StatelessWidget {
   final CartItem item;
   final ValueChanged<int>? onQuantityChanged;
   final VoidCallback? onRemove;
+  // The cart's room for this item; the stock left caps it too.
+  final int? maxQuantity;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +111,10 @@ class CartItemTile extends StatelessWidget {
               children: [
                 QuantityStepper(
                   value: item.quantity,
-                  max: item.stockLeft ?? item.quantity,
+                  max: [
+                    item.stockLeft ?? item.quantity,
+                    ?maxQuantity,
+                  ].reduce((a, b) => a < b ? a : b),
                   onChanged: onQuantityChanged,
                 ),
                 const SizedBox(width: AppSpacing.sm),

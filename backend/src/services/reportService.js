@@ -5,6 +5,7 @@ const Vendor = require('../models/Vendor');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const photoService = require('./photoService');
+const ReportSummary = require('../models/ReportSummary');
 const {
   REPORT_TYPES, REASONS, TYPE_LABELS, REPORTER_ROLE, DETAILS_MAX, DAILY_LIMIT, DAY_MS,
 } = require('../models/reportOptions');
@@ -187,7 +188,7 @@ async function createReport(user, input = {}, now = Date.now()) {
 }
 
 // Account deletion keeps the reports: the reporter's name stays, marked as a deleted account,
-// and reports about the deleted stall or customer stay open, marked the same way.
+// and reports about the deleted stall or customer stay open, marked the same way. Their AI summary goes.
 async function markAccountDeleted({ userId, vendorId }, at = new Date()) {
   await Report.updateMany(
     { reporter: userId, reporterDeletedAt: { $exists: false } },
@@ -196,6 +197,9 @@ async function markAccountDeleted({ userId, vendorId }, at = new Date()) {
   const about = [{ type: 'user', customer: userId }];
   if (vendorId) about.push({ vendor: vendorId });
   await Report.updateMany({ $or: about, targetDeletedAt: { $exists: false } }, { $set: { targetDeletedAt: at } });
+  const summaries = [{ kind: 'customer', target: userId }];
+  if (vendorId) summaries.push({ kind: 'stall', target: vendorId });
+  await ReportSummary.deleteMany({ $or: summaries });
 }
 
 module.exports = { createReport, customerNameFor, markAccountDeleted, sentMessage, EVIDENCE_FOLDER };

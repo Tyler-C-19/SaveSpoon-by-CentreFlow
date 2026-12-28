@@ -11,6 +11,7 @@ const Listing = require('../src/models/Listing');
 const Vendor = require('../src/models/Vendor');
 const Order = require('../src/models/Order');
 const { signToken } = require('../src/services/tokenService');
+const { tomorrowAt } = require('./testServer');
 const { sampleListings } = require('../seed/sampleListings');
 const { sampleOrders, sampleCart, SAMPLE_ORDERS } = require('../seed/sampleOrders');
 
@@ -342,8 +343,8 @@ test('a client cannot set soldCount when creating a listing', async () => {
     discountedPrice: 4.5,
     quantityAvailable: 5,
     soldCount: 99,
-    pickupStart: hoursFromNow(1).toISOString(),
-    pickupEnd: hoursFromNow(3).toISOString(),
+    pickupStart: tomorrowAt(17).toISOString(),
+    pickupEnd: tomorrowAt(19).toISOString(),
   });
 
   assert.equal(res.status, 201);

@@ -155,7 +155,10 @@ Future<void> _addPhoto(WidgetTester tester) async {
 Future<void> _fillForm(WidgetTester tester) async {
   await tester.enterText(find.bySemanticsLabel('Item name'), 'Kuih Lapis');
   await tester.enterText(find.bySemanticsLabel('Original (RM)'), '5');
-  await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '3');
+  await tester.enterText(
+    find.bySemanticsLabel('Price after discount (RM)'),
+    '3',
+  );
   await tester.enterText(find.bySemanticsLabel('Stock'), '4');
   await tester.tap(find.text('Desserts'));
   await tester.tap(find.text('Yes'));

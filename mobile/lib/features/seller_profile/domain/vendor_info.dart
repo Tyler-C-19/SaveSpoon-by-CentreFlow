@@ -23,6 +23,8 @@ class VendorInfo {
     this.photos = const [],
     this.otherListings = const [],
     this.verified = false,
+    this.ratingAverage,
+    this.ratingCount = 0,
   });
 
   factory VendorInfo.fromJson(Map<String, dynamic> json) {
@@ -37,6 +39,8 @@ class VendorInfo {
       placeId: vendor['placeId'] as String?,
       photos: StallPhoto.listFrom(vendor['photos']),
       verified: vendor['verified'] == true,
+      ratingAverage: (vendor['ratingAverage'] as num?)?.toDouble(),
+      ratingCount: vendor['ratingCount'] as int? ?? 0,
       otherListings: [
         for (final item in json['otherListings'] as List? ?? const [])
           Listing.fromJson(item as Map<String, dynamic>),
@@ -57,4 +61,7 @@ class VendorInfo {
   final List<Listing> otherListings;
   // SaveSpoon verified the stall: shows the green badge.
   final bool verified;
+  // From customers' ratings of collected orders; who rated is never sent.
+  final double? ratingAverage;
+  final int ratingCount;
 }

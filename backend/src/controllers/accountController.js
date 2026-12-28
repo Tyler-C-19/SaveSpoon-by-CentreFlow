@@ -89,6 +89,7 @@ async function deleteMe(req, res) {
   await Cart.deleteOne({ customer: user._id });
   await Favourite.deleteMany({ customer: user._id });
   await Notification.deleteMany({ user: user._id });
+  await AdminAction.updateMany({ user: user._id }, { $set: { userDeletedAt: new Date() } });
   await User.deleteOne({ _id: user._id });
   await reports.markAccountDeleted({ userId: user._id, vendorId: summary.vendor?._id });
   if (user.photoId) await removeQuietly(user.photoId);

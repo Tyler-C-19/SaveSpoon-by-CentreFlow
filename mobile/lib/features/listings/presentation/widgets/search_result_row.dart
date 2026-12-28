@@ -355,12 +355,15 @@ class _InfoLine extends StatelessWidget {
           Icon(icon, size: 13 * iconScale(context), color: AppColors.textMuted),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
-            child: Text(
-              text,
+            child: Text.rich(
+              highlightTomorrow(
+                context,
+                text,
+                Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
             ),
           ),
         ],

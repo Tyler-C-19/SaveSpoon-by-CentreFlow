@@ -16,6 +16,8 @@ const { sampleListings } = require('../seed/sampleListings');
 const { createUsageLimiter } = require('../src/services/usageLimiter');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
+const { malaysiaAt, tomorrowAt } = require('./testServer');
+
 const inHours = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
 
 const validListing = () => ({
@@ -26,8 +28,8 @@ const validListing = () => ({
   originalPrice: 8,
   discountedPrice: 4.5,
   quantityAvailable: 6,
-  pickupStart: inHours(1),
-  pickupEnd: inHours(3),
+  pickupStart: tomorrowAt(17).toISOString(),
+  pickupEnd: tomorrowAt(19).toISOString(),
   allergens: ['egg'],
 });
 
@@ -205,7 +207,7 @@ test('create rejects invalid input and saves nothing', async () => {
 
 const rejected = [
   ['short title', { title: 'A' }],
-  ['long title', { title: 'A'.repeat(81) }],
+  ['long title', { title: 'A'.repeat(51) }],
   ['long description', { description: 'A'.repeat(501) }],
   ['unknown category', { category: 'Soup' }],
   ['missing halal answer', { isHalal: undefined }],
@@ -219,9 +221,9 @@ const rejected = [
   ['stock above 999', { quantityAvailable: 1000 }],
   ['fractional stock', { quantityAvailable: 1.5 }],
   ['invalid pickup date', { pickupStart: 'soon' }],
-  ['pickup ending before it starts', { pickupStart: inHours(3), pickupEnd: inHours(2) }],
+  ['pickup ending before it starts', { pickupStart: tomorrowAt(19).toISOString(), pickupEnd: tomorrowAt(18).toISOString() }],
   ['pickup ending in the past', { pickupStart: inHours(-3), pickupEnd: inHours(-1) }],
-  ['pickup ending after 24 hours', { pickupEnd: inHours(25) }],
+  ['pickup the day after tomorrow', { pickupStart: malaysiaAt(2, 17).toISOString(), pickupEnd: malaysiaAt(2, 19).toISOString() }],
   ['unknown allergen', { allergens: ['dust'] }],
   ['allergens not given as a list', { allergens: 'egg' }],
   ['other allergens not given as a list', { otherAllergens: 'mango' }],
@@ -239,7 +241,9 @@ for (const [name, change] of rejected) {
 test('validator accepts a valid listing, two decimal prices and a pickup that already started', () => {
   assert.equal(listingError(validListing()), null);
   assert.equal(listingError({ ...validListing(), originalPrice: 8.1, discountedPrice: 4.55 }), null);
-  assert.equal(listingError({ ...validListing(), pickupStart: inHours(-1) }), null);
+  const afternoon = malaysiaAt(0, 15);
+  const started = { ...validListing(), pickupStart: malaysiaAt(0, 14).toISOString(), pickupEnd: malaysiaAt(0, 17).toISOString() };
+  assert.equal(listingError(started, afternoon), null);
 });
 
 test('mine returns only the vendor listings, newest first', async () => {

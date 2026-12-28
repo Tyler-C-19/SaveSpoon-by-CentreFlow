@@ -9,6 +9,12 @@ describe('admin tasks', () => {
     expect(taskLines({ items: [{ type: 'vendors_waiting', count: 1 }] })[0].text).toBe('1 vendor waiting for verification')
   })
 
+  it('lists open reports with a link to the Reports page', () => {
+    expect(taskLines({ total: 5, items: [{ type: 'vendors_waiting', count: 0 }, { type: 'reports_open', count: 1 }] })).toEqual([
+      { type: 'reports_open', count: 1, text: '1 open report to review', to: '/reports' },
+    ])
+  })
+
   it('leaves out empty and unknown items', () => {
     expect(taskLines({ total: 0, items: [{ type: 'vendors_waiting', count: 0 }] })).toEqual([])
     expect(taskLines({ items: [{ type: 'reports_new', count: 2 }] })).toEqual([])

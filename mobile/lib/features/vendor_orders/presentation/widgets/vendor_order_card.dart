@@ -15,9 +15,13 @@ const int _itemLines = 2;
 String arrivalLabel(BuildContext context, DateTime time) =>
     'Arriving around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
 
-// Who cancelled: "Cancelled by you" or "Cancelled by customer".
-String cancelledByLabel(VendorOrder order) =>
-    order.cancelledByStall ? 'Cancelled by you' : 'Cancelled by customer';
+// Who cancelled: "Cancelled by you", "Cancelled by SaveSpoon" or "Cancelled by
+// customer".
+String cancelledByLabel(VendorOrder order) => order.cancelledBySaveSpoon
+    ? 'Cancelled by SaveSpoon'
+    : order.cancelledByStall
+    ? 'Cancelled by you'
+    : 'Cancelled by customer';
 
 // "Cancelled by customer: Changed their mind", "Cancelled by you: Sold out",
 // or just who cancelled when no reason was given.

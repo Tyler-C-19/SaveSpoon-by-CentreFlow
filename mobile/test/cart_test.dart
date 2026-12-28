@@ -574,7 +574,7 @@ void main() {
       expect(browseCalls, before + 3);
     });
 
-    testWidgets('an unavailable item returns Home with a message', (
+    testWidgets('an unavailable item says so, and Back returns Home', (
       tester,
     ) async {
       await startApp(
@@ -596,8 +596,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('listing-card-l1')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(FoodDetailsPage), findsNothing);
+      expect(find.byType(FoodDetailsPage), findsOneWidget);
+      expect(find.text('No Longer Available'), findsOneWidget);
       expect(find.text('This item is no longer available.'), findsOneWidget);
+
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FoodDetailsPage), findsNothing);
+      expect(find.byType(CustomerHomePage), findsOneWidget);
     });
 
     testWidgets('logging out clears the cart', (tester) async {

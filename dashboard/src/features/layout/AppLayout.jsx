@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../core/auth/authContext'
+import { watchWidthStage } from '../../core/components/widthStage'
 import TasksProvider from '../tasks/TasksProvider'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
@@ -16,6 +17,8 @@ export default function AppLayout() {
     setLastPath(location.pathname)
     setMenuOpen(false)
   }
+
+  useEffect(() => watchWidthStage(), [])
 
   useEffect(() => {
     if (!menuOpen) return undefined

@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 
 import '../constants/api_config.dart';
 
+const accountSuspendedCode = 'ACCOUNT_SUSPENDED';
+
 class ApiException implements Exception {
   const ApiException(this.message, {this.statusCode, this.code});
 
@@ -51,6 +53,7 @@ class ApiClient {
     DateTime Function()? clock,
     this.tokenReader,
     this.onUnauthorized,
+    this.onSuspended,
   }) : _client = client ?? http.Client(),
        _clock = clock ?? DateTime.now;
 
@@ -64,6 +67,10 @@ class ApiClient {
   final Future<String?> Function()? tokenReader;
 
   final void Function()? onUnauthorized;
+
+  // Called with the server's message, before onUnauthorized, when the
+  // account was suspended while signed in.
+  final void Function(String message)? onSuspended;
 
   // waking: a request sent while the server may be asleep or starting has
   // waited longer than slowAfter. slow: any request has waited longer than
@@ -244,11 +251,14 @@ class ApiClient {
       return data;
     }
 
+    final map = data is Map ? data : const {};
     if (response.statusCode == 401 && token != null) {
+      if (map['code'] == accountSuspendedCode && map['error'] is String) {
+        onSuspended?.call(map['error'] as String);
+      }
       onUnauthorized?.call();
     }
 
-    final map = data is Map ? data : const {};
     throw ApiException(
       map['error'] is String ? map['error'] as String : 'Something went wrong.',
       statusCode: response.statusCode,

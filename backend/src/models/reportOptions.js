@@ -32,10 +32,37 @@ const REPORTER_ROLE = { listing: 'customer', listing_photo: 'customer', vendor: 
 const TYPE_LABELS = { listing: 'Listing', listing_photo: 'Photo', vendor: 'Stall', user: 'Customer' };
 
 const REPORT_STATUSES = ['open', 'resolved', 'dismissed'];
+
+// How an admin closed a report as resolved. Resolving with one of the first four also does it:
+// sends the warning, removes the listing or the badge, or suspends the account.
+const REPORT_OUTCOMES = {
+  warned: 'Warning',
+  listing_removed: 'Listing removed',
+  badge_removed: 'Badge removed',
+  account_suspended: 'Account suspended',
+  other: 'Other',
+};
+// How each outcome is offered when resolving.
+const OUTCOME_CHOICES = {
+  warned: 'Issue Warning',
+  listing_removed: 'Remove Listing',
+  badge_removed: 'Remove Verified Badge',
+  account_suspended: 'Suspend Vendor Account',
+  other: 'Other Action',
+};
+// The outcomes that fit each kind of report.
+const OUTCOMES_FOR = {
+  listing: ['warned', 'listing_removed', 'account_suspended', 'other'],
+  listing_photo: ['warned', 'listing_removed', 'account_suspended', 'other'],
+  vendor: ['warned', 'badge_removed', 'account_suspended', 'other'],
+  user: ['warned', 'account_suspended', 'other'],
+};
+const REVIEW_NOTE_MAX = 200;
 const DETAILS_MAX = 500;
 const DAILY_LIMIT = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 module.exports = {
   REPORT_TYPES, REASONS, REASON_LABELS, TYPE_LABELS, REPORTER_ROLE, REPORT_STATUSES, DETAILS_MAX, DAILY_LIMIT, DAY_MS,
+  REPORT_OUTCOMES, OUTCOME_CHOICES, OUTCOMES_FOR, REVIEW_NOTE_MAX,
 };

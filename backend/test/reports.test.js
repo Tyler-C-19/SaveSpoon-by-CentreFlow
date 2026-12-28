@@ -9,6 +9,7 @@ const Listing = require('../src/models/Listing');
 const Vendor = require('../src/models/Vendor');
 const Order = require('../src/models/Order');
 const Report = require('../src/models/Report');
+const ReportSummary = require('../src/models/ReportSummary');
 const photoService = require('../src/services/photoService');
 const reportService = require('../src/services/reportService');
 const { REASONS, DAILY_LIMIT, DAY_MS } = require('../src/models/reportOptions');
@@ -312,8 +313,9 @@ test('the limit is checked after the duplicate check, so a repeat does not look 
   assert.equal(res.status, 409);
 });
 
-test('account deletion keeps reports, marking the reporter and anything about them as deleted', async () => {
+test('account deletion keeps reports, marking the reporter and anything about them as deleted, and drops their AI summaries', async () => {
   const update = mock.method(Report, 'updateMany', async () => ({}));
+  const forget = mock.method(ReportSummary, 'deleteMany', async () => ({}));
   const userId = id();
   const vendorId = id();
   const at = new Date('2026-12-12T10:00:00Z');
@@ -329,8 +331,11 @@ test('account deletion keeps reports, marking the reporter and anything about th
     { $set: { targetDeletedAt: at } },
   ]);
 
+  assert.deepEqual(forget.mock.calls[0].arguments[0], { $or: [{ kind: 'customer', target: userId }, { kind: 'stall', target: vendorId }] });
+
   await reportService.markAccountDeleted({ userId }, at);
   assert.deepEqual(update.mock.calls[3].arguments[0].$or, [{ type: 'user', customer: userId }]);
+  assert.deepEqual(forget.mock.calls[1].arguments[0], { $or: [{ kind: 'customer', target: userId }] });
 });
 
 test('the thank-you names what was reported', () => {

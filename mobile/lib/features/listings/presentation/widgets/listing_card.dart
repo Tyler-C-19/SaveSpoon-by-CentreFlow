@@ -15,12 +15,40 @@ String pickupRangeLabel(BuildContext context, DateTime start, DateTime end) {
   String time(DateTime value) =>
       localizations.formatTimeOfDay(TimeOfDay.fromDateTime(value));
   final now = DateTime.now();
-  final isToday =
-      start.year == now.year &&
-      start.month == now.month &&
-      start.day == now.day;
-  final day = isToday ? 'Today' : localizations.formatShortMonthDay(start);
+  final days = DateTime(
+    start.year,
+    start.month,
+    start.day,
+  ).difference(DateTime(now.year, now.month, now.day)).inHours;
+  final day = switch ((days / 24).round()) {
+    0 => 'Today',
+    1 => 'Tomorrow',
+    _ => localizations.formatShortMonthDay(start),
+  };
   return '$day, ${time(start)} - ${time(end)}';
+}
+
+// "Tomorrow" stands out, so customers notice they are ordering ahead.
+TextSpan highlightTomorrow(
+  BuildContext context,
+  String label,
+  TextStyle? style,
+) {
+  const day = 'Tomorrow';
+  if (!label.startsWith('$day,')) return TextSpan(text: label, style: style);
+  return TextSpan(
+    style: style,
+    children: [
+      TextSpan(
+        text: day,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      TextSpan(text: label.substring(day.length)),
+    ],
+  );
 }
 
 const String cardAcceptedLabel = 'Card Payment accepted';
@@ -261,7 +289,9 @@ class ListingCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     _InfoLine(
-                      icon: Icons.schedule,
+                      icon: listing.repeat == null
+                          ? Icons.schedule
+                          : Icons.event_repeat,
                       text: pickupLabel(context, listing),
                     ),
                     if (!showBadges || inStallPane)
@@ -415,15 +445,30 @@ class _InfoLine extends StatelessWidget {
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         children: [
-          Icon(icon, size: 13 * iconScale(context), color: AppColors.textMuted),
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 350),
+            // The new icon fades in where the old one was.
+            layoutBuilder: (current, previous) => current ?? const SizedBox(),
+            child: Icon(
+              icon,
+              key: ValueKey(icon),
+              size: 13 * iconScale(context),
+              color: AppColors.textMuted,
+            ),
+          ),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
-            child: Text(
-              text,
+            child: Text.rich(
+              highlightTomorrow(
+                context,
+                text,
+                Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
             ),
           ),
         ],

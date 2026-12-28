@@ -103,11 +103,15 @@ void main() {
 
     await tester.enterText(find.bySemanticsLabel('Item name'), 'Nasi Lemak');
     await tester.enterText(find.bySemanticsLabel('Original (RM)'), '8');
-    await tester.enterText(find.bySemanticsLabel('Discounted (RM)'), '4.50');
+    await tester.enterText(
+      find.bySemanticsLabel('Price after discount (RM)'),
+      '4.50',
+    );
     await tester.enterText(find.bySemanticsLabel('Stock'), '6');
     await tester.tap(find.text('Rice'));
     await tester.tap(find.text('Yes'));
     await tester.pump();
+    await tester.ensureVisible(find.text('Save Listing'));
     await tester.tap(find.text('Save Listing'));
     await tester.pumpAndSettle();
 

@@ -16,6 +16,16 @@ class AuthProvider extends ChangeNotifier {
   AuthStatus get status => _status;
   AuthUser? get user => _user;
 
+  // The server's reason for signing this phone out, such as a suspension.
+  // Shown on the Account Suspended screen, not again on the login page: a
+  // new sign-in attempt gets the server's message itself.
+  String? _signedOutMessage;
+  String? get signedOutMessage => _signedOutMessage;
+
+  // The Account Suspended screen shows once, before the login page.
+  bool _suspendedNotice = false;
+  bool get showSuspendedNotice => _suspendedNotice;
+
   AuthRepository get repository => _repository!;
 
   late GoogleAuthService _google;
@@ -103,6 +113,34 @@ class AuthProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('Google sign-out skipped: $e');
     }
+  }
+
+  // Asks the server whether this session still works; a refused one signs out
+  // through the API client. Offline, nothing changes.
+  Future<void> checkSession() async {
+    if (_status != AuthStatus.authenticated) return;
+    try {
+      await repository.fetchCurrentUser();
+    } on ApiException catch (e) {
+      debugPrint('Session check failed: ${e.message}');
+    }
+  }
+
+  void handleSuspended(String message) {
+    _signedOutMessage = message;
+    _suspendedNotice = true;
+  }
+
+  void dismissSuspendedNotice() {
+    if (!_suspendedNotice) return;
+    _suspendedNotice = false;
+    _signedOutMessage = null;
+    notifyListeners();
+  }
+
+  void clearSignedOutMessage() {
+    _signedOutMessage = null;
+    _suspendedNotice = false;
   }
 
   void handleSessionExpired() {
