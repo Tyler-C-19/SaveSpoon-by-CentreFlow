@@ -76,8 +76,8 @@ void main() {
         )
         .style!;
 
-    expect(style().backgroundColor!.resolve({}), colors.primary);
-    expect(style().foregroundColor!.resolve({}), colors.onPrimary);
+    expect(style().backgroundColor!.resolve({})!.a, 0);
+    expect(style().foregroundColor!.resolve({}), colors.primary);
 
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('Add Listing')),
@@ -91,8 +91,8 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(style().backgroundColor!.resolve({}), colors.primary);
-    expect(style().foregroundColor!.resolve({}), colors.onPrimary);
+    expect(style().backgroundColor!.resolve({})!.a, 0);
+    expect(style().foregroundColor!.resolve({}), colors.primary);
   });
 
   testWidgets('a quick tap still plays the animation before opening', (

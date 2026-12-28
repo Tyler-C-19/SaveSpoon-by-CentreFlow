@@ -3,14 +3,29 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_theme.dart';
 
-// Stock from 0 to 999, set with − / + or by typing.
+// Stock from 0 to 999, set with − / + or by typing. With [expand] it fills the
+// width it is given.
 class StockEditor extends StatefulWidget {
-  const StockEditor({super.key, required this.value, required this.onChanged});
+  const StockEditor({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.expand = false,
+  });
 
   static const int max = 999;
 
   final int value;
   final ValueChanged<int>? onChanged;
+  final bool expand;
+
+  // How wide it is at the current text size, when not expanded.
+  static double widthOf(BuildContext context) =>
+      kMinInteractiveDimension * 2 + _fieldWidth(context);
+
+  // Room for 3 digits at the phone's text size.
+  static double _fieldWidth(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(44) + 12;
 
   @override
   State<StockEditor> createState() => _StockEditorState();
@@ -52,7 +67,8 @@ class _StockEditorState extends State<StockEditor> {
         borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
             tooltip: 'Less',
@@ -62,7 +78,7 @@ class _StockEditorState extends State<StockEditor> {
                 : null,
           ),
           SizedBox(
-            width: 56,
+            width: StockEditor._fieldWidth(context),
             child: TextField(
               key: const ValueKey('stock-field'),
               controller: _text,

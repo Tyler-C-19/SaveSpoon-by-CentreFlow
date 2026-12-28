@@ -19,6 +19,26 @@ void preloadListingPhoto(BuildContext context, Listing listing) {
   precacheImage(listingPhotoProvider(url), context, onError: (_, _) {});
 }
 
+// Downloads the card photos of [listings] ahead of scrolling to them, a few at
+// a time in the order given, so the ones on screen come first.
+Future<void> preloadCardPhotos(
+  BuildContext context,
+  Iterable<Listing> listings,
+) async {
+  const atOnce = 4;
+  final urls = {
+    for (final listing in listings)
+      if (listing.cardImageUrl case final url? when url.isNotEmpty) url,
+  }.toList();
+  for (var from = 0; from < urls.length; from += atOnce) {
+    if (!context.mounted) return;
+    await Future.wait([
+      for (final url in urls.skip(from).take(atOnce))
+        precacheImage(listingPhotoProvider(url), context, onError: (_, _) {}),
+    ]);
+  }
+}
+
 // A listing's photo filling its box (cropped from the middle), with the
 // category icon when there is none or it fails. While a large photo loads,
 // [placeholderUrl] (usually the card-sized copy, already downloaded) shows

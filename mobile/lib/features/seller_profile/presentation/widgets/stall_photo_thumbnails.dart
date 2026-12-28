@@ -24,16 +24,34 @@ class StallPhotoThumbnails extends StatelessWidget {
             child: i < photos.length
                 ? AspectRatio(
                     aspectRatio: Listing.photoAspect,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          onTap: onTap,
-                          child: ListingImage(
-                            url: photos[i].thumbUrl,
-                            category: null,
-                            iconSize: 24,
+                    // A thin edge so a light photo doesn't melt into the card.
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Semantics(
+                            label: onTap == null
+                                ? 'Stall photo ${i + 1}'
+                                : 'Stall photo ${i + 1}, open the stall page',
+                            button: onTap != null,
+                            child: InkWell(
+                              onTap: onTap,
+                              child: ExcludeSemantics(
+                                child: ListingImage(
+                                  url: photos[i].thumbUrl,
+                                  category: null,
+                                  iconSize: 24,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

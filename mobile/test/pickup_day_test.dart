@@ -171,7 +171,7 @@ void main() {
         fakeListingServer(sent, listingJson()),
         () => addListingPage(morning),
       );
-      expect(find.text('Pickup time'), findsOneWidget);
+      expect(find.text('Pickup Time'), findsOneWidget);
       expect(shownPickupDay(tester), PickupDay.today);
       await fillListingForm(tester);
       await tester.tap(find.text('Tomorrow'));

@@ -17,7 +17,19 @@ class PhotoViewPage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: colors.inverseSurface,
         foregroundColor: colors.onInverseSurface,
-        title: Text(title),
+        // A long name gets two lines in a slightly smaller size, with room
+        // made in the bar for them.
+        toolbarHeight:
+            MediaQuery.textScalerOf(context).scale(2 * 22) + 16 > kToolbarHeight
+            ? MediaQuery.textScalerOf(context).scale(2 * 22) + 16
+            : kToolbarHeight,
+        title: Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: colors.onInverseSurface),
+        ),
       ),
       body: SafeArea(
         child: InteractiveViewer(

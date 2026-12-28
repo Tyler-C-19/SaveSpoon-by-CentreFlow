@@ -329,7 +329,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('View Active Orders'));
     await tester.pumpAndSettle();
-    expect(find.text('Leave without saving?'), findsOneWidget);
+    expect(find.text('Discard Changes?'), findsOneWidget);
 
     await tester.tap(find.text('Keep Editing'));
     await tester.pumpAndSettle();
@@ -337,7 +337,7 @@ void main() {
 
     await tester.tap(find.text('View Active Orders'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Leave'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Discard'));
     await tester.pumpAndSettle();
     expect(opened.results, ['orders']);
   });
@@ -352,7 +352,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.text('Leave without saving?'), findsOneWidget);
+    expect(find.text('Discard Changes?'), findsOneWidget);
 
     await tester.tap(find.text('Keep Editing'));
     await tester.pumpAndSettle();
@@ -360,7 +360,7 @@ void main() {
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Leave'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Discard'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Listing'), findsNothing);
     expect(opened.results, [null]);
@@ -371,7 +371,7 @@ void main() {
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.text('Leave without saving?'), findsNothing);
+    expect(find.text('Discard Changes?'), findsNothing);
     expect(find.text('Edit Listing'), findsNothing);
   });
 

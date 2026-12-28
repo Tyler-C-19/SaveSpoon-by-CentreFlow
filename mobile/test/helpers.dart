@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -202,3 +203,20 @@ MockClientHandler withNoFavourites(MockClientHandler onRequest) =>
       }
       return onRequest(request);
     };
+
+// The phone's font, so the words take the room they take on a phone.
+Future<void> loadRoboto() async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) return;
+  final dir = '$root/bin/cache/artifacts/material_fonts';
+  final loader = FontLoader('Roboto');
+  for (final file in [
+    'roboto-regular.ttf',
+    'roboto-medium.ttf',
+    'roboto-bold.ttf',
+  ]) {
+    final bytes = File('$dir/$file').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+}

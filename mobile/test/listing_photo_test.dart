@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/widgets/photo_backdrop.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/presentation/pages/add_listing_page.dart';
@@ -300,6 +301,8 @@ void main() {
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
 
+      // See-through photos show on the same background as on the cards.
+      expect(find.byType(PhotoBackdrop), findsOneWidget);
       expect(_saveChanges(tester).onPressed, isNotNull);
       await tester.ensureVisible(find.text('Save Changes'));
       await tester.tap(find.text('Save Changes'));
@@ -341,7 +344,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Leave without saving?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
     });
   });
 }

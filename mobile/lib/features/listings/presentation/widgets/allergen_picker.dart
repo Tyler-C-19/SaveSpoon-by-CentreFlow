@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/info_box.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../domain/listing.dart';
 import '../../domain/listing_validators.dart';
@@ -31,53 +33,67 @@ class AllergenPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Allergens', style: textTheme.titleMedium),
+        Text(
+          'Let AI suggest them from your item name and description.',
+          style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+        ),
+      ],
+    );
+    final suggest = Tooltip(
+      message: 'Suggest allergens with SaveSpoon AI',
+      child: FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        onPressed: isSuggesting ? null : onSuggest,
+        icon: isSuggesting
+            ? SizedBox.square(
+                dimension: LargeText.buttonIcon(context, 16),
+                child: const CircularProgressIndicator(strokeWidth: 2),
+              )
+            : LargeText.buttonLead(context, const Icon(Icons.auto_awesome)),
+        label: Text(
+          isSuggesting ? 'Thinking…' : 'SaveSpoon AI',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Allergens',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  Text(
-                    'Let AI suggest them from your item name and description.',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Tooltip(
-              message: 'Suggest allergens with SaveSpoon AI',
-              child: FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                  ),
-                  textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        // On narrow screens or with large text the button goes under the
+        // helper so the helper keeps the full width.
+        LayoutBuilder(
+          builder: (context, constraints) =>
+              constraints.maxWidth < 320 || LargeText.isLarge(context)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    heading,
+                    const SizedBox(height: AppSpacing.sm),
+                    suggest,
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: heading),
+                    const SizedBox(width: AppSpacing.sm),
+                    suggest,
+                  ],
                 ),
-                onPressed: isSuggesting ? null : onSuggest,
-                icon: isSuggesting
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.auto_awesome, size: 18),
-                label: Text(isSuggesting ? 'Thinking…' : 'SaveSpoon AI'),
-              ),
-            ),
-          ],
         ),
         const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
+          // Large chips fill their tap area, which spaces the rows otherwise.
+          runSpacing: LargeText.isLarge(context) ? AppSpacing.sm : 0,
           children: [
             for (final allergen in ListingOptions.allergens)
               FilterChip(
@@ -102,48 +118,30 @@ class AllergenPicker extends StatelessWidget {
         ),
         if (usedAi) ...[
           const SizedBox(height: AppSpacing.sm),
-          Material(
-            color: AppColors.warningPale,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.warning_amber_rounded,
-                        size: 20,
-                        color: AppColors.onWarning,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          foundNothing
-                              ? "SaveSpoon AI found no allergens, but that doesn't "
-                                    'mean the food is free of them. SaveSpoon AI can '
-                                    'make mistakes. Check these allergens before saving.'
-                              : 'SaveSpoon AI can make mistakes. Check these '
-                                    'allergens before saving.',
-                          style: const TextStyle(color: AppColors.onWarning),
-                        ),
-                      ),
-                    ],
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      "I've checked the allergens",
-                      style: TextStyle(color: AppColors.onWarning),
-                    ),
-                    value: confirmed,
-                    onChanged: (value) => onConfirmed(value ?? false),
-                  ),
-                ],
+          InfoBox(
+            key: const ValueKey('ai-allergen-warning'),
+            icon: Icons.warning_amber_rounded,
+            tone: InfoTone.warning,
+            action: Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  "I've checked the allergens",
+                  style: TextStyle(color: AppColors.onWarning),
+                ),
+                value: confirmed,
+                onChanged: (value) => onConfirmed(value ?? false),
               ),
+            ),
+            child: Text(
+              foundNothing
+                  ? "SaveSpoon AI found no allergens, but that doesn't "
+                        'mean the food is free of them. SaveSpoon AI can '
+                        'make mistakes. Check these allergens before saving.'
+                  : 'SaveSpoon AI can make mistakes. Check these '
+                        'allergens before saving.',
             ),
           ),
         ],

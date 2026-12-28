@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,17 +6,28 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/photo_backdrop.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/pages/frame_photo_page.dart';
+import '../../../listings/presentation/widgets/discard_changes_dialog.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../profile/data/photo_picker.dart';
 import '../../../profile/domain/photo_crop.dart';
 import '../../../profile/presentation/widgets/picture_framer.dart';
 import '../../data/vendor_repository.dart';
 import '../../domain/stall_photo.dart';
+
+// Sheet rows start at the sheet heading's inset.
+const EdgeInsets _sheetRowPadding = EdgeInsets.symmetric(
+  horizontal: AppSpacing.lg,
+);
 
 const String stallPhotosChanged = 'Stall photos updated.';
 const String stallPhotosPartlySaved =
@@ -147,21 +159,33 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
 
   Future<PhotoSource?> _chooseSource() => showModalBottomSheet<PhotoSource>(
     context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    showDragHandle: true,
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Choose from Gallery'),
-            onTap: () => Navigator.pop(context, PhotoSource.gallery),
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHeading('Add a Photo'),
+              ListTile(
+                contentPadding: _sheetRowPadding,
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from Gallery'),
+                onTap: () => Navigator.pop(context, PhotoSource.gallery),
+              ),
+              ListTile(
+                contentPadding: _sheetRowPadding,
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Take a Photo'),
+                onTap: () => Navigator.pop(context, PhotoSource.camera),
+              ),
+            ],
           ),
-          ListTile(
-            leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('Take a Photo'),
-            onTap: () => Navigator.pop(context, PhotoSource.camera),
-          ),
-        ],
+        ),
       ),
     ),
   );
@@ -287,52 +311,71 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
     final index = _drafts.indexOf(draft);
     final action = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Replace Photo'),
-              onTap: () => Navigator.pop(context, 'replace'),
+        child: ScrollEdgeFade(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SheetHeading(index == 0 ? 'First Photo' : 'Photo ${index + 1}'),
+                ListTile(
+                  contentPadding: _sheetRowPadding,
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Replace Photo'),
+                  onTap: () => Navigator.pop(context, 'replace'),
+                ),
+                if (draft.canAdjust)
+                  ListTile(
+                    contentPadding: _sheetRowPadding,
+                    leading: const Icon(Icons.crop),
+                    title: const Text('Adjust Framing'),
+                    onTap: () => Navigator.pop(context, 'adjust'),
+                  ),
+                if (draft.canResetFraming)
+                  ListTile(
+                    contentPadding: _sheetRowPadding,
+                    leading: const Icon(Icons.restart_alt),
+                    title: const Text('Reset Framing'),
+                    onTap: () => Navigator.pop(context, 'reset'),
+                  ),
+                if (draft.changed && draft.saved != null)
+                  ListTile(
+                    contentPadding: _sheetRowPadding,
+                    leading: const Icon(Icons.undo),
+                    title: const Text('Undo Changes'),
+                    subtitle: const Text('Back to the saved photo'),
+                    onTap: () => Navigator.pop(context, 'undo'),
+                  ),
+                if (index > 0)
+                  ListTile(
+                    contentPadding: _sheetRowPadding,
+                    leading: const Icon(Icons.arrow_upward),
+                    title: Text(index == 1 ? 'Make First Photo' : 'Move Up'),
+                    onTap: () => Navigator.pop(context, 'up'),
+                  ),
+                if (index < _drafts.length - 1)
+                  ListTile(
+                    contentPadding: _sheetRowPadding,
+                    leading: const Icon(Icons.arrow_downward),
+                    title: const Text('Move Down'),
+                    onTap: () => Navigator.pop(context, 'down'),
+                  ),
+                ListTile(
+                  contentPadding: _sheetRowPadding,
+                  iconColor: Theme.of(context).colorScheme.error,
+                  textColor: Theme.of(context).colorScheme.error,
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text('Remove Photo'),
+                  onTap: () => Navigator.pop(context, 'remove'),
+                ),
+              ],
             ),
-            if (draft.canAdjust)
-              ListTile(
-                leading: const Icon(Icons.crop),
-                title: const Text('Adjust Framing'),
-                onTap: () => Navigator.pop(context, 'adjust'),
-              ),
-            if (draft.canResetFraming)
-              ListTile(
-                leading: const Icon(Icons.restart_alt),
-                title: const Text('Reset Framing'),
-                onTap: () => Navigator.pop(context, 'reset'),
-              ),
-            if (draft.changed && draft.saved != null)
-              ListTile(
-                leading: const Icon(Icons.undo),
-                title: const Text('Undo Changes'),
-                subtitle: const Text('Back to the saved photo'),
-                onTap: () => Navigator.pop(context, 'undo'),
-              ),
-            if (index > 0)
-              ListTile(
-                leading: const Icon(Icons.arrow_upward),
-                title: Text(index == 1 ? 'Make First Photo' : 'Move Up'),
-                onTap: () => Navigator.pop(context, 'up'),
-              ),
-            if (index < _drafts.length - 1)
-              ListTile(
-                leading: const Icon(Icons.arrow_downward),
-                title: const Text('Move Down'),
-                onTap: () => Navigator.pop(context, 'down'),
-              ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('Remove Photo'),
-              onTap: () => Navigator.pop(context, 'remove'),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -358,6 +401,7 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
   // Removals first (so a full stall has room), then replacements, framing
   // and new photos, then the order.
   Future<void> _save() async {
+    if (!mounted) return;
     _hideUndo();
     final saved = _saved!;
     final kept = _kept;
@@ -412,44 +456,38 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
       if (mounted) Navigator.of(context).pop(stallPhotosChanged);
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = _savedSome
-            ? '$stallPhotosPartlySaved ${e.message}'
-            : e.message;
-      });
-      // Shows what is saved now, so the page never claims more than it has.
-      if (_savedSome) await _load();
+      _saveFailed(e.message);
+    } catch (_) {
+      _saveFailed(ServerMessages.unreadable);
     }
+  }
+
+  // One slim strip with Try Again, whatever went wrong, timeouts included.
+  Future<void> _saveFailed(String reason) async {
+    if (!mounted) return;
+    setState(() => _saving = false);
+    showFailureSnackBar(
+      context,
+      what: "Couldn't save your stall photos.",
+      reason: _savedSome ? '$stallPhotosPartlySaved $reason' : reason,
+      onRetry: _save,
+      // A slow upload can fail over a minute later, when nobody is looking.
+      stays: true,
+    );
+    // Shows what is saved now, so the page never claims more than it has.
+    if (_savedSome) await _load();
   }
 
   Future<void> _leave() async {
     if (_saving) return;
     _hideUndo();
     if (_hasChanges) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Discard changes?'),
-          content: const Text("Your stall photo changes haven't been saved."),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep Editing'),
-            ),
-            // Red like other actions that throw work away (Delete listing).
-            TextButton(
-              key: const ValueKey('stall-photos-discard'),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
-            ),
-          ],
-        ),
+      final discard = await confirmDiscardChanges(
+        context,
+        message: "Your stall photo changes haven't been saved.",
+        discardKey: const ValueKey('stall-photos-discard'),
       );
-      if (discard != true || !mounted) return;
+      if (!discard || !mounted) return;
     }
     Navigator.of(context).pop(_savedSome ? stallPhotosChanged : null);
   }
@@ -472,96 +510,112 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
           leading: BackButton(onPressed: _leave),
         ),
         body: SafeArea(
-          child: ListView(
-            key: const ValueKey('stall-photos-page'),
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
-            children: [
-              Text(
-                'Add up to 3 photos of your stall, such as the counter, '
-                'signboard or seating. The first one shows first. Photos are '
-                'only uploaded when you tap Save.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppColors.textMuted,
-                ),
+          child: ScrollEdgeFade(
+            child: ListView(
+              key: const ValueKey('stall-photos-page'),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.lg,
               ),
-              const SizedBox(height: AppSpacing.lg),
-              if (saved == null && _loadError != null)
-                LoadError(
-                  title: "Couldn't load your stall photos",
-                  message: _loadError!,
-                  onRetry: _load,
-                )
-              else if (saved == null)
-                const Padding(
-                  padding: EdgeInsets.all(AppSpacing.xl),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else ...[
-                ReorderableListView.builder(
-                  key: const ValueKey('stall-photo-list'),
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  buildDefaultDragHandles: false,
-                  itemCount: _drafts.length,
-                  onReorderItem: _saving ? (_, _) {} : _reorder,
-                  itemBuilder: (context, index) {
-                    final draft = _drafts[index];
-                    final position = kept.indexOf(draft);
-                    return _Collapse(
-                      key: draft.key,
-                      collapsing: _removing.contains(draft.key),
-                      onCollapsed: () => _removed(draft),
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                        child: _PhotoSlot(
-                          draft: draft,
-                          index: index,
-                          label: position == 0
-                              ? 'First photo'
-                              : '${position + 1}',
-                          enabled: !_saving,
-                          onEdit: () => _showActions(draft),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                if (canAdd)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: _AddSlot(onTap: _add),
-                  ),
+              children: [
                 Text(
-                  '${kept.length} of ${StallPhoto.max} added. JPEG, PNG or '
-                  'WebP, up to 5 MB each.${kept.length > 1 ? ' Hold and drag ⠿ to reorder.' : ''}',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  'Add up to 3 photos of your stall, such as the counter, '
+                  'signboard or seating. The first one shows first. Photos are '
+                  'only uploaded when you tap Save.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     color: AppColors.textMuted,
                   ),
                 ),
-                if (_error case final message?) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  ErrorText(message),
-                ],
                 const SizedBox(height: AppSpacing.lg),
-                AppButton(
-                  key: const ValueKey('stall-photos-save'),
-                  label: 'Save',
-                  isLoading: _saving,
-                  onPressed: _hasChanges && !_saving ? _save : null,
-                ),
+                if (saved == null && _loadError != null)
+                  LoadError(
+                    title: "Couldn't load your stall photos",
+                    message: _loadError!,
+                    onRetry: _load,
+                  )
+                else if (saved == null)
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpacing.xl),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else ...[
+                  ReorderableListView.builder(
+                    key: const ValueKey('stall-photo-list'),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    itemCount: _drafts.length,
+                    onReorderItem: _saving ? (_, _) {} : _reorder,
+                    itemBuilder: (context, index) {
+                      final draft = _drafts[index];
+                      final position = kept.indexOf(draft);
+                      return _Collapse(
+                        key: draft.key,
+                        collapsing: _removing.contains(draft.key),
+                        onCollapsed: () => _removed(draft),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                          child: _PhotoSlot(
+                            draft: draft,
+                            index: index,
+                            label: position == 0
+                                ? 'First Photo'
+                                : '${position + 1}',
+                            enabled: !_saving,
+                            onEdit: () => _showActions(draft),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  if (canAdd)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      child: _AddSlot(onTap: _add),
+                    ),
+                  Text(
+                    '${kept.length} of ${StallPhoto.max} added. JPEG, PNG or '
+                    'WebP, up to 5 MB each.${kept.length > 1 ? ' Hold and drag a photo to reorder.' : ''}',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  if (_error case final message?) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    ErrorText(message),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  AppButton(
+                    key: const ValueKey('stall-photos-save'),
+                    label: 'Save',
+                    isLoading: _saving,
+                    onPressed: _hasChanges && !_saving ? _save : null,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+// On a wide screen (a foldable opened) a photo box narrows rather than take
+// more than about a third of the screen's height, so Save stays near.
+Widget _photoBox(BuildContext context, Widget child) {
+  final size = MediaQuery.sizeOf(context);
+  final box = AspectRatio(aspectRatio: Listing.photoAspect, child: child);
+  if (size.width < 600) return box;
+  return Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: size.height * 0.3),
+      child: box,
+    ),
+  );
 }
 
 // Shrinks and fades a removed photo out (or a new one in) instead of it
@@ -660,9 +714,9 @@ class _PhotoSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: Listing.photoAspect,
-      child: PhotoBorder(
+    return _photoBox(
+      context,
+      PhotoBorder(
         show: true,
         radius: AppRadius.lg,
         child: Material(
@@ -685,30 +739,51 @@ class _PhotoSlot extends StatelessWidget {
                   child: ReorderableDragStartListener(
                     index: index,
                     enabled: enabled,
-                    child: _RoundIcon(
-                      key: ValueKey('stall-photo-drag-$index'),
-                      icon: Icons.drag_indicator,
+                    child: Semantics(
+                      label: 'Hold and drag to reorder',
+                      child: _RoundIcon(
+                        key: ValueKey('stall-photo-drag-$index'),
+                        icon: Icons.drag_indicator,
+                      ),
                     ),
                   ),
                 ),
                 Positioned(
                   right: AppSpacing.sm,
                   bottom: AppSpacing.sm,
-                  child: FilledButton.tonalIcon(
-                    key: ValueKey('stall-photo-edit-$index'),
-                    // The theme makes buttons full width; this one sits on
-                    // the photo. The outline keeps it visible on light green
-                    // (a picture with a clear background).
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      side: BorderSide(
-                        color: Theme.of(context).colorScheme.primary,
-                        width: 1.5,
+                  // A pill on the photo: it stops growing early, like the
+                  // tags, and keeps its 48 dp tap area.
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: LargeText.ribbonCap,
+                    child: FilledButton.icon(
+                      key: ValueKey('stall-photo-edit-$index'),
+                      // The theme makes buttons full width; this one sits on
+                      // the photo. Solid white with a shadow and a green edge,
+                      // so it stands out on any picture, busy or plain.
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        backgroundColor: Theme.of(context).colorScheme.surface,
+                        foregroundColor: Theme.of(context).colorScheme.primary,
+                        // Also solid while a save is under way, when it can't
+                        // be pressed (a disabled button is nearly see-through).
+                        disabledBackgroundColor: Theme.of(context)
+                            .colorScheme
+                            .surface,
+                        disabledForegroundColor: AppColors.textMuted,
+                        elevation: 3,
+                        shadowColor: Colors.black,
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 1.5,
+                        ),
                       ),
+                      onPressed: enabled ? onEdit : null,
+                      icon: LargeText.buttonLead(
+                        context,
+                        const Icon(Icons.edit_outlined),
+                      ),
+                      label: const Text('Edit', textAlign: TextAlign.center),
                     ),
-                    onPressed: enabled ? onEdit : null,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
                   ),
                 ),
               ],
@@ -729,9 +804,9 @@ class _AddSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return AspectRatio(
-      aspectRatio: Listing.photoAspect,
-      child: Material(
+    return _photoBox(
+      context,
+      Material(
         color: AppColors.field,
         shape: RoundedRectangleBorder(
           side: BorderSide(color: colors.outlineVariant),
@@ -747,7 +822,7 @@ class _AddSlot extends StatelessWidget {
               children: [
                 Icon(
                   Icons.add_a_photo_outlined,
-                  size: 36,
+                  size: LargeText.icon(context, 36),
                   color: colors.primary,
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -851,29 +926,12 @@ class _Badge extends StatelessWidget {
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
         ),
+        // A tag on the photo, so it stops growing early.
         child: Text(
           unsaved ? '$text · Not saved' : text,
+          textScaler: LargeText.ribbonScaler(context),
           style: Theme.of(context).textTheme.labelMedium
               ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-}
-
-// The light green behind every listing and stall photo (as in ListingImage).
-class PhotoBackdrop extends StatelessWidget {
-  const PhotoBackdrop({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const DecoratedBox(
-      key: ValueKey('stall-photo-backdrop'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primaryPale, AppColors.primarySoft],
         ),
       ),
     );
