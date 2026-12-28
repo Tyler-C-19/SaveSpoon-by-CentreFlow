@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { afterFirstReport, holdStill } from '../../core/components/pillMotion'
 import { RANGES } from './format'
 
 export default function RangeSwitch({ value, onChange, disabled = false }) {
@@ -16,7 +17,10 @@ export default function RangeSwitch({ value, onChange, disabled = false }) {
     }
     place()
     // Button widths change when the font loads and at phone widths.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(afterFirstReport(() => {
+      holdStill(group)
+      place()
+    }))
     observer?.observe(group)
     return () => observer?.disconnect()
   }, [value])

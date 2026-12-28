@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../core/components/Icon'
 import LoadError from '../../core/components/LoadError'
 import RefreshIcon from '../../core/components/RefreshIcon'
+import ExportDialog, { ExportButton } from '../export/ExportDialog'
 import FilterSwitch from '../moderation/FilterSwitch'
 import { ROLE_FILTERS, ROLE_LABELS, USER_STATUS_FILTERS, filterValue, paramsOf, plural } from '../moderation/moderation'
 import { Avatar } from '../moderation/Pictures'
@@ -22,6 +24,7 @@ export default function UsersPage() {
   const q = params.get('q') ?? ''
   const openId = params.get('user')
   const list = useModerationList('/api/admin/users', 'users', { role, status, q })
+  const [exporting, setExporting] = useState(false)
 
   const update = (changes, replace = true) => setParams(paramsOf({ role, status, q, user: openId, ...changes }), { replace })
   const emptyText = q.trim()
@@ -37,6 +40,7 @@ export default function UsersPage() {
             <p className="caption">Find any customer or vendor account. Suspend one that breaks the rules; they see the reason when they try to sign in.</p>
           </div>
           <div className="page-actions">
+            <ExportButton onClick={() => setExporting(true)} />
             <button type="button" className="icon-btn" onClick={list.reload} disabled={list.loading} aria-label="Refresh users">
               <RefreshIcon busy={list.loading} />
             </button>
@@ -104,6 +108,8 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      {exporting && <ExportDialog page="users" initial={{ role, status }} onClose={() => setExporting(false)} />}
 
       {openId && (
         <UserPanel key={openId} id={openId} onClose={() => update({ user: null }, false)} onChanged={list.refreshQuietly} />

@@ -10,6 +10,12 @@ async function list(req, res) {
   return res.json(await reviews.listReports(query));
 }
 
+async function exportList(req, res) {
+  const query = moderation.readListQuery(req.query, { status: reviews.STATUS_FILTERS, type: reviews.TYPE_FILTERS });
+  if (query.error) return res.status(400).json({ error: query.error });
+  return res.json(await reviews.exportReports(query));
+}
+
 async function details(req, res) {
   const found = await reviews.reportDetails(req.params.id);
   if (!found) return res.status(404).json(NOT_FOUND);
@@ -32,6 +38,7 @@ function decision(status) {
 
 module.exports = {
   list,
+  exportList,
   details,
   resolve: decision('resolved'),
   dismiss: decision('dismissed'),

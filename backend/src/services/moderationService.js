@@ -20,6 +20,7 @@ const HISTORY_LIMIT = 50;
 const MAX_SEARCH = 50;
 const PAGE_PATTERN = /^[1-9]\d{0,4}$/;
 const STALL_MATCH_LIMIT = 200;
+const EXPORT_LIMIT = 5000;
 
 const USER_ROLES = ['all', 'customer', 'vendor'];
 const USER_STATUS_FILTERS = ['all', 'active', 'suspended'];
@@ -85,6 +86,7 @@ function userRow(user, stall) {
     photoUrl: user.photoUrl ?? null,
     role: user.role,
     stallName: stall?.stallName ?? null,
+    stallVerification: stall?.verificationStatus ?? null,
     joinedAt: user.createdAt,
     status: SUSPENDED_STATUSES.includes(user.status) ? user.status : 'active',
     suspensionScheduledAt: user.suspensionScheduledAt ?? null,
@@ -92,11 +94,23 @@ function userRow(user, stall) {
   };
 }
 
-async function listUsers({ page, q, role, status }) {
+function userMatch({ role, status }) {
   const match = {};
   if (role !== 'all') match.role = role;
   if (status === 'suspended') match.status = { $in: SUSPENDED_STATUSES };
   if (status === 'active') match.status = { $nin: SUSPENDED_STATUSES };
+  return match;
+}
+
+async function userRows(users) {
+  const vendorIds = users.filter((user) => user.role === 'vendor').map((user) => user._id);
+  const stalls = vendorIds.length ? await Vendor.find({ user: { $in: vendorIds } }).select('user stallName verificationStatus').lean() : [];
+  const stallOf = new Map(stalls.map((stall) => [String(stall.user), stall]));
+  return users.map((user) => userRow(user, stallOf.get(String(user._id))));
+}
+
+async function listUsers({ page, q, role, status }) {
+  const match = userMatch({ role, status });
   if (q) {
     const pattern = new RegExp(escapeRegex(q), 'i');
     const stalls = await stallIdsNamed(pattern);
@@ -108,15 +122,17 @@ async function listUsers({ page, q, role, status }) {
     User.find(match).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE + 1).lean(),
     User.countDocuments(match),
   ]);
-  const users = found.slice(0, PAGE_SIZE);
-  const vendorIds = users.filter((user) => user.role === 'vendor').map((user) => user._id);
-  const stalls = vendorIds.length ? await Vendor.find({ user: { $in: vendorIds } }).select('user stallName').lean() : [];
-  const stallOf = new Map(stalls.map((stall) => [String(stall.user), stall]));
-  return {
-    users: users.map((user) => userRow(user, stallOf.get(String(user._id)))),
-    total,
-    hasMore: found.length > PAGE_SIZE,
-  };
+  return { users: await userRows(found.slice(0, PAGE_SIZE)), total, hasMore: found.length > PAGE_SIZE };
+}
+
+// Every customer or vendor account the filters match, newest first, for a file the admin downloads.
+// Admin accounts are staff, so they are left out.
+async function exportUsers({ role, status }) {
+  const match = userMatch({ role, status });
+  if (role === 'all') match.role = { $in: ['customer', 'vendor'] };
+  const found = await User.find(match).sort({ createdAt: -1, _id: -1 }).limit(EXPORT_LIMIT + 1).lean();
+  const users = found.slice(0, EXPORT_LIMIT);
+  return { users: await userRows(users), total: users.length, truncated: found.length > EXPORT_LIMIT };
 }
 
 async function userDetails(id, now = new Date()) {
@@ -356,12 +372,14 @@ async function restoreListing({ id, admin, note }) {
 
 module.exports = {
   PAGE_SIZE,
+  EXPORT_LIMIT,
   USER_ROLES,
   USER_STATUS_FILTERS,
   LISTING_FILTERS,
   ALWAYS_CANCEL_REASONS,
   readListQuery,
   listUsers,
+  exportUsers,
   userDetails,
   suspendUser,
   unsuspendUser,

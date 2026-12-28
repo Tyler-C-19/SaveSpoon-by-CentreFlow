@@ -1,8 +1,4 @@
 /* The Users and Listings pages use the Vendors layout; these are their extra pieces. */
-.moderation-tools .vendor-search {
-  flex-basis: 100%;
-}
-
 .status-chip.is-admin,
 .status-chip.is-muted {
   background: var(--field);
@@ -175,6 +171,25 @@
 @media (max-width: 520px) {
   .status-filter.is-fit {
     grid-template-columns: repeat(var(--options), minmax(0, auto));
+    border-radius: 999px;
+  }
+
+  .status-filter.is-fit button {
+    flex-direction: row;
+    min-height: 36px;
+    padding: 0 8px;
+    border-radius: 999px;
+  }
+
+  .status-filter.is-fit .status-pill {
+    border-radius: 999px;
+  }
+
+  /* The pills are slim, but each one still takes a full 44px tap. */
+  .status-filter.is-fit button::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
 
   .status-filter.is-scroll {
@@ -187,6 +202,7 @@
     display: flex;
     gap: 4px;
     overflow-x: auto;
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     border-radius: 999px;

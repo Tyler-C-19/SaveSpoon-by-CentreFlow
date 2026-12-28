@@ -25,6 +25,12 @@ async function listUsers(req, res) {
   return res.json(await moderation.listUsers(query));
 }
 
+async function exportUsers(req, res) {
+  const query = moderation.readListQuery(req.query, { role: moderation.USER_ROLES, status: moderation.USER_STATUS_FILTERS });
+  if (query.error) return res.status(400).json({ error: query.error });
+  return res.json(await moderation.exportUsers(query));
+}
+
 async function userDetails(req, res) {
   const found = await moderation.userDetails(req.params.id);
   if (!found) return res.status(404).json(USER_NOT_FOUND);
@@ -77,6 +83,7 @@ function listingDecision(apply) {
 
 module.exports = {
   listUsers,
+  exportUsers,
   userDetails,
   suspendUser: userDecision(moderation.suspendUser),
   unsuspendUser: userDecision(moderation.unsuspendUser),
