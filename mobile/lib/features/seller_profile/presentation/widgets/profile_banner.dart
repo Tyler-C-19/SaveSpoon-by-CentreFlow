@@ -3,21 +3,39 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/app_button.dart';
-import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
+import '../../../listings/presentation/widgets/icon_text_field.dart';
+import '../../../listings/presentation/widgets/size_fade.dart';
 import '../../data/vendor_repository.dart';
 import '../../domain/vendor_validators.dart';
 
+// Asks a vendor with no stall description to add one, at the top of
+// My Profile. Dismissing it hides it until the app is opened again.
 class ProfileBanner extends StatefulWidget {
-  const ProfileBanner({super.key});
+  const ProfileBanner({super.key, this.onSaved});
+
+  // Runs after a description is saved from the banner.
+  final VoidCallback? onSaved;
 
   @override
   State<ProfileBanner> createState() => _ProfileBannerState();
 }
 
 class _ProfileBannerState extends State<ProfileBanner> {
+  // Per app run (one repository per run), so My Profile opening again
+  // doesn't bring a dismissed banner back.
+  static final Expando<bool> _dismissed = Expando();
+
   bool _visible = false;
+
+  void _dismiss() {
+    _dismissed[context.read<VendorRepository>()] = true;
+    setState(() => _visible = false);
+  }
 
   @override
   void initState() {
@@ -26,6 +44,7 @@ class _ProfileBannerState extends State<ProfileBanner> {
   }
 
   Future<void> _load() async {
+    if (_dismissed[context.read<VendorRepository>()] == true) return;
     try {
       final description = await context
           .read<VendorRepository>()
@@ -37,54 +56,81 @@ class _ProfileBannerState extends State<ProfileBanner> {
   }
 
   Future<void> _openForm() async {
-    final repository = context.read<VendorRepository>();
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      builder: (context) => _DescriptionSheet(repository: repository),
-    );
-    if (saved == true && mounted) setState(() => _visible = false);
+    final saved = await showDescriptionSheet(context);
+    if (saved && mounted) {
+      setState(() => _visible = false);
+      widget.onSaved?.call();
+    }
   }
 
+  // Grows in and fades up once the description is known to be empty, and
+  // folds away the same way, instead of jumping the page.
   @override
-  Widget build(BuildContext context) {
-    if (!_visible) return const SizedBox.shrink();
-    final colors = Theme.of(context).colorScheme;
+  Widget build(BuildContext context) => SizeFadeSwitcher(
+    child: _visible
+        ? KeyedSubtree(
+            key: const ValueKey('description-banner'),
+            child: _banner(context),
+          )
+        : const SizedBox(
+            key: ValueKey('description-banner-none'),
+            width: double.infinity,
+          ),
+  );
+
+  Widget _banner(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        0,
-      ),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Material(
-        color: colors.primaryContainer,
+        key: const ValueKey('description-banner-box'),
+        color: Theme.of(context).colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(AppRadius.md),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: _openForm,
-          child: Padding(
-            padding: const EdgeInsets.only(left: AppSpacing.md),
-            child: Row(
-              children: [
-                const Icon(Icons.edit_note),
-                const SizedBox(width: AppSpacing.sm),
-                const Expanded(
-                  child: Text('Add a description so customers know you better.'),
-                ),
-                IconButton(
-                  tooltip: 'Dismiss',
-                  icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _visible = false),
-                ),
-              ],
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            key: const ValueKey('description-banner-add'),
+            onTap: _openForm,
+            child: Padding(
+              padding: const EdgeInsets.only(left: AppSpacing.md),
+              child: Row(
+                children: [
+                  Icon(Icons.edit_note, size: LargeText.icon(context, 24)),
+                  SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+                  const Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                      child: Text(
+                        'Add a description so customers know you better.',
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss',
+                    icon: const Icon(Icons.close),
+                    onPressed: _dismiss,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+// The stall description on its own, above the page; true once saved.
+Future<bool> showDescriptionSheet(BuildContext context) async {
+  final repository = context.read<VendorRepository>();
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    showDragHandle: true,
+    builder: (context) => _DescriptionSheet(repository: repository),
+  );
+  return saved == true;
 }
 
 class _DescriptionSheet extends StatefulWidget {
@@ -101,6 +147,13 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
   final _description = TextEditingController();
   bool _isLoading = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // Save waits for some words.
+    _description.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -133,10 +186,11 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // The words scroll at large text; Save stays pinned under them.
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.lg,
+        0,
         AppSpacing.lg,
         AppSpacing.lg + MediaQuery.viewInsetsOf(context).bottom,
       ),
@@ -146,18 +200,40 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppTextField(
-              label: 'Description',
-              icon: Icons.notes_outlined,
-              controller: _description,
-              maxLines: 3,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              validator: _validate,
+            Flexible(
+              child: ScrollEdgeFade(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SheetHeading(
+                        'Stall Description',
+                        subtitle: 'What you cook and sell, in a line or two.',
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      ),
+                      IconTextField(
+                        label: 'Description',
+                        icon: Icons.notes_outlined,
+                        controller: _description,
+                        minLines: 3,
+                        maxLines: 6,
+                        maxLength: 500,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        validator: _validate,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             ErrorText(_error),
-            AppButton(label: 'Save', isLoading: _isLoading, onPressed: _save),
+            AppButton(
+              label: 'Save',
+              isLoading: _isLoading,
+              onPressed: _description.text.trim().isEmpty ? null : _save,
+            ),
           ],
         ),
       ),

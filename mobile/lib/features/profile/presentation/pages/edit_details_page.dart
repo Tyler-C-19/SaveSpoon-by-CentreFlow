@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
-import '../../../../core/widgets/app_text_field.dart';
+import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../auth/domain/auth_validators.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../auth/presentation/widgets/otp_input.dart';
@@ -13,10 +18,13 @@ import '../../../auth/presentation/widgets/resend_code_button.dart';
 import '../../data/photo_picker.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
+import '../widgets/delete_account_flow.dart';
 import '../widgets/picture_framer.dart';
 import '../widgets/profile_avatar.dart';
-import '../widgets/profile_heading.dart';
+import '../widgets/profile_text_field.dart';
 import 'edit_picture_page.dart';
+import '../../../listings/presentation/widgets/discard_changes_dialog.dart';
+import '../../../../core/utils/large_text.dart';
 
 // Closes with a ProfileChange for the profile page, or null when nothing
 // changed.
@@ -30,7 +38,7 @@ class EditDetailsPage extends StatefulWidget {
   static const String savedMessage = 'Account details updated.';
   static const String picMessage = 'Profile picture updated.';
   static const String emailOfflineNote =
-      "Can't be changed until the server can be reached.";
+      "Can't be changed until your details load.";
 
   // Passed on to the Edit Profile Picture page.
   final PhotoPicker? photoPicker;
@@ -56,6 +64,8 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
   String? _codeSentTo;
   bool _isSaving = false;
   String? _error;
+  // Why the saved details couldn't be loaded; the form still opens.
+  String? _loadError;
 
   @override
   void initState() {
@@ -63,7 +73,7 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
     final user = context.read<AuthProvider>().user;
     _name.text = user?.name ?? '';
     _phone.text = user?.phone ?? '';
-    _email.text = user?.email ?? '';
+    _email.text = breakableEmail(user?.email ?? '');
     for (final field in [_name, _phone, _email]) {
       field.addListener(_refresh);
     }
@@ -89,10 +99,12 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         _profile = profile;
         _name.text = profile.user.name;
         _phone.text = profile.user.phone ?? '';
-        _email.text = profile.user.email;
+        _email.text = breakableEmail(profile.user.email);
+        _loadError = null;
       });
-    } on ApiException {
+    } on ApiException catch (e) {
       // The form still opens, with email read-only.
+      if (mounted) setState(() => _loadError = e.message);
     } finally {
       if (mounted) setState(() => _isLoaded = true);
     }
@@ -104,7 +116,8 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
 
   bool get _emailEdited =>
       (_savedProfile?.canChangeEmail ?? false) &&
-      _email.text.trim().toLowerCase() != _currentEmail.toLowerCase();
+      plainEmail(_email.text).trim().toLowerCase() !=
+          _currentEmail.toLowerCase();
 
   // An email edit in progress keeps its field and box when the lock starts,
   // so nothing on the page moves.
@@ -173,7 +186,6 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
 
     setState(() => _isSaving = true);
     final repository = context.read<ProfileRepository>();
-    final navigator = Navigator.of(context);
     try {
       if (_detailsChanged) {
         _profile = await repository.updateDetails(
@@ -183,7 +195,7 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         _detailsSaved = true;
       }
       if (_emailChanged) {
-        final email = _email.text.trim().toLowerCase();
+        final email = plainEmail(_email.text).trim().toLowerCase();
         await repository.requestEmailChange(
           newEmail: email,
           currentPassword: _password.text,
@@ -205,13 +217,16 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         return;
       }
       // The profile page saves the new details once this page has closed.
-      navigator.pop(_closingResult());
+      if (mounted) Navigator.of(context).pop(_closingResult());
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 429) {
-        // The email box shows the lock instead.
-        setState(() => _error = null);
+      // Too many wrong passwords for an email change locks it, and the email
+      // box then says so. Any other refusal, a 429 for too many saves
+      // included, is said above Save.
+      if (e.statusCode == 429 && _emailChanged) {
         await _refreshLock();
+        if (!mounted) return;
+        setState(() => _error = _emailLocked ? null : e.message);
       } else {
         setState(() => _error = e.message);
       }
@@ -226,12 +241,12 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
     if (invalid != null) return;
 
     setState(() => _isSaving = true);
-    final navigator = Navigator.of(context);
     try {
       _profile = await context.read<ProfileRepository>().verifyEmailChange(
         _code.text,
       );
-      navigator.pop(
+      if (!mounted) return;
+      Navigator.of(context).pop(
         _closingResult(
           '${EditDetailsPage.savedMessage} Your email is now $_codeSentTo.',
         ),
@@ -257,42 +272,21 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
       _codeSentTo = null;
       _code.clear();
       _error = null;
-      _email.text = _currentEmail;
+      _email.text = breakableEmail(_currentEmail);
     });
   }
 
   Future<void> _leave() async {
-    final navigator = Navigator.of(context);
     if (_codeSentTo != null) {
       await _keepCurrentEmail();
-      navigator.pop(_closingResult());
+      if (mounted) Navigator.of(context).pop(_closingResult());
       return;
     }
-    if (_hasUnsavedChanges) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Discard changes?'),
-          content: const Text("Your changes haven't been saved."),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep Editing'),
-            ),
-            // Red like other actions that throw work away (Delete listing).
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
-            ),
-          ],
-        ),
-      );
-      if (discard != true) return;
+    if (_hasUnsavedChanges && !_isSaving) {
+      final discard = await confirmDiscardChanges(context);
+      if (!discard) return;
     }
-    navigator.pop(_closingResult());
+    if (mounted) Navigator.of(context).pop(_closingResult());
   }
 
   @override
@@ -303,46 +297,61 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         if (!didPop) _leave();
       },
       child: Scaffold(
-        appBar: AppBar(),
+        appBar: pageAppBar(context, title: 'Edit Account Details'),
         body: SafeArea(
           child: !_isLoaded
               ? const Center(child: CircularProgressIndicator())
               : Form(
                   key: _formKey,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const ProfileHeading(
-                          title: 'Edit Account Details',
-                          caption: 'Update your name, phone, email and profile picture.',
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        Center(
-                          child: ValueListenableBuilder(
-                            valueListenable: _name,
-                            builder: (context, value, _) => ProfileAvatar(
-                              name: value.text,
-                              photoUrl: _profile?.photoUrl,
+                  child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: ValueListenableBuilder(
+                              valueListenable: _name,
+                              builder: (context, value, _) => ProfileAvatar(
+                                name: value.text,
+                                photoUrl: _profile?.photoUrl,
+                              ),
                             ),
                           ),
-                        ),
-                        Center(
-                          child: TextButton.icon(
-                            onPressed:
-                                _isSaving ||
-                                    _codeSentTo != null ||
-                                    _profile == null
-                                ? null
-                                : _editPicture,
-                            icon: const Icon(Icons.photo_camera_outlined),
-                            label: const Text('Edit Profile Picture'),
+                          Center(
+                            child: TextButton.icon(
+                              onPressed:
+                                  _isSaving ||
+                                      _codeSentTo != null ||
+                                      _profile == null
+                                  ? null
+                                  : _editPicture,
+                              icon: LargeText.buttonLead(
+                                context,
+                                const Icon(Icons.photo_camera_outlined),
+                              ),
+                              label: const Text(
+                                'Edit Profile Picture',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        ..._detailsForm(),
-                      ],
+                          const SizedBox(height: AppSpacing.sm),
+                          if (_loadError case final reason?) ...[
+                            LoadError(
+                              key: const ValueKey('edit-details-load-error'),
+                              title: "Couldn't load your saved details",
+                              message: reason,
+                              onRetry: () {
+                                setState(() => _loadError = null);
+                                _loadProfile();
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                          ],
+                          ..._detailsForm(),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -363,17 +372,21 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppTextField(
+              ProfileTextField(
                 label: 'Full name',
                 icon: Icons.person_outline,
                 controller: _name,
+                // A long name wraps onto as many lines as it needs.
+                multiline: true,
+                keyboardType: TextInputType.name,
                 validator: AuthValidators.name,
               ),
               gap,
-              AppTextField(
+              ProfileTextField(
                 label: 'Phone number',
                 icon: Icons.phone_outlined,
                 controller: _phone,
+                fitOneLine: true,
                 keyboardType: TextInputType.phone,
                 validator: AuthValidators.phone,
               ),
@@ -381,26 +394,23 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
               if (_canChangeEmail)
                 IgnorePointer(
                   ignoring: _lockedMidEdit,
-                  child: AppTextField(
+                  child: ProfileTextField(
                     label: 'Email',
                     icon: Icons.email_outlined,
                     controller: _email,
-                    keyboardType: TextInputType.emailAddress,
+                    // Wraps after "@" or "." rather than shrinking.
+                    email: true,
                     autofillHints: const [AutofillHints.email],
-                    validator: AuthValidators.email,
+                    validator: (value) =>
+                        AuthValidators.email(plainEmail(value ?? '')),
                   ),
                 )
               else if (_savedProfile == null)
                 // The profile couldn't load, so the email shows but can't be edited.
-                TextFormField(
-                  initialValue: _currentEmail,
-                  enabled: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Email',
-                    prefixIcon: Icon(Icons.email_outlined),
-                    helperText: EditDetailsPage.emailOfflineNote,
-                    helperMaxLines: 2,
-                  ),
+                _ReadOnlyEmail(
+                  key: const ValueKey('email-read-only'),
+                  email: _currentEmail,
+                  note: EditDetailsPage.emailOfflineNote,
                 )
               else
                 _ReadOnlyEmail(
@@ -428,7 +438,7 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
               : null,
           onKeep: pending
               ? (_isSaving ? null : _keepCurrentEmail)
-              : () => _email.text = _currentEmail,
+              : () => _email.text = breakableEmail(_currentEmail),
           codeStep: pending
               ? [
                   OtpInput(controller: _code),
@@ -453,7 +463,7 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
             ignoring: _lockedMidEdit,
             child: Opacity(
               opacity: _lockedMidEdit ? 0.55 : 1,
-              child: AppTextField(
+              child: ProfileTextField(
                 label: 'Current password',
                 icon: Icons.lock_outline,
                 controller: _password,
@@ -479,7 +489,21 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
           onPressed: _hasUnsavedChanges && !_lockedMidEdit ? _save : null,
         ),
       ],
+      const SizedBox(height: AppSpacing.xl),
+      _DeleteAccountSection(
+        onDelete: _profile == null || _isSaving || pending
+            ? null
+            : _deleteAccount,
+      ),
     ];
+  }
+
+  // Deleting logs out; when it is blocked or stopped, the lock is read again.
+  Future<void> _deleteAccount() async {
+    final profile = _profile;
+    if (profile == null) return;
+    await runDeleteAccountFlow(context, profile);
+    if (mounted) await _refreshLock();
   }
 
   String _lockNote(UserProfile profile) {
@@ -510,57 +534,38 @@ class _EmailChangeBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final error = Theme.of(context).colorScheme.error;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.primaryPale,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Column(
+    return InfoBox(
+      icon: lockNote != null ? Icons.lock_clock_outlined : Icons.info_outline,
+      tone: lockNote != null ? InfoTone.danger : InfoTone.success,
+      action: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              lockNote != null
-                  ? Icon(Icons.lock_clock_outlined, color: error)
-                  : const Icon(Icons.info_outline, color: AppColors.primary),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  lockNote ??
-                      (sentTo == null
-                          ? "We'll email a code to the new address. You'll keep "
-                                'using $currentEmail until you confirm it.'
-                          : 'Code sent to $sentTo. Enter it within 5 minutes.'),
-                  style: lockNote == null
-                      ? null
-                      : TextStyle(color: error, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
           if (codeStep.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm),
             ...codeStep,
           ],
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               onPressed: onKeep,
-              icon: const Icon(Icons.undo),
+              icon: LargeText.buttonLead(context, const Icon(Icons.undo)),
               label: Text(
                 sentTo == null ? 'Keep Current Email' : 'Keep My Current Email',
+                textAlign: TextAlign.center,
               ),
             ),
           ),
         ],
+      ),
+      child: Text(
+        lockNote ??
+            (sentTo == null
+                ? "We'll email a code to the new address. You'll keep "
+                      'using $currentEmail until you confirm it.'
+                : 'Code sent to $sentTo. Enter it within 5 minutes.'),
+        style: lockNote == null
+            ? null
+            : const TextStyle(fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -568,6 +573,7 @@ class _EmailChangeBox extends StatelessWidget {
 
 class _ReadOnlyEmail extends StatelessWidget {
   const _ReadOnlyEmail({
+    super.key,
     required this.email,
     this.note,
     this.isWarning = false,
@@ -579,19 +585,91 @@ class _ReadOnlyEmail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     final error = Theme.of(context).colorScheme.error;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.email_outlined, color: AppColors.textMuted),
-      title: Text(email),
-      subtitle: note == null
-          ? null
-          : Text(
-              note!,
-              style: isWarning
-                  ? TextStyle(color: error, fontWeight: FontWeight.w600)
-                  : null,
+    final labelStyle = textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TwoLineIcon(
+            Icons.email_outlined,
+            size: 24,
+            color: AppColors.textMuted,
+            titleStyle: labelStyle,
+            lineStyle: textTheme.bodyLarge,
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.md)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Email', style: labelStyle),
+                Text(
+                  breakableEmail(email),
+                  semanticsLabel: email,
+                  style: textTheme.bodyLarge,
+                ),
+                if (note case final note?) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    note,
+                    style: isWarning
+                        ? textTheme.bodyMedium?.copyWith(
+                            color: error,
+                            fontWeight: FontWeight.w600,
+                          )
+                        : textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                  ),
+                ],
+              ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// At the bottom of the page, apart from the details: deleting the account.
+class _DeleteAccountSection extends StatelessWidget {
+  const _DeleteAccountSection({required this.onDelete});
+
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      key: const ValueKey('edit-details-delete-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          'Delete Account',
+          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Permanently delete your account and its details. Past orders are '
+          'kept for sales records.',
+          style: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        OutlinedButton.icon(
+          key: const ValueKey('edit-details-delete-account'),
+          style: AppButtonStyles.danger(context),
+          onPressed: onDelete,
+          icon: LargeText.buttonLead(context, const Icon(Icons.delete_outline)),
+          label: const Text('Delete Account', textAlign: TextAlign.center),
+        ),
+      ],
     );
   }
 }

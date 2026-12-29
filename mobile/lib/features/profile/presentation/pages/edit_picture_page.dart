@@ -1,13 +1,17 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../data/photo_picker.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/photo_crop.dart';
@@ -15,6 +19,8 @@ import '../../domain/user_profile.dart';
 import '../widgets/picture_framer.dart';
 import '../widgets/profile_avatar.dart';
 import '../widgets/profile_heading.dart';
+import '../../../listings/presentation/widgets/discard_changes_dialog.dart';
+import '../../../listings/presentation/widgets/listing_image.dart';
 
 // The one place to add, frame, replace or remove the profile picture.
 // Confirm saves straight away and closes with the saved profile; leaving
@@ -132,7 +138,6 @@ class _EditPicturePageState extends State<EditPicturePage> {
       _error = null;
     });
     final repository = context.read<ProfileRepository>();
-    final navigator = Navigator.of(context);
     try {
       final saved = switch (_shown) {
         _Shown.fresh => await repository.uploadPhoto(
@@ -147,12 +152,12 @@ class _EditPicturePageState extends State<EditPicturePage> {
       final url = saved.photoUrl;
       if (url != null && mounted) {
         await precacheImage(
-          NetworkImage(url),
+          listingPhotoProvider(url),
           context,
           onError: (_, _) {},
         ).timeout(const Duration(seconds: 10), onTimeout: () {});
       }
-      navigator.pop(saved);
+      if (mounted) Navigator.of(context).pop(saved);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -160,144 +165,271 @@ class _EditPicturePageState extends State<EditPicturePage> {
     }
   }
 
+  // The small preview needs the room of a tall phone. On a short one it would
+  // push the buttons out of view, and the crop circle shows the same picture.
+  static bool _showsPreview(BuildContext context, double height) =>
+      height >= 590 * math.max(1, LargeText.scaleOf(context));
+
   Future<void> _leave() async {
-    final navigator = Navigator.of(context);
-    if (_hasChanges) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Discard changes?'),
-          content: const Text("Your new picture hasn't been saved."),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep Editing'),
-            ),
-            // Red like other actions that throw work away (Delete listing).
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
-            ),
-          ],
-        ),
+    if (_hasChanges && !_isSaving) {
+      final discard = await confirmDiscardChanges(
+        context,
+        message: "Your new picture hasn't been saved.",
       );
-      if (discard != true) return;
+      if (!discard) return;
     }
-    navigator.pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final image = _image;
     final name = _profile.user.name;
+    final caption = PageCaption(
+      _canMove
+          ? 'Drag to move. Pinch or use the slider to zoom.'
+          : image == null
+          ? 'Choose a picture or take a photo.'
+          : 'Choose a new picture to change the framing.',
+    );
+    // At large text the how-to line would take the picture's room, so it
+    // goes under the picture with the buttons.
+    final captionOnTop = !LargeText.isLarge(context);
     return PopScope<UserProfile>(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _leave();
       },
       child: Scaffold(
-        appBar: AppBar(),
+        appBar: pageAppBar(context, title: 'Edit Profile Picture'),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ProfileHeading(
-                  title: 'Edit Profile Picture',
-                  caption: _canMove
-                      ? 'Drag to move. Pinch or use the slider to zoom.'
-                      : image == null
-                      ? 'Choose a picture or take a photo.'
-                      : 'Choose a new picture to change the framing.',
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              0,
+            ),
+            // The buttons keep the room they need (scrolling when the screen
+            // is short) and the picture takes the rest.
+            child: LayoutBuilder(
+              builder: (context, box) => CustomMultiChildLayout(
+                delegate: _PictureLayout(
+                  // The crop circle (at least 180 dp) and its zoom slider.
+                  minPicture: 180 + 56,
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Expanded(
-                  child: Center(
-                    child: image == null
-                        ? _NoPicture(name: name)
-                        : PictureFramer(
-                            key: ValueKey(_version),
-                            image: image,
-                            // A new picture starts centred.
-                            initialCrop: _shown == _Shown.fresh ? null : _crop,
-                            canMove: _canMove,
-                            sizer: widget.sizer,
-                            onCrop: (crop) => setState(() {
-                              _crop = crop;
-                              if (_shown == _Shown.saved) {
-                                _savedFraming ??= crop;
-                              }
-                            }),
-                          ),
+                children: [
+                  LayoutId(
+                    id: _Part.caption,
+                    child: captionOnTop ? caption : const SizedBox.shrink(),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
-                    ProfileAvatar(
-                      name: name,
-                      preview: image,
-                      previewCrop: _crop,
-                      size: 64,
+                  LayoutId(
+                    id: _Part.picture,
+                    child: Center(
+                      child: image == null
+                          ? FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _NoPicture(name: name),
+                            )
+                          : PictureFramer(
+                              key: ValueKey(_version),
+                              image: image,
+                              // A new picture starts centred.
+                              initialCrop: _shown == _Shown.fresh
+                                  ? null
+                                  : _crop,
+                              canMove: _canMove,
+                              sizer: widget.sizer,
+                              onCrop: (crop) => setState(() {
+                                _crop = crop;
+                                if (_shown == _Shown.saved) {
+                                  _savedFraming ??= crop;
+                                }
+                              }),
+                            ),
                     ),
-                    const SizedBox(width: AppSpacing.md),
-                    const Expanded(
-                      child: Text(
-                        'Preview',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  LayoutId(
+                    id: _Part.controls,
+                    child: ScrollEdgeFade(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!captionOnTop) ...[
+                              caption,
+                              const SizedBox(height: AppSpacing.md),
+                            ],
+                            if (_showsPreview(context, box.maxHeight)) ...[
+                              Row(
+                                children: [
+                                  ProfileAvatar(
+                                    name: name,
+                                    preview: image,
+                                    previewCrop: _crop,
+                                    size: 64,
+                                  ),
+                                  const SizedBox(width: AppSpacing.md),
+                                  const Expanded(
+                                    child: Text(
+                                      'Preview',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                            ],
+                            // A button that would wrap onto its own line fills it, so at
+                            // large text they stack full width.
+                            _PhotoActions(
+                              children: [
+                                TextButton.icon(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () => _pick(PhotoSource.gallery),
+                                  icon: LargeText.buttonLead(
+                                    context,
+                                    const Icon(Icons.photo_library_outlined),
+                                  ),
+                                  label: const Text(
+                                    'Choose from Gallery',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () => _pick(PhotoSource.camera),
+                                  icon: LargeText.buttonLead(
+                                    context,
+                                    const Icon(Icons.photo_camera_outlined),
+                                  ),
+                                  label: const Text(
+                                    'Take a Photo',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                                if (image != null)
+                                  TextButton.icon(
+                                    // Red, as it throws the picture away.
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                      overlayColor: Colors.transparent,
+                                    ),
+                                    onPressed: _isSaving ? null : _remove,
+                                    icon: LargeText.buttonLead(
+                                      context,
+                                      const Icon(Icons.delete_outline),
+                                    ),
+                                    label: const Text(
+                                      'Remove Picture',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            ErrorText(_error),
+                            AppButton(
+                              label: 'Confirm',
+                              isLoading: _isSaving,
+                              onPressed: _hasChanges ? _confirm : null,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            TextButton.icon(
+                              onPressed: _hasChanges && !_isSaving
+                                  ? _undo
+                                  : null,
+                              icon: LargeText.buttonLead(
+                                context,
+                                const Icon(Icons.undo),
+                              ),
+                              label: const Text(
+                                'Undo',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _isSaving
-                          ? null
-                          : () => _pick(PhotoSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Choose from Gallery'),
-                    ),
-                    TextButton.icon(
-                      onPressed: _isSaving
-                          ? null
-                          : () => _pick(PhotoSource.camera),
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Take a Photo'),
-                    ),
-                    if (image != null)
-                      TextButton.icon(
-                        onPressed: _isSaving ? null : _remove,
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Remove Picture'),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                ErrorText(_error),
-                AppButton(
-                  label: 'Confirm',
-                  isLoading: _isSaving,
-                  onPressed: _hasChanges ? _confirm : null,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextButton.icon(
-                  onPressed: _hasChanges && !_isSaving ? _undo : null,
-                  icon: const Icon(Icons.undo),
-                  label: const Text('Undo'),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+enum _Part { caption, picture, controls }
+
+class _PictureLayout extends MultiChildLayoutDelegate {
+  _PictureLayout({required this.minPicture});
+
+  // The picture keeps at least this much height; below it the buttons
+  // scroll instead. When even that leaves the buttons less than
+  // [_minControls], the picture gives way, so a button always shows.
+  final double minPicture;
+
+  static const double _minControls = 120;
+
+  static const double _gap = AppSpacing.md;
+
+  @override
+  void performLayout(Size size) {
+    final width = BoxConstraints.tightFor(width: size.width);
+    final caption = layoutChild(
+      _Part.caption,
+      width.copyWith(minHeight: 0, maxHeight: size.height),
+    ).height;
+    final captionGap = caption > 0 ? _gap : 0.0;
+    final room = size.height - caption - captionGap - _gap;
+    final controls = layoutChild(
+      _Part.controls,
+      BoxConstraints(
+        minWidth: size.width,
+        maxWidth: size.width,
+        maxHeight: math.max(math.min(_minControls, room), room - minPicture),
+      ),
+    ).height;
+    final picture = (room - controls).clamp(0.0, double.infinity);
+    layoutChild(_Part.picture, BoxConstraints.tight(Size(size.width, picture)));
+    positionChild(_Part.caption, Offset.zero);
+    positionChild(_Part.picture, Offset(0, caption + captionGap));
+    positionChild(
+      _Part.controls,
+      Offset(0, caption + captionGap + picture + _gap),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_PictureLayout oldDelegate) =>
+      oldDelegate.minPicture != minPicture;
+}
+
+class _PhotoActions extends StatelessWidget {
+  const _PhotoActions({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (LargeText.isCompact(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    }
+    return Wrap(alignment: WrapAlignment.center, children: children);
   }
 }
 

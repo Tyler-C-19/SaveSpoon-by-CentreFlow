@@ -143,8 +143,13 @@ class AuthProvider extends ChangeNotifier {
     _suspendedNotice = false;
   }
 
+  static const sessionEndedMessage =
+      'Your session has ended. Log in again to continue.';
+
   void handleSessionExpired() {
-    if (_status != AuthStatus.unauthenticated) _clearAndSignOut();
+    if (_status == AuthStatus.unauthenticated) return;
+    if (!_suspendedNotice) _signedOutMessage = sessionEndedMessage;
+    _clearAndSignOut();
   }
 
   Future<void> _clearAndSignOut() async {

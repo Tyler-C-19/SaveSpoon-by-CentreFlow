@@ -150,6 +150,7 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     final circleSize =
         2 * math.sqrt(size.width * size.width + size.height * size.height);
     final travel = BrandHeader.logoCentreY(context) - size.height / 2;
+    final logoSize = BrandHeader.heightOf(context);
 
     return Scaffold(
       backgroundColor: AppColors.splashBackground,
@@ -186,11 +187,11 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
                 ),
               );
             },
-            child: BrandHeader.logo(key: SplashPage.logoKey),
+            child: BrandHeader.logo(key: SplashPage.logoKey, size: logoSize),
           ),
           // Above the logo so its square background stays hidden.
           Positioned.fill(
-            top: BrandHeader.logoCentreY(context) + BrandHeader.height / 2,
+            top: BrandHeader.logoCentreY(context) + logoSize / 2,
             child: AnimatedBuilder(
               animation: _auth,
               builder: (context, child) =>

@@ -5,6 +5,7 @@ class AuthUser {
     required this.email,
     required this.role,
     this.phone,
+    this.photoUrl,
     this.hasVendorProfile = false,
   });
 
@@ -14,6 +15,7 @@ class AuthUser {
     email: json['email'] as String,
     role: json['role'] as String,
     phone: json['phone'] as String?,
+    photoUrl: json['photoUrl'] as String?,
     hasVendorProfile: json['hasVendorProfile'] as bool? ?? false,
   );
 
@@ -22,6 +24,7 @@ class AuthUser {
   final String email;
   final String role;
   final String? phone;
+  final String? photoUrl;
   final bool hasVendorProfile;
 
   bool get canUseMobileApp => role == 'customer' || role == 'vendor';
@@ -34,6 +37,7 @@ class AuthUser {
     email: email,
     role: role,
     phone: phone,
+    photoUrl: photoUrl,
     hasVendorProfile: true,
   );
 
@@ -43,6 +47,7 @@ class AuthUser {
     'email': email,
     'role': role,
     'phone': phone,
+    'photoUrl': photoUrl,
     'hasVendorProfile': hasVendorProfile,
   };
 }

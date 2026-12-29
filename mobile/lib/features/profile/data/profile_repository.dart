@@ -11,7 +11,7 @@ class ProfileRepository {
   static UserProfile _profile(dynamic data) {
     final user = data is Map ? data['user'] : null;
     if (user is! Map<String, dynamic>) {
-      throw const ApiException("We couldn't load your profile.");
+      throw const ApiException(ServerMessages.unreadable);
     }
     return UserProfile.fromJson(user);
   }

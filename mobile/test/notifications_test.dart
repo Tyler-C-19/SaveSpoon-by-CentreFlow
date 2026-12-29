@@ -863,7 +863,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('clear-all')));
       await tester.pumpAndSettle();
-      expect(find.text('Clear all notifications?'), findsOneWidget);
+      expect(find.text('Clear All Notifications?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(server.called('DELETE', '/api/notifications'), isEmpty);
@@ -1112,16 +1112,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
       expect(find.text('Pickup reminders'), findsNothing);
+      // The pencil stays, so the settings page can still be opened.
       expect(
         find.byKey(const ValueKey('notification-settings-edit')),
-        findsNothing,
+        findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('notifications-turn-on')));
       await tester.pumpAndSettle();
 
       expect(setup.push.requests, 1);
-      expect(find.textContaining('Open Settings and turn on'), findsOneWidget);
+      expect(find.textContaining('Still off.'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('notifications-turn-on')));
@@ -1141,6 +1142,35 @@ void main() {
       setup.controller.dispose();
     });
 
+    testWidgets('a vendor\'s card keeps its pencil while notifications are '
+        'off, like a customer\'s', (tester) async {
+      final setup = _controller(now: now);
+      setup.push.permitted = false;
+      await tester.runAsync(() => setup.controller.signedIn('vendor'));
+      setup.server.prefs = {'orderAlerts': true, 'stockAlerts': true};
+      String? opened;
+      await tester.pumpWidget(
+        host(
+          server: setup.server,
+          controller: setup.controller,
+          child: Scaffold(
+            body: NotificationSettingsSection(
+              role: 'vendor',
+              onEdit: (location) async => opened = location,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('notification-settings-edit')),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, '/vendor/profile/notifications');
+      setup.controller.dispose();
+    });
+
     testWidgets('Notification Settings shows no switches while notifications '
         'are off', (tester) async {
       final setup = _controller(now: now);
@@ -1157,7 +1187,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
-      expect(find.text('Save Changes'), findsNothing);
+      // Save Changes at the end, like the customer's page, off while
+      // nothing has changed; no extra heading, as the title says it.
+      expect(find.text('Notification Settings'), findsOneWidget);
+      expect(find.textContaining('Choose which notifications'), findsNothing);
+      expect(find.text('Save Changes'), findsOneWidget);
 
       setup.push.grant = true;
       await tester.runAsync(() => setup.controller.turnOn());

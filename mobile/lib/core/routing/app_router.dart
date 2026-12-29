@@ -46,6 +46,7 @@ import '../theme/app_theme.dart';
 import '../../features/seller_profile/presentation/pages/stall_page.dart';
 import '../../features/seller_profile/presentation/pages/stall_photos_page.dart';
 import '../widgets/page_messages.dart';
+import '../widgets/readable_width.dart';
 
 abstract final class AppRoutes {
   static const String splash = '/';
@@ -210,7 +211,7 @@ Future<String> _addToCart(BuildContext context, String id, int quantity) =>
 GoRouter createAppRouter(AuthProvider auth) => GoRouter(
   initialLocation: AppRoutes.splash,
   // "Added to cart" and the like go when a page opens or closes.
-  observers: [PageMessageCloser()],
+  observers: [PageMessageCloser(), ScrimObserver()],
   refreshListenable: auth,
   redirect: (context, state) => resolveRedirect(
     location: state.matchedLocation,
@@ -251,8 +252,10 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
     ),
     GoRoute(
       path: AppRoutes.register,
-      pageBuilder: (context, state) =>
-          _slideInPage(state, const RegisterPage()),
+      pageBuilder: (context, state) => _slideInPage(
+        state,
+        RegisterPage(initialEmail: state.extra as String?),
+      ),
     ),
     GoRoute(
       path: AppRoutes.verifyEmail,
@@ -347,6 +350,14 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ),
     ],
     for (final role in ['customer', 'vendor']) ...[
+      // Opened from the header, like Notifications, on top of the tabs.
+      GoRoute(
+        path: role == 'vendor'
+            ? AppRoutes.vendorProfile
+            : AppRoutes.customerProfile,
+        pageBuilder: (context, state) =>
+            _slideInPage<void>(state, const ProfilePage()),
+      ),
       GoRoute(
         path: AppRoutes.notificationsFor(role),
         pageBuilder: (context, state) =>
@@ -446,7 +457,6 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
           const CartPage(onOrdered: _openConfirmation),
         ),
         _tab(AppRoutes.customerOrders, const OrdersPage()),
-        _tab(AppRoutes.customerProfile, const ProfilePage()),
       ],
     ),
     StatefulShellRoute.indexedStack(
@@ -479,7 +489,6 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
             ),
           ],
         ),
-        _tab(AppRoutes.vendorProfile, const ProfilePage()),
       ],
     ),
   ],

@@ -5,19 +5,27 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
+import '../../../../core/widgets/first_line_icon.dart';
+import '../../../profile/presentation/widgets/dialog_body.dart';
+import '../../../profile/presentation/widgets/profile_heading.dart';
+import '../../../orders/presentation/widgets/order_card.dart' show LineIcon;
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
 import '../../data/card_payments.dart';
 import '../../domain/payment.dart';
 import 'card_brand_mark.dart';
 import 'info_bubble.dart';
 
-const String cardsLoadFailed = "We couldn't load your saved cards.";
+const String cardsLoadFailed = "Couldn't load your saved cards.";
 // Like the email field when the server is down.
 const String cardsOfflineNote =
     "Saved cards can't be shown until the server can be reached.";
 const String cardSavedMessage = 'Card saved.';
 const String cardRemovedMessage = 'Card removed.';
-const String cardRemoveFailed =
-    "We couldn't remove the card. Please try again.";
+const String cardRemoveFailed = "Couldn't remove the card.";
+const String cardsGenericReason = 'Something went wrong. Try again.';
 const String cardsNote =
     'Cards are kept by Stripe. SaveSpoon never sees your card number.';
 
@@ -69,10 +77,22 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
     } on ApiException catch (e) {
       // Cards already shown stay; only a first load says it failed. The
       // server's own words when it answered (e.g. card payments are off).
-      final status = e.statusCode;
-      final offline = status == null || ServerMessages.all.contains(e.message);
+      // Only a server that couldn't be reached gets the offline note; an
+      // unreadable reply or a bare "Not found." gets the plain failure.
+      final offline =
+          e.message == ServerMessages.unreachable ||
+          e.message == ServerMessages.unavailable ||
+          e.message == ServerMessages.timeout;
+      final reason =
+          e.statusCode == 404 || e.message == ServerMessages.unreadable
+          ? cardsGenericReason
+          : e.message;
       if (mounted && _cards == null) {
-        setState(() => _error = offline ? cardsOfflineNote : e.message);
+        setState(
+          () => _error = offline
+              ? cardsOfflineNote
+              : failureText(cardsLoadFailed, reason),
+        );
       }
     }
   }
@@ -99,9 +119,23 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
         await _load();
       }
     } on ApiException catch (e) {
-      if (mounted) _say(e.message);
+      if (mounted) {
+        showFailureSnackBar(
+          context,
+          what: "Couldn't add the card.",
+          reason: e.message,
+          onRetry: _add,
+        );
+      }
     } on CardSetupFailed catch (e) {
-      if (mounted) _say(e.message);
+      if (mounted) {
+        showFailureSnackBar(
+          context,
+          what: "Couldn't add the card.",
+          reason: e.message,
+          onRetry: _add,
+        );
+      }
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -111,23 +145,30 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Remove ${card.title}?'),
-        content: const Text(
-          "It won't be offered at checkout any more. You can add it again "
-          'any time.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep Card'),
+        titlePadding: dialogTitlePadding(context),
+        contentPadding: dialogContentPadding(context),
+        title: DialogTitle('Remove ${keepCardDigits(card.title)}?'),
+        content: const DialogBody(
+          child: Text(
+            "It won't be offered at checkout any more. You can add it again "
+            'any time.',
           ),
-          TextButton(
-            key: const ValueKey('confirm-remove-card'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
+        ),
+        actionsOverflowAlignment: OverflowBarAlignment.center,
+        actions: [
+          DialogButtons(
+            mainFirst: [
+              FilledButton(
+                key: const ValueKey('confirm-remove-card'),
+                style: AppButtonStyles.dangerFilled(context),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Remove', textAlign: TextAlign.center),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Keep Card', textAlign: TextAlign.center),
+              ),
+            ],
           ),
         ],
       ),
@@ -145,8 +186,15 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
         widget.payments.savedCards = _cards;
       });
       _say(cardRemovedMessage);
-    } on ApiException {
-      if (mounted) _say(cardRemoveFailed);
+    } on ApiException catch (e) {
+      if (mounted) {
+        showFailureSnackBar(
+          context,
+          what: cardRemoveFailed,
+          reason: e.message,
+          onRetry: () => _remove(card),
+        );
+      }
     } finally {
       if (mounted) setState(() => _removing.remove(card.id));
     }
@@ -166,7 +214,7 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.md,
         AppSpacing.sm,
-        AppSpacing.sm,
+        AppSpacing.md,
         AppSpacing.md,
       ),
       decoration: BoxDecoration(
@@ -202,20 +250,18 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
               child: Column(
                 children: [
                   for (final method in DefaultMethod.values)
-                    RadioListTile<DefaultMethod>(
+                    _MethodOption(
                       key: ValueKey('default-${method.value}'),
-                      value: method,
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      title: Text(method.label),
-                      subtitle: Text(switch (method) {
+                      method: method,
+                      selected: widget.payments.defaultMethod == method,
+                      onTap: () => _setDefault(method),
+                      subtitle: switch (method) {
                         DefaultMethod.lastUsed =>
                           'What you paid with last time ($last)',
                         DefaultMethod.payAtPickup => 'Pay when you collect',
                         DefaultMethod.card =>
                           'Where the stall takes it; otherwise Pay at Pickup',
-                      }),
+                      },
                     ),
                 ],
               ),
@@ -234,26 +280,18 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
               ),
               // The card brands' trademark credit, tucked in an (i).
               if (_cards?.any((card) => hasCardLogo(card.brand)) ?? false)
-                const InfoBubble(
-                  key: ValueKey('card-logo-credit'),
+                InfoBubble(
+                  key: const ValueKey('card-logo-credit'),
                   message: cardLogoCredit,
-                  iconSize: 16,
+                  iconSize: LargeText.icon(context, 16),
                 ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          // The list fades in and the box grows smoothly once the cards
-          // arrive, instead of jumping.
-          AnimatedSize(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-            alignment: Alignment.topCenter,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.topLeft,
-                children: [...previous, ?current],
-              ),
+          // The old rows fold away as the new ones fold in once the cards
+          // arrive, so the box's height glides instead of jumping.
+          ClipRect(
+            child: FoldSwitcher(
               child: Column(
                 key: ValueKey(_cardsState),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -273,20 +311,21 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.add_card),
-              label: const Text('Add Card'),
+                  : LargeText.buttonLead(context, const Icon(Icons.add_card)),
+              label: const Text('Add Card', textAlign: TextAlign.center),
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
+              LineIcon(
                 Icons.lock_outline,
-                size: 16,
+                base: 16,
                 color: AppColors.textMuted,
+                style: muted,
               ),
-              const SizedBox(width: AppSpacing.xs),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
               Expanded(child: Text(cardsNote, style: muted)),
             ],
           ),
@@ -320,10 +359,10 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
               error == cardsOfflineNote
                   ? Icons.power_off_outlined
                   : Icons.error_outline,
-              size: 20,
+              size: LargeText.icon(context, 20),
               color: AppColors.textMuted,
             ),
-            const SizedBox(width: AppSpacing.sm),
+            SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
             Expanded(
               child: Text(
                 error,
@@ -331,11 +370,11 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
                 style: muted,
               ),
             ),
-            IconButton(
+            TextButton(
               key: const ValueKey('cards-retry'),
-              tooltip: 'Try again',
-              icon: const Icon(Icons.refresh),
+              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: _load,
+              child: const Text('Try Again', textAlign: TextAlign.center),
             ),
           ],
         ),
@@ -371,8 +410,11 @@ class _PaymentSettingsSectionState extends State<PaymentSettingsSection> {
           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
           child: Row(
             children: [
-              // The brand's logo, or the card icon.
-              CardBrandMark(brand: card.brand),
+              // The brand's logo, or the card icon, growing with the text.
+              CardBrandMark(
+                brand: card.brand,
+                height: LargeText.icon(context, 32),
+              ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
@@ -497,16 +539,19 @@ class _PaymentSummarySectionState extends State<PaymentSummarySection> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: AppColors.textMuted),
-          const SizedBox(width: AppSpacing.sm),
+          TwoLineIcon(
+            icon,
+            color: AppColors.textMuted,
+            titleStyle: theme.textTheme.bodySmall,
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: AppColors.textMuted,
                   ),
                 ),
@@ -542,10 +587,9 @@ class _PaymentSummarySectionState extends State<PaymentSummarySection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text('Payment', style: theme.textTheme.titleMedium),
-              ),
+              const Expanded(child: SectionTitle('Payment')),
               IconButton(
                 key: const ValueKey('edit-payment'),
                 tooltip: 'Edit payment settings',
@@ -563,10 +607,84 @@ class _PaymentSummarySectionState extends State<PaymentSummarySection> {
           row(
             const ValueKey('payment-summary-cards'),
             Icons.credit_card,
-            'Saved cards',
+            'Saved Cards',
             _cardsText,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// One default-method choice: the radio (growing with the text) level with
+// the title's first line, and the line under it starting under the title.
+// The whole row is the tap target.
+class _MethodOption extends StatelessWidget {
+  const _MethodOption({
+    super.key,
+    required this.method,
+    required this.selected,
+    required this.onTap,
+    required this.subtitle,
+  });
+
+  final DefaultMethod method;
+  final bool selected;
+  final VoidCallback onTap;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scale = LargeText.iconScale(context);
+    final radio = 40 * scale;
+    final line = FirstLineIcon.lineHeight(context, textTheme.bodyLarge);
+    final row = line > radio ? line : radio;
+    return MergeSemantics(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: radio,
+                  height: row,
+                  child: Center(
+                    child: Transform.scale(
+                      scale: scale,
+                      child: Radio<DefaultMethod>(value: method),
+                    ),
+                  ),
+                ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: row > line ? (row - line) / 2 : 0,
+                        ),
+                        child: Text(method.label, style: textTheme.bodyLarge),
+                      ),
+                      Text(
+                        subtitle,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

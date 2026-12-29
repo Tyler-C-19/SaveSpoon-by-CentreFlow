@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
@@ -719,9 +720,11 @@ void main() {
       final cart = home.read<CartProvider>();
       expect(cart.count, 1);
 
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Log Out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
       await tester.pumpAndSettle();
 
       expect(cart.count, 0);

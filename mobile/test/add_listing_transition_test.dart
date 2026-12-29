@@ -56,13 +56,19 @@ Future<void> _openListingsTab(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+// The button beside the title: its label, or just its icon when the title
+// needs the room (the test font is about twice as wide as the phone's).
+Finder _addListing() => find.byTooltip('Add Listing').evaluate().isNotEmpty
+    ? find.byTooltip('Add Listing')
+    : find.text('Add Listing');
+
 void main() {
   final pageTitle = find.text('Add a Listing');
 
   testWidgets('the page slides in from the right', (tester) async {
     await _openListingsTab(tester);
 
-    await tester.tap(find.text('Add Listing'));
+    await tester.tap(_addListing());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 130));
     await tester.pump();
@@ -79,7 +85,7 @@ void main() {
 
   testWidgets('going back slides the page out to the right', (tester) async {
     await _openListingsTab(tester);
-    await tester.tap(find.text('Add Listing'));
+    await tester.tap(_addListing());
     await tester.pumpAndSettle();
     final settled = tester.getTopLeft(pageTitle);
 
@@ -98,7 +104,7 @@ void main() {
     tester,
   ) async {
     await _openListingsTab(tester);
-    await tester.tap(find.text('Add Listing'));
+    await tester.tap(_addListing());
     await tester.pumpAndSettle();
 
     await tester.enterText(find.bySemanticsLabel('Item name'), 'Nasi Lemak');
@@ -121,11 +127,11 @@ void main() {
   });
 
   for (final (name, button, pageText) in [
-    ('Forgot password', find.text('Forgot password?'), 'Forgot password'),
+    ('Forgot password', find.text('Forgot Password?'), 'Forgot Password'),
     (
       'Email sign-up',
-      find.text('Email').last,
-      'Already have an account? Log in',
+      find.text('Sign Up with Email'),
+      'Already have an account? Log\u00A0In',
     ),
   ]) {
     testWidgets('$name on the login page slides in and back out', (

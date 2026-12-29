@@ -3,12 +3,18 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:savespoon/core/utils/external_links.dart';
+import 'package:savespoon/core/utils/text_breaks.dart';
+import 'package:savespoon/features/auth/domain/auth_validators.dart';
 import 'package:savespoon/features/auth/presentation/pages/account_suspended_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/complete_google_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
+import 'package:savespoon/features/auth/presentation/pages/register_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/reset_password_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/verify_email_page.dart';
+import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/home/presentation/pages/home_page.dart';
+import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 
 import 'helpers.dart';
 
@@ -49,7 +55,7 @@ void main() {
       },
     );
 
-    await tester.tap(find.text('Email').last);
+    await tester.tap(find.text('Sign Up with Email'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Vendor'));
     await tester.pump();
@@ -65,7 +71,7 @@ void main() {
     expect(calls['/api/auth/register']!['role'], 'vendor');
     expect(calls['/api/auth/register']!['acceptedTerms'], true);
     expect(find.byType(VerifyEmailPage), findsOneWidget);
-    expect(find.textContaining('Resend code in'), findsOneWidget);
+    expect(find.textContaining('Resend Code in'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '123456');
     await tapButton(tester, 'Verify');
@@ -91,7 +97,7 @@ void main() {
         return jsonResponse({});
       },
     );
-    await tester.tap(find.text('Email').last);
+    await tester.tap(find.text('Sign Up with Email'));
     await tester.pumpAndSettle();
 
     await tapButton(tester, 'Create Account');
@@ -124,7 +130,7 @@ void main() {
         'error': 'An account with this email already exists.',
       }, 409),
     );
-    await tester.tap(find.text('Email').last);
+    await tester.tap(find.text('Sign Up with Email'));
     await tester.pumpAndSettle();
     await tester.enterText(field('Full name'), 'Test Person');
     await tester.enterText(field('Email'), 'person@example.com');
@@ -161,7 +167,7 @@ void main() {
     );
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.byType(VerifyEmailPage), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '12');
@@ -192,10 +198,10 @@ void main() {
     );
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
 
     await tester.tap(
-      find.textContaining('Resend code in'),
+      find.textContaining('Resend Code in'),
       warnIfMissed: false,
     );
     await tester.pump();
@@ -203,10 +209,10 @@ void main() {
 
     await tester.pump(const Duration(seconds: 61));
     await tester.pump();
-    await tester.tap(find.text('Resend code'));
+    await tester.tap(find.text('Resend Code'));
     await tester.pumpAndSettle();
     expect(resends, 1);
-    expect(find.textContaining('Resend code in'), findsOneWidget);
+    expect(find.textContaining('Resend Code in'), findsOneWidget);
     await leaveTimers(tester);
   });
 
@@ -224,17 +230,17 @@ void main() {
       },
     );
 
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.text('Enter your password.'), findsOneWidget);
 
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Wrong1234');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.text('Incorrect email or password.'), findsOneWidget);
     expect(find.byType(LoginPage), findsOneWidget);
 
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.byType(HomePage), findsOneWidget);
   });
 
@@ -248,7 +254,7 @@ void main() {
     );
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(
       find.text("You're offline or the server can't be reached."),
       findsOneWidget,
@@ -270,15 +276,15 @@ void main() {
       },
     );
 
-    await tapButton(tester, 'Forgot password?');
+    await tapButton(tester, 'Forgot Password?');
     await tester.enterText(field('Email'), 'person@example.com');
-    await tapButton(tester, 'Send code');
+    await tapButton(tester, 'Send Code');
     expect(find.byType(ResetPasswordPage), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '654321');
     await tester.enterText(field('New password'), 'NewSecret456');
-    await tester.enterText(field('Retype password'), 'NewSecret456');
-    await tapButton(tester, 'Confirm');
+    await tester.enterText(field('Confirm password'), 'NewSecret456');
+    await tapButton(tester, 'Reset Password');
 
     expect(reset, {
       'email': 'person@example.com',
@@ -331,13 +337,16 @@ void main() {
 
     await tapButton(tester, 'Continue with Google');
     expect(find.byType(CompleteGooglePage), findsOneWidget);
-    expect(find.textContaining('person@example.com'), findsOneWidget);
+    expect(
+      find.textContaining(breakableEmail('person@example.com')),
+      findsOneWidget,
+    );
 
-    await tapButton(tester, 'Finish signing up');
+    await tapButton(tester, 'Finish Signing Up');
     expect(find.text('Enter a valid phone number.'), findsOneWidget);
 
     await tester.enterText(field('Phone number'), '012-3456789');
-    await tapButton(tester, 'Finish signing up');
+    await tapButton(tester, 'Finish Signing Up');
     expect(
       find.text('Accept the Terms and Privacy Policy to continue.'),
       findsOneWidget,
@@ -348,7 +357,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byType(Checkbox));
     await tester.pump();
-    await tapButton(tester, 'Finish signing up');
+    await tapButton(tester, 'Finish Signing Up');
 
     expect(completed, {
       'idToken': 'google-token',
@@ -397,9 +406,11 @@ void main() {
       googleAuth: google,
       onRequest: (_) async => jsonResponse({'user': userJson}),
     );
-    await tester.tap(find.text('Profile'));
+    await tester.tap(find.byType(ProfileChip));
     await tester.pumpAndSettle();
     await tapButton(tester, 'Log Out');
+    await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
+    await tester.pumpAndSettle();
     expect(google.signOuts, 1);
   });
 
@@ -449,9 +460,11 @@ void main() {
       storage: storage,
       onRequest: (_) async => jsonResponse({'user': userJson}),
     );
-    await tester.tap(find.text('Profile'));
+    await tester.tap(find.byType(ProfileChip));
     await tester.pumpAndSettle();
     await tapButton(tester, 'Log Out');
+    await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
+    await tester.pumpAndSettle();
     expect(find.byType(LoginPage), findsOneWidget);
     expect(storage.token, isNull);
   });
@@ -472,7 +485,7 @@ void main() {
 
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.text(suspended), findsOneWidget);
     expect(find.byType(LoginPage), findsOneWidget);
   });
@@ -491,7 +504,7 @@ void main() {
       );
       expect(find.byType(AccountSuspendedPage), findsOneWidget);
       expect(find.text('Account Suspended'), findsOneWidget);
-      expect(find.text('Reason: Repeated no-shows'), findsOneWidget);
+      expect(find.text('Reason: Repeated no\u2011shows'), findsOneWidget);
       expect(
         find.text(
           'If you think this is a mistake, email support@savespoon.com to appeal.',
@@ -506,7 +519,7 @@ void main() {
 
       await tester.enterText(field('Email'), 'person@example.com');
       await tester.enterText(field('Password'), 'Secret123');
-      await tapButton(tester, 'Login');
+      await tapButton(tester, 'Log In');
       expect(find.text(suspended), findsOneWidget);
     },
   );
@@ -522,7 +535,7 @@ void main() {
     );
     await tester.enterText(field('Email'), 'person@example.com');
     await tester.enterText(field('Password'), 'Secret123');
-    await tapButton(tester, 'Login');
+    await tapButton(tester, 'Log In');
     expect(find.byType(AccountSuspendedPage), findsNothing);
     expect(find.text(suspended), findsOneWidget);
   });
@@ -547,5 +560,124 @@ void main() {
     final other = suspensionParts('Something else.');
     expect(other.reason, isNull);
     expect(other.rest, 'Something else.');
+  });
+
+  testWidgets('an ended session explains itself on login as a note', (
+    tester,
+  ) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(token: 'expired'),
+      onRequest: (_) async => jsonResponse({'error': 'Expired'}, 401),
+    );
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('login-notice')), findsOneWidget);
+    expect(find.text(AuthProvider.sessionEndedMessage), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsNothing);
+
+    await tester.enterText(field('Email'), 'person@example.com');
+    await tester.enterText(field('Password'), 'Secret123');
+    await tapButton(tester, 'Log In');
+    expect(find.byKey(const ValueKey('login-notice')), findsNothing);
+  });
+
+  testWidgets('register checks every field and the Terms at once', (
+    tester,
+  ) async {
+    var requests = 0;
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(),
+      onRequest: (_) async {
+        requests++;
+        return jsonResponse({});
+      },
+    );
+    await tester.tap(find.text('Sign Up with Email'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Password'), 'short');
+    await tapButton(tester, 'Create Account');
+
+    expect(find.text('Enter your full name.'), findsOneWidget);
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
+    expect(find.text('Enter a valid phone number.'), findsOneWidget);
+    expect(find.text(AuthValidators.passwordError), findsOneWidget);
+    expect(find.text('Confirm your password.'), findsOneWidget);
+    expect(find.text(RegisterPage.termsError), findsOneWidget);
+    expect(requests, 0);
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    expect(find.text(RegisterPage.termsError), findsNothing);
+  });
+
+  testWidgets('register scrolls up to the first field with a problem', (
+    tester,
+  ) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(),
+      onRequest: (_) async => jsonResponse({}),
+    );
+    tester.view.physicalSize = const Size(360, 640);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sign Up with Email'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign Up with Email'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Email'), 'person@example.com');
+    await tester.enterText(field('Phone number'), '012-3456789');
+    await tester.enterText(field('Password'), 'Secret123');
+    await tester.enterText(field('Confirm password'), 'Secret123');
+    await tester.ensureVisible(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    await tapButton(tester, 'Create Account');
+
+    final name = tester.getRect(field('Full name'));
+    expect(name.top, greaterThanOrEqualTo(0));
+    expect(name.bottom, lessThanOrEqualTo(640));
+    expect(find.text('Enter your full name.'), findsOneWidget);
+  });
+
+  testWidgets('Account Suspended offers an email to support', (tester) async {
+    final opened = <Uri>[];
+    final before = ExternalLinks.opener;
+    ExternalLinks.opener = (uri) async {
+      opened.add(uri);
+      return true;
+    };
+    addTearDown(() => ExternalLinks.opener = before);
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(token: 'saved'),
+      onRequest: (_) async =>
+          jsonResponse({'error': suspended, 'code': 'ACCOUNT_SUSPENDED'}, 401),
+    );
+
+    await tapButton(tester, 'Contact Support');
+    expect(opened.single.scheme, 'mailto');
+    expect(opened.single.path, 'support@savespoon.com');
+  });
+
+  testWidgets('Password Reset links to sign-up for an email with no account', (
+    tester,
+  ) async {
+    await startApp(
+      tester,
+      storage: FakeTokenStorage(),
+      onRequest: (_) async => jsonResponse({'message': 'ok'}),
+    );
+    await tapButton(tester, 'Forgot Password?');
+    await tester.enterText(field('Email'), 'person@example.com');
+    await tapButton(tester, 'Send Code');
+    expect(find.byType(BackButton), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.text("No account yet? ${unbroken('Create an Account')}"),
+    );
+    await tester.pumpAndSettle();
+    await tapButton(tester, "No account yet? ${unbroken('Create an Account')}");
+    expect(find.byType(RegisterPage), findsOneWidget);
+    await leaveTimers(tester);
   });
 }

@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/routing/app_router.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
 import '../providers/notifications_controller.dart';
 
 // The header bell, with the number of unread notifications. It wiggles when a
@@ -13,6 +13,10 @@ class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key, required this.role});
 
   final String role;
+
+  // The room the bell takes, whatever its count.
+  static double widthFor(BuildContext context) =>
+      LargeText.icon(context, 24) + 16 + _edgeInset;
 
   @override
   State<NotificationBell> createState() => _NotificationBellState();
@@ -70,7 +74,7 @@ class _NotificationBellState extends State<NotificationBell>
     if (controller == null) return const SizedBox.shrink();
     final count = controller.unreadCount;
     final label = count > 99 ? '99+' : '$count';
-    final size = 24 * iconScale(context);
+    final size = LargeText.icon(context, 24);
     // The bell sits a little in from the screen edge so its count, in the
     // usual badge spot, fits even at "99+" without running off the screen.
     return Padding(

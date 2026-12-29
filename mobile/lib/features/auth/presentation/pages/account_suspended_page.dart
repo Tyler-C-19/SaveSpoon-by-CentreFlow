@@ -3,9 +3,19 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/external_links.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/text_breaks.dart';
 import '../../../orders/presentation/pages/order_confirmation_page.dart'
     show OrderConfirmationPage;
+
+final Uri supportEmailUri = Uri(
+  scheme: 'mailto',
+  path: 'support@savespoon.com',
+);
+const String emailAppFailed = "Couldn't open your email app.";
 
 // The server's message is "This account has been suspended: <reason>. If you
 // think this is a mistake, email ...". The reason goes in the red box.
@@ -17,6 +27,9 @@ import '../../../orders/presentation/pages/order_confirmation_page.dart'
   if (match == null) return (reason: null, rest: message);
   return (reason: match.group(1), rest: match.group(2)!);
 }
+
+// "no-shows" stays on one line.
+String _whole(String text) => text.replaceAll('-', '\u2011');
 
 // Shown once when an admin suspends the signed-in account: a red circle
 // springs in like Order Cancelled, a gavel is raised and comes down on it,
@@ -84,6 +97,16 @@ class _AccountSuspendedPageState extends State<AccountSuspendedPage>
     super.dispose();
   }
 
+  Future<void> _contactSupport(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final opened = await ExternalLinks.opener(supportEmailUri);
+    if (!opened) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text(emailAppFailed)));
+    }
+  }
+
   Widget _afterAnimation(Widget child) => AnimatedBuilder(
     animation: _controller,
     builder: (context, child) =>
@@ -104,89 +127,116 @@ class _AccountSuspendedPageState extends State<AccountSuspendedPage>
           child: Column(
             children: [
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  children: [
-                    const SizedBox(height: AppSpacing.lg),
-                    Center(
-                      child: ScaleTransition(
-                        scale: _circle,
-                        child: ScaleTransition(
-                          scale: _thud,
-                          child: Container(
-                            key: const ValueKey('account-suspended-mark'),
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: colors.error,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: AnimatedBuilder(
-                              animation: _swing,
-                              builder: (context, _) => CustomPaint(
-                                size: const Size.square(40),
-                                painter: GavelPainter(
-                                  raised: 1 - _swing.value,
-                                  color: colors.onError,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight - AppSpacing.md * 2,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: ScaleTransition(
+                              scale: _circle,
+                              child: ScaleTransition(
+                                scale: _thud,
+                                child: Container(
+                                  key: const ValueKey('account-suspended-mark'),
+                                  width: 80,
+                                  height: 80,
+                                  decoration: BoxDecoration(
+                                    color: colors.error,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: AnimatedBuilder(
+                                    animation: _swing,
+                                    builder: (context, _) => CustomPaint(
+                                      size: const Size.square(40),
+                                      painter: GavelPainter(
+                                        raised: 1 - _swing.value,
+                                        color: colors.onError,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          const SizedBox(height: AppSpacing.md),
+                          _afterAnimation(
+                            SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.05),
+                                end: Offset.zero,
+                              ).animate(_content),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Account Suspended',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.headlineMedium,
+                                  ),
+                                  const SizedBox(height: AppSpacing.md),
+                                  if (parts.reason case final reason?)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: AppSpacing.md,
+                                      ),
+                                      child: InfoBox(
+                                        key: const ValueKey(
+                                          'account-suspended-reason',
+                                        ),
+                                        icon: Icons.gavel_rounded,
+                                        tone: InfoTone.danger,
+                                        child: Text(
+                                          'Reason: ${_whole(reason)}',
+                                          style: theme.textTheme.bodyLarge
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  EmailText(
+                                    _whole(parts.rest),
+                                    key: const ValueKey(
+                                      'account-suspended-help',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Center(
+                                    child: TextButton.icon(
+                                      key: const ValueKey(
+                                        'account-suspended-contact',
+                                      ),
+                                      onPressed: () => _contactSupport(context),
+                                      icon: LargeText.buttonLead(
+                                        context,
+                                        const Icon(Icons.mail_outline),
+                                      ),
+                                      label: const Text(
+                                        'Contact Support',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    _afterAnimation(
-                      SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.05),
-                          end: Offset.zero,
-                        ).animate(_content),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Account Suspended',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.headlineMedium,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            if (parts.reason case final reason?)
-                              Container(
-                                key: const ValueKey('account-suspended-reason'),
-                                padding: const EdgeInsets.all(AppSpacing.md),
-                                margin: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.errorContainer,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.md,
-                                  ),
-                                ),
-                                child: Text(
-                                  'Reason: $reason',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    color: colors.onErrorContainer,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            Text(
-                              parts.rest,
-                              key: const ValueKey('account-suspended-help'),
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               _afterAnimation(

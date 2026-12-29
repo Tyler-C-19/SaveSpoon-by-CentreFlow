@@ -30,8 +30,11 @@ import 'features/payments/data/payment_repository.dart';
 import 'features/profile/data/profile_repository.dart';
 import 'features/reports/data/report_repository.dart';
 import 'features/seller_profile/data/vendor_repository.dart';
+import 'features/map/data/location_choice.dart';
 import 'features/map/data/position_source.dart';
 import 'features/map/presentation/providers/user_location_provider.dart';
+import 'core/widgets/readable_width.dart';
+import 'core/widgets/scaled_icons.dart';
 
 void main() {
   // Portrait only, the whole app.
@@ -172,6 +175,9 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
         ChangeNotifierProvider<UserLocationProvider>(
           create: (_) => UserLocationProvider(
             widget.positionSource ?? DevicePositionSource(),
+            choice: widget.positionSource == null
+                ? const SecureLocationChoice()
+                : null,
           )..start(),
         ),
       ],
@@ -180,9 +186,16 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         routerConfig: _router,
-        builder: (context, child) => ServerWakeBanner(
-          serverWait: _api.serverWait,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: ReadableWidth(
+            child: ScaledIcons(
+              child: ServerWakeBanner(
+                serverWait: _api.serverWait,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+          ),
         ),
       ),
     );

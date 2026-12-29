@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/utils/external_links.dart';
+import '../../../../core/widgets/first_line_icon.dart';
 
 final Uri termsUri = Uri.https('www.savespoon.com', '/terms/');
 final Uri privacyUri = Uri.https('www.savespoon.com', '/privacy/');
@@ -124,14 +125,21 @@ class _TermsAgreementTickState extends State<TermsAgreementTick> {
       decoration: TextDecoration.underline,
       decorationColor: Theme.of(context).colorScheme.primary,
     );
+    // The box sits level with the first line when the sentence wraps.
+    final firstLine = _textInset + FirstLineIcon.lineHeight(context, null) / 2;
+    final checkboxDrop = firstLine > 24 ? firstLine - 24 : 0.0;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Checkbox(
-          value: widget.value,
-          onChanged: (ticked) => widget.onChanged(ticked ?? false),
-          materialTapTargetSize: MaterialTapTargetSize.padded,
-          visualDensity: VisualDensity.standard,
-          semanticLabel: termsAgreementLabel,
+        Padding(
+          padding: EdgeInsets.only(top: checkboxDrop),
+          child: Checkbox(
+            value: widget.value,
+            onChanged: (ticked) => widget.onChanged(ticked ?? false),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
+            semanticLabel: termsAgreementLabel,
+          ),
         ),
         Expanded(
           child: Stack(

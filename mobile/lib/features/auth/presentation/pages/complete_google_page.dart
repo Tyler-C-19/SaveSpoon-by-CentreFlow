@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/error_text.dart';
@@ -64,14 +65,30 @@ class _CompleteGooglePageState extends State<CompleteGooglePage> {
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
-    final who = profile.name.isEmpty
-        ? profile.email
-        : '${profile.name} (${profile.email})';
+    final theme = Theme.of(context);
 
     return AuthPageLayout(
-      title: 'Almost there',
-      subtitle: 'Signing up as $who.',
+      title: 'Almost There',
+      subtitle: 'Signing up with this Google account:',
       children: [
+        // A long name keeps to two lines; the email has its own line.
+        if (profile.name.isNotEmpty)
+          Text(
+            profile.name,
+            key: const ValueKey('google-name'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        Text(
+          breakableEmail(profile.email),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AppColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
         RoleSelector(
           role: _role,
           onChanged: (role) => setState(() => _role = role),
@@ -97,7 +114,7 @@ class _CompleteGooglePageState extends State<CompleteGooglePage> {
         const SizedBox(height: AppSpacing.sm),
         ErrorText(_error),
         AppButton(
-          label: 'Finish signing up',
+          label: 'Finish Signing Up',
           isLoading: _isLoading,
           onPressed: _submit,
         ),

@@ -13,20 +13,20 @@ class OtpInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final digitHeight = MediaQuery.textScalerOf(context).scale(24) * 1.4;
+    final boxHeight = digitHeight + 24 > 60 ? digitHeight + 24 : 60.0;
     return Stack(
       children: [
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
           builder: (context, value, _) => Row(
+            spacing: AppSpacing.sm,
             children: List.generate(length, (index) {
               final digit = index < value.text.length ? value.text[index] : '';
               final isCurrent = index == value.text.length;
               return Expanded(
                 child: Container(
-                  height: 60,
-                  margin: EdgeInsets.only(
-                    right: index == length - 1 ? 0 : AppSpacing.sm,
-                  ),
+                  height: boxHeight,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: AppColors.field,
@@ -38,12 +38,7 @@ class OtpInput extends StatelessWidget {
                       width: 1.5,
                     ),
                   ),
-                  child: Text(
-                    digit,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontSize: 24,
-                    ),
-                  ),
+                  child: Text(digit, style: theme.textTheme.headlineSmall),
                 ),
               );
             }),

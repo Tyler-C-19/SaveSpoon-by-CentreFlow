@@ -105,4 +105,18 @@ class AccountSummary {
     return 'You have ${parts.join(' and ')}. You can delete your account '
         'once pickup has ended for all of them.';
   }
+
+  // Only what blocks this role: customers never have listings.
+  bool blocksDeletionFor({required bool isVendor}) =>
+      activeOrderCount > 0 || (isVendor && activeListingCount > 0);
+
+  String blockedMessageFor({required bool isVendor}) {
+    if (isVendor) return blockedMessage;
+    final orders = activeOrderCount;
+    return orders == 1
+        ? 'You have 1 order still to collect. You can delete your account '
+              'once its pickup has ended.'
+        : 'You have $orders orders still to collect. You can delete your '
+              'account once pickup has ended for all of them.';
+  }
 }

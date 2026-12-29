@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/error_text.dart';
@@ -15,7 +16,13 @@ import '../widgets/role_selector.dart';
 import '../widgets/terms_links.dart';
 
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  const RegisterPage({super.key, this.initialEmail});
+
+  static const String termsError =
+      'Accept the Terms and Privacy Policy to continue.';
+
+  // Filled in when arriving from another sign-in page.
+  final String? initialEmail;
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -24,13 +31,15 @@ class RegisterPage extends StatefulWidget {
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.initialEmail);
+  final _termsKey = GlobalKey();
   final _phone = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   String _role = 'customer';
   bool _acceptedTerms = false;
   bool _isLoading = false;
+  bool _showTermsError = false;
   String? _error;
 
   @override
@@ -44,12 +53,18 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   Future<void> _submit() async {
-    setState(() => _error = null);
-    if (!_formKey.currentState!.validate()) return;
-    if (!_acceptedTerms) {
-      setState(
-        () => _error = 'Accept the Terms and Privacy Policy to continue.',
-      );
+    final invalid = _formKey.currentState!.validateGranularly();
+    setState(() {
+      _error = null;
+      _showTermsError = !_acceptedTerms;
+    });
+    final firstInvalid = invalid.isNotEmpty
+        ? _topmost(invalid.map((field) => field.context))
+        : _showTermsError
+        ? _termsKey.currentContext
+        : null;
+    if (firstInvalid != null) {
+      await _scrollTo(firstInvalid);
       return;
     }
     setState(() => _isLoading = true);
@@ -80,10 +95,29 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  BuildContext _topmost(Iterable<BuildContext> contexts) {
+    double top(BuildContext context) =>
+        (context.findRenderObject() as RenderBox?)
+            ?.localToGlobal(Offset.zero)
+            .dy ??
+        double.infinity;
+    return contexts.reduce((a, b) => top(b) < top(a) ? b : a);
+  }
+
+  Future<void> _scrollTo(BuildContext target) => Scrollable.ensureVisible(
+    target,
+    alignment: 0.2,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 300),
+    curve: Curves.easeInOutCubic,
+  );
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AuthPageLayout(
-      title: 'Create your account',
+      title: 'Create Your Account',
       subtitle: 'Join SaveSpoon and help reduce food waste.',
       children: [
         RoleSelector(
@@ -98,6 +132,8 @@ class _RegisterPageState extends State<RegisterPage> {
             children: [
               AppTextField(
                 label: 'Full name',
+                maxLines: 3,
+                minLines: 1,
                 icon: Icons.person_outline,
                 controller: _name,
                 autofillHints: const [AutofillHints.name],
@@ -106,6 +142,8 @@ class _RegisterPageState extends State<RegisterPage> {
               const SizedBox(height: AppSpacing.md),
               AppTextField(
                 label: 'Email',
+                maxLines: 3,
+                minLines: 1,
                 icon: Icons.mail_outline,
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
@@ -145,9 +183,24 @@ class _RegisterPageState extends State<RegisterPage> {
         ),
         const SizedBox(height: AppSpacing.sm),
         TermsAgreementTick(
+          key: _termsKey,
           value: _acceptedTerms,
-          onChanged: (value) => setState(() => _acceptedTerms = value),
+          onChanged: (value) => setState(() {
+            _acceptedTerms = value;
+            if (value) _showTermsError = false;
+          }),
         ),
+        if (_showTermsError)
+          Padding(
+            padding: const EdgeInsets.only(left: AppSpacing.md),
+            child: Text(
+              RegisterPage.termsError,
+              key: const ValueKey('register-terms-error'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
         const SizedBox(height: AppSpacing.sm),
         ErrorText(_error),
         AppButton(
@@ -158,7 +211,10 @@ class _RegisterPageState extends State<RegisterPage> {
         const SizedBox(height: AppSpacing.sm),
         TextButton(
           onPressed: () => context.go(AppRoutes.login),
-          child: const Text('Already have an account? Log in'),
+          child: Text(
+            "Already have an account? ${unbroken('Log In')}",
+            textAlign: TextAlign.center,
+          ),
         ),
       ],
     );
