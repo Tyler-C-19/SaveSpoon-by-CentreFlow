@@ -1,9 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+
 class AddListingButton extends StatefulWidget {
-  const AddListingButton({super.key, required this.onPressed});
+  const AddListingButton({
+    super.key,
+    required this.onPressed,
+    this.iconOnly = false,
+  });
+
+  static const String label = 'Add Listing';
 
   final VoidCallback onPressed;
+  // Just the plus, with the label as its tooltip, when the heading needs the
+  // room.
+  final bool iconOnly;
 
   @override
   State<AddListingButton> createState() => _AddListingButtonState();
@@ -66,28 +78,42 @@ class _AddListingButtonState extends State<AddListingButton>
         scale: _scale,
         child: AnimatedBuilder(
           animation: _curve,
-          builder: (context, _) => FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 44),
-              textStyle: const TextStyle(fontWeight: FontWeight.w600),
-              backgroundColor: Color.lerp(
-                colors.primary,
-                colors.primaryContainer,
-                _curve.value,
-              ),
-              foregroundColor: Color.lerp(
-                colors.onPrimary,
-                colors.primary,
-                _curve.value,
-              ),
-            ),
-            onPressed: _open,
-            icon: RotationTransition(
+          builder: (context, _) {
+            final background = colors.primaryContainer.withValues(
+              alpha: _curve.value,
+            );
+            final icon = RotationTransition(
               turns: _turn,
               child: const Icon(Icons.add),
-            ),
-            label: const Text('Add Listing'),
-          ),
+            );
+            if (widget.iconOnly) {
+              return IconButton.outlined(
+                key: const ValueKey('add-listing-icon'),
+                tooltip: AddListingButton.label,
+                onPressed: _open,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: colors.primary,
+                  backgroundColor: background,
+                ),
+                icon: icon,
+              );
+            }
+            return OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                foregroundColor: colors.primary,
+                backgroundColor: background,
+              ),
+              onPressed: _open,
+              icon: LargeText.buttonLead(context, icon),
+              label: const Text(
+                AddListingButton.label,
+                textAlign: TextAlign.center,
+              ),
+            );
+          },
         ),
       ),
     );

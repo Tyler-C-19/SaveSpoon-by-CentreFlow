@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/first_line_icon.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../domain/vendor_info.dart';
 import 'stall_rating.dart';
 import 'verified_badge.dart';
 
 // The stall on Food Details with its pickup and contact rows. Tapping the
-// stall opens the vendor pane; the picture fills in once the vendor info
+// stall opens the stall's pane; the picture fills in once the vendor info
 // arrives.
 class VendorDetailsCard extends StatelessWidget {
   const VendorDetailsCard({
@@ -28,6 +30,9 @@ class VendorDetailsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final headingStyle = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -38,17 +43,16 @@ class VendorDetailsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline, size: 22, color: colors.primary),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  'Vendor Details',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              FirstLineIcon(
+                Icons.info_outline,
+                size: 22,
+                color: colors.primary,
+                style: headingStyle,
               ),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+              Expanded(child: Text('Stall Details', style: headingStyle)),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -63,9 +67,9 @@ class VendorDetailsCard extends StatelessWidget {
                   ProfileAvatar(
                     name: stallName,
                     photoUrl: info?.photoUrl,
-                    size: 44,
+                    size: 44 * LargeText.iconScale(context, cap: 1.5),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
+                  SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

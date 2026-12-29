@@ -73,8 +73,9 @@ Future<_Harness> _open(
   http.Response? Function()? detailsNow,
   ListingChanges? changes,
   Future<String> Function()? onAdd,
+  Size size = const Size(800, 1600),
 }) async {
-  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -144,8 +145,11 @@ Future<void> _confirmOrder(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-String _total(WidgetTester tester) =>
-    tester.widget<Text>(find.byKey(const ValueKey('details-total'))).data!;
+// The amount keeps "RM" and the number together with a no-break space.
+String _total(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const ValueKey('details-total')))
+    .data!
+    .replaceAll('\u00A0', ' ');
 
 void main() {
   testWidgets('shows the food details', (tester) async {
@@ -166,7 +170,11 @@ void main() {
       'Order Now',
       'Add to Cart',
     ]) {
-      expect(find.textContaining(text), findsWidgets, reason: text);
+      expect(
+        find.textContaining(RegExp(RegExp.escape(text).replaceAll(' ', r'\s'))),
+        findsWidgets,
+        reason: text,
+      );
     }
   });
 
@@ -196,7 +204,11 @@ void main() {
 
     expect(find.text('2 x Nasi Lemak'), findsOneWidget);
     expect(find.text('Pay at Pickup'), findsOneWidget);
-    expect(find.textContaining('Pickup: Today'), findsOneWidget);
+    // Late at night, a pickup an hour from now is already tomorrow's.
+    final now = DateTime.now();
+    final opens = now.add(const Duration(hours: 1));
+    final day = opens.day == now.day ? 'Today' : 'Tomorrow';
+    expect(find.textContaining('Pickup: $day'), findsOneWidget);
     expect(harness.orderBodies, isEmpty);
 
     await tester.tap(find.text('Back'));
@@ -283,9 +295,10 @@ void main() {
 
     await _confirmOrder(tester);
     expect(
-      find.text("We couldn't place your order. Please try again."),
+      find.text("Couldn't place your order. The server had a problem."),
       findsOneWidget,
     );
+    expect(find.byTooltip('Try Again'), findsOneWidget);
     expect(harness.placed, isEmpty);
 
     await _confirmOrder(tester);
@@ -449,11 +462,12 @@ void main() {
     expect(harness.popped, isNull);
   });
 
-  testWidgets('a connection error on opening offers Try again', (tester) async {
+  testWidgets('a connection error on opening offers Try Again', (tester) async {
     await _open(tester, onDetails: jsonResponse({'error': 'Server down'}, 500));
 
     expect(find.text('Server down'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
+    expect(find.text("Couldn't load this food"), findsOneWidget);
   });
 
   testWidgets('Add to Cart sends the quantity and shows the message', (
@@ -478,9 +492,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text("We couldn't add this to your cart. Please try again."),
+      find.text("Couldn't add this to your cart. offline"),
       findsOneWidget,
     );
+    expect(find.byTooltip('Try Again'), findsOneWidget);
   });
 
   group('Selling Fast', () {

@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/photo_backdrop.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../../core/widgets/error_text.dart';
 import '../../../profile/data/photo_picker.dart';
 import '../../../profile/domain/photo_crop.dart';
@@ -95,20 +98,31 @@ class _ListingPhotoFieldState extends State<ListingPhotoField> {
   Future<void> _choose() async {
     final source = await showModalBottomSheet<PhotoSource>(
       context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const SheetHeading('Add a Photo'),
             ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+              ),
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('Choose from Gallery'),
               onTap: () => Navigator.pop(context, PhotoSource.gallery),
             ),
             ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+              ),
               leading: const Icon(Icons.photo_camera_outlined),
               title: const Text('Take a Photo'),
               onTap: () => Navigator.pop(context, PhotoSource.camera),
             ),
+            const SizedBox(height: AppSpacing.md),
           ],
         ),
       ),
@@ -178,27 +192,72 @@ class _ListingPhotoFieldState extends State<ListingPhotoField> {
         border: Border.all(color: colors.outlineVariant),
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_a_photo_outlined, size: 40, color: colors.primary),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Upload Image Here',
-              style: Theme.of(context).textTheme.titleSmall
-                  ?.copyWith(color: colors.primary),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'JPEG, PNG or WebP, up to 5 MB.',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
-            ),
-          ],
+      // Large text shrinks to fit the box rather than spilling over its edge.
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.add_a_photo_outlined,
+                size: LargeText.icon(context, 40),
+                color: colors.primary,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Upload Image Here',
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(color: colors.primary),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'JPEG, PNG or WebP, up to 5 MB.',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  // Centred on one line when they fit; at large text each fills its own row.
+  Widget _photoActions(bool canAdjust) {
+    final actions = [
+      TextButton.icon(
+        onPressed: widget.enabled ? _choose : null,
+        icon: LargeText.buttonLead(
+          context,
+          const Icon(Icons.photo_library_outlined),
+        ),
+        label: const Text('Change Photo', textAlign: TextAlign.center),
+      ),
+      if (canAdjust)
+        TextButton.icon(
+          onPressed: widget.enabled ? _adjust : null,
+          icon: LargeText.buttonLead(context, const Icon(Icons.crop)),
+          label: const Text('Adjust Framing', textAlign: TextAlign.center),
+        ),
+      TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+          overlayColor: Colors.transparent,
+        ),
+        onPressed: widget.enabled ? _remove : null,
+        icon: LargeText.buttonLead(context, const Icon(Icons.delete_outline)),
+        label: const Text('Remove Photo', textAlign: TextAlign.center),
+      ),
+    ];
+    if (LargeText.isLarge(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: actions,
+      );
+    }
+    return Wrap(alignment: WrapAlignment.center, children: actions);
   }
 
   @override
@@ -208,43 +267,34 @@ class _ListingPhotoFieldState extends State<ListingPhotoField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AspectRatio(
-          aspectRatio: Listing.photoAspect,
-          child: PhotoBorder(
-            show: showsPhoto,
-            radius: AppRadius.lg,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: const ValueKey('listing-photo-box'),
-                onTap: widget.enabled && !showsPhoto ? _choose : null,
-                child: showsPhoto ? _photo() : _empty(context),
+        // The box narrows rather than take more than 40% of the screen's
+        // height, and on a wide screen (a foldable opened) about a third, as
+        // the stall photo boxes do, filled or empty.
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
+                  (MediaQuery.sizeOf(context).width >= 600 ? 0.3 : 0.4),
+            ),
+            child: AspectRatio(
+              aspectRatio: Listing.photoAspect,
+              child: PhotoBorder(
+                show: showsPhoto,
+                radius: AppRadius.lg,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: const ValueKey('listing-photo-box'),
+                    onTap: widget.enabled && !showsPhoto ? _choose : null,
+                    child: showsPhoto ? _photo() : _empty(context),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-        if (showsPhoto)
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              TextButton.icon(
-                onPressed: widget.enabled ? _choose : null,
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Change Photo'),
-              ),
-              if (canAdjust)
-                TextButton.icon(
-                  onPressed: widget.enabled ? _adjust : null,
-                  icon: const Icon(Icons.crop),
-                  label: const Text('Adjust Framing'),
-                ),
-              TextButton.icon(
-                onPressed: widget.enabled ? _remove : null,
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Remove Photo'),
-              ),
-            ],
-          ),
+        if (showsPhoto) _photoActions(canAdjust),
         if (_error case final message?) ...[
           const SizedBox(height: AppSpacing.sm),
           ErrorText(message),
@@ -270,6 +320,7 @@ class _CroppedImage extends StatelessWidget {
         return ClipRect(
           child: Stack(
             children: [
+              const Positioned.fill(child: PhotoBackdrop()),
               Positioned(
                 left: -crop.x * width,
                 top: -crop.y * height,

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_text_field.dart';
-import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../../../../core/widgets/option_grid.dart';
+import '../../../../core/widgets/switch_row.dart';
 import '../../domain/listing_repeat.dart';
 import '../../domain/listing_validators.dart';
+import 'icon_text_field.dart';
+import 'size_fade.dart';
 
 // What the vendor has chosen so far; [value] is what gets saved.
 class RepeatDraft {
@@ -65,6 +67,29 @@ class RepeatSettings extends StatelessWidget {
     onChanged();
   }
 
+  // All seven on one row when they fit, else rows of four (4 + 3), else two.
+  static int _dayColumns(BuildContext context, double width) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    var widest = 0.0;
+    for (final day in ListingRepeat.everyDay) {
+      final painter = TextPainter(
+        text: TextSpan(text: ListingRepeat.dayName(day), style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    for (final columns in [7, 4, 2]) {
+      if (widest + OptionGrid.chipPadding <=
+          OptionGrid.widthFor(width, columns)) {
+        return columns;
+      }
+    }
+    return 1;
+  }
+
   void _toggle(int day) {
     if (!draft.days.remove(day)) draft.days.add(day);
     onChanged();
@@ -76,11 +101,11 @@ class RepeatSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const ValueKey('repeat-switch'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Repeat on set days'),
-          subtitle: FoldSwitcher(
+        SwitchRow(
+          switchKey: const ValueKey('repeat-switch'),
+          title: const Text('Repeat on Set Days'),
+          subtitle: SizeFadeSwitcher(
+            inTurn: true,
             child: Text(
               draft.on ? onCaption : offCaption,
               key: ValueKey(draft.on),
@@ -89,25 +114,34 @@ class RepeatSettings extends StatelessWidget {
           value: draft.on,
           onChanged: enabled ? _switch : null,
         ),
-        FoldSwitcher(
+        SizeFadeSwitcher(
           child: draft.on
               ? Column(
                   key: const ValueKey('repeat-details'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        for (final day in ListingRepeat.everyDay)
-                          FilterChip(
-                            key: ValueKey('repeat-day-$day'),
-                            label: Text(ListingRepeat.dayName(day)),
-                            selected: draft.days.contains(day),
-                            showCheckmark: false,
-                            onSelected: enabled ? (_) => _toggle(day) : null,
-                          ),
-                      ],
+                    // Equal-width day pills in even rows; a chosen day also
+                    // gets a green edge, so colour isn't the only sign.
+                    LayoutBuilder(
+                      builder: (context, constraints) => OptionGrid(
+                        columns: _dayColumns(context, constraints.maxWidth),
+                        children: [
+                          for (final day in ListingRepeat.everyDay)
+                            FilterChip(
+                              key: ValueKey('repeat-day-$day'),
+                              label: OptionLabel(ListingRepeat.dayName(day)),
+                              selected: draft.days.contains(day),
+                              showCheckmark: false,
+                              side: BorderSide(
+                                color: draft.days.contains(day)
+                                    ? theme.colorScheme.primary
+                                    : theme.colorScheme.outlineVariant,
+                                width: draft.days.contains(day) ? 2 : 1,
+                              ),
+                              onSelected: enabled ? (_) => _toggle(day) : null,
+                            ),
+                        ],
+                      ),
                     ),
                     if (showErrors && draft.days.isEmpty)
                       Padding(
@@ -118,7 +152,7 @@ class RepeatSettings extends StatelessWidget {
                         ),
                       ),
                     const SizedBox(height: AppSpacing.md),
-                    AppTextField(
+                    IconTextField(
                       key: const ValueKey('repeat-stock'),
                       label: 'Stock each day',
                       icon: Icons.inventory_2_outlined,

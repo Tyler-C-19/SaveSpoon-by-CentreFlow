@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 class FoldSwitcher extends StatelessWidget {
   const FoldSwitcher({super.key, required this.child});
 
-  static const Duration duration = Duration(milliseconds: 350);
+  static const Duration duration = Duration(milliseconds: 300);
 
   final Widget child;
 
@@ -16,8 +16,8 @@ class FoldSwitcher extends StatelessWidget {
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : duration,
-      switchInCurve: Curves.easeInOut,
-      switchOutCurve: Curves.easeInOut,
+      switchInCurve: Curves.easeInOutCubic,
+      switchOutCurve: Curves.easeInOutCubic,
       layoutBuilder: (current, previous) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

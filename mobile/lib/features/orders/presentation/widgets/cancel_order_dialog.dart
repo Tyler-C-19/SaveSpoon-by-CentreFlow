@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../domain/order.dart';
+
+// The reason field's hint, in full at every size: it wraps when long.
+String reasonHint(BuildContext context) => 'Choose a reason';
 
 class CancelChoice {
   const CancelChoice({this.reason, this.wholeCheckout = false});
@@ -44,9 +49,10 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final error = theme.colorScheme.error;
+    final destructive = AppButtonStyles.dangerFilled(context);
+    // Darker than the page's grey: the dialog's surface is tinted.
     final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: AppColors.textMuted,
+      color: theme.colorScheme.onSurfaceVariant,
     );
     final orders = widget.orders;
     final several = orders.length > 1;
@@ -60,80 +66,130 @@ class _CancelOrderDialogState extends State<_CancelOrderDialog> {
     );
 
     return AlertDialog(
-      title: Text(several ? 'Cancel these orders?' : 'Cancel this order?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final item in orders)
-              _ItemLine('${item.quantity} x ${item.itemName}', item.stallName),
-            const SizedBox(height: AppSpacing.xs),
-            Text("This can't be undone.", style: muted),
-            // Paid by card: the money goes back.
-            if (orders.any((item) => item.paidByCard)) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                cancelPaymentNote(orders),
-                key: const ValueKey('cancel-refund-note'),
-                style: muted,
-              ),
-            ],
-            if (others.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                others.length == 1
-                    ? 'This item was ordered together with 1 other item in '
-                          'the same checkout:'
-                    : 'This item was ordered together with ${others.length} '
-                          'other items in the same checkout:',
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              for (final other in others)
-                _ItemLine(
-                  '${other.quantity} x ${other.itemName}',
-                  other.canCancel
-                      ? other.stallName
-                      : '${other.stallName}, can no longer be cancelled',
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: Text(several ? 'Cancel These Orders?' : 'Cancel This Order?'),
+      content: ScrollEdgeFade(
+        maskKey: const ValueKey('cancel-dialog-fade'),
+        child: SingleChildScrollView(
+          child: SizedBox(
+            width: DialogButtons.cancelRow(context),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final item in orders)
+                  _ItemLine(
+                    '${item.quantity} x ${item.itemName}',
+                    item.stallName,
+                  ),
+                const SizedBox(height: AppSpacing.xs),
+                Text("This can't be undone.", style: muted),
+                // Paid by card: the money goes back.
+                if (orders.any((item) => item.paidByCard)) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    cancelPaymentNote(orders),
+                    key: const ValueKey('cancel-refund-note'),
+                    style: muted,
+                  ),
+                ],
+                if (others.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    others.length == 1
+                        ? 'This item was ordered together with 1 other item in '
+                              'the same checkout:'
+                        : 'This item was ordered together with ${others.length} '
+                              'other items in the same checkout:',
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  for (final other in others)
+                    _ItemLine(
+                      '${other.quantity} x ${other.itemName}',
+                      other.canCancel
+                          ? other.stallName
+                          : '${other.stallName}, can no longer be cancelled',
+                    ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                DropdownButtonFormField<CancelReason>(
+                  key: const ValueKey('cancel-reason'),
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (optional)',
+                  ),
+                  // The dense box is always one line tall, so it is only for
+                  // reasons that fit on one.
+                  isDense: fitsDialogField(
+                    context,
+                    CancelReason.values.map((reason) => reason.label),
+                  ),
+                  itemHeight: null,
+                  hint: Text(reasonHint(context), softWrap: true),
+                  selectedItemBuilder: (context) => [
+                    // The box is as tall as its tallest child, so only the
+                    // chosen reason takes room.
+                    for (final reason in CancelReason.values)
+                      if (reason == _reason)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(reason.label, softWrap: true),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                  ],
+                  items: [
+                    for (final reason in CancelReason.values)
+                      DropdownMenuItem(
+                        value: reason,
+                        child: Text(reason.label),
+                      ),
+                  ],
+                  onChanged: (reason) => setState(() => _reason = reason),
                 ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            DropdownButtonFormField<CancelReason>(
-              key: const ValueKey('cancel-reason'),
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Reason'),
-              hint: const Text('Choose a reason (optional)'),
-              items: [
-                for (final reason in CancelReason.values)
-                  DropdownMenuItem(value: reason, child: Text(reason.label)),
               ],
-              onChanged: (reason) => setState(() => _reason = reason),
+            ),
+          ),
+        ),
+      ),
+      actionsOverflowAlignment: OverflowBarAlignment.center,
+      actions: [
+        DialogButtons(
+          stacked: true,
+          mainFirst: [
+            if (!several)
+              FilledButton(
+                key: const ValueKey('cancel-this-order'),
+                style: destructive,
+                onPressed: () => close(wholeCheckout: false),
+                child: Text(
+                  otherCancellable > 0
+                      ? 'Cancel This Order Only'
+                      : 'Cancel Order',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            if (several || otherCancellable > 0)
+              FilledButton(
+                key: const ValueKey('cancel-all-orders'),
+                style: destructive,
+                onPressed: () => close(wholeCheckout: true),
+                child: Text(
+                  'Cancel All ${several ? orders.length : otherCancellable + 1} '
+                  'Orders',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(
+                several ? 'Keep Orders' : 'Keep Order',
+                textAlign: TextAlign.center,
+              ),
             ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(several ? 'Keep Orders' : 'Keep Order'),
-        ),
-        if (several || otherCancellable > 0)
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: error),
-            onPressed: () => close(wholeCheckout: true),
-            child: Text(
-              'Cancel All ${several ? orders.length : otherCancellable + 1} '
-              'Orders',
-            ),
-          ),
-        if (!several)
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: error),
-            onPressed: () => close(wholeCheckout: false),
-            child: Text(
-              otherCancellable > 0 ? 'Cancel This Order Only' : 'Cancel Order',
-            ),
-          ),
       ],
     );
   }
@@ -159,7 +215,7 @@ class _ItemLine extends StatelessWidget {
             ),
             TextSpan(
               text: '  ($detail)',
-              style: TextStyle(color: AppColors.textMuted),
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
           ],
         ),

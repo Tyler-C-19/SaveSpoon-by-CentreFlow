@@ -8,18 +8,28 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/page_app_bar.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../orders/domain/pickup_link.dart';
 import '../../../orders/presentation/widgets/fold_switcher.dart';
 import '../../data/vendor_order_repository.dart';
 import '../../domain/order_group.dart';
 import '../widgets/pickup_sheet.dart';
+import '../widgets/today_summary.dart' show SizeFadeSwitcher;
+import '../widgets/vendor_layout.dart';
 import 'vendor_order_details_page.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
 
 // The characters a pickup code is made from (backend pickupCodeService.js):
 // no 0/O, 1/I/L, 2/Z, 5/S, 6/G or 8/B.
 const String pickupCodeAlphabet = 'ACDEFHJKMNPQRTUVWXY3479';
 
 const String notPickupQr = "This isn't a SaveSpoon pickup QR.";
+
+const String typeCodeHint =
+    "The 6 letters and numbers under the customer's QR.";
 
 // Why the camera can't scan, shown above the typed code entry in the same
 // note as Notification Settings uses when notifications are off: Turn On
@@ -199,14 +209,25 @@ class _ScanPickupPageState extends State<ScanPickupPage> {
       context: context,
       useRootNavigator: true,
       builder: (dialog) => AlertDialog(
+        titlePadding: dialogTitlePadding(context),
+        contentPadding: dialogContentPadding(context),
         key: const ValueKey('scan-error'),
         title: Text(title),
-        content: Text(message),
+        content: ScrollEdgeFade(
+          child: SingleChildScrollView(child: Text(message)),
+        ),
         actions: [
           TextButton(
             key: const ValueKey('scan-error-ok'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primaryOnTint,
+              minimumSize: const Size(48, 48),
+            ).merge(AppButtonStyles.popupText),
             onPressed: () => Navigator.of(dialog).pop(),
-            child: Text(typed ? 'Type Again' : 'Scan Again'),
+            child: Text(
+              typed ? 'Type Again' : 'Scan Again',
+              textAlign: TextAlign.center,
+            ),
           ),
         ],
       ),
@@ -382,7 +403,7 @@ class _ScanPickupPageState extends State<ScanPickupPage> {
         // The keyboard covers the bottom instead of squeezing the page, so
         // nothing jumps when it opens or closes.
         resizeToAvoidBottomInset: false,
-        appBar: AppBar(title: const Text('Scan Pickup QR')),
+        appBar: pageAppBar(context, title: 'Scan Pickup QR'),
         // The code page covers the camera and the footer, which keep their
         // sizes, so switching only fades.
         body: Stack(
@@ -781,12 +802,28 @@ class _CameraStartingCoverState extends State<CameraStartingCover> {
                 : const Duration(milliseconds: 300),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Text(
-                CameraStartingCover.text,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onPrimary,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Spins only once shown, so nothing runs while hidden.
+                  SizedBox.square(
+                    dimension: LargeText.icon(context, 20),
+                    child: shown
+                        ? CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: theme.colorScheme.onPrimary,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    CameraStartingCover.text,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onPrimary,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1072,20 +1109,32 @@ class _ScanFooter extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // The icon level with the first line when the words wrap.
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (busy)
-                  const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Icon(
-                    Icons.qr_code_2,
-                    size: 20,
-                    color: theme.colorScheme.primary,
+                SizedBox(
+                  height: math.max(
+                    LargeText.icon(context, 20),
+                    lineHeightOf(context, theme.textTheme.bodyMedium),
                   ),
-                const SizedBox(width: AppSpacing.sm),
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: LargeText.icon(context, 20),
+                      child: busy
+                          ? const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              Icons.qr_code_2,
+                              size: LargeText.icon(context, 20),
+                              color: theme.colorScheme.primary,
+                            ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
                 Expanded(
                   child: Text(
                     busy
@@ -1100,8 +1149,14 @@ class _ScanFooter extends StatelessWidget {
             TextButton.icon(
               key: const ValueKey('scan-type-code'),
               onPressed: busy ? null : onTypeCode,
-              icon: const Icon(Icons.keyboard_outlined, size: 18),
-              label: const Text('Type code instead'),
+              icon: LargeText.buttonLead(
+                context,
+                const Icon(Icons.keyboard_outlined),
+              ),
+              label: const Text(
+                'Type Code Instead',
+                textAlign: TextAlign.center,
+              ),
             ),
           ],
         ),
@@ -1137,67 +1192,75 @@ class _TypeCodeView extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     return ColoredBox(
       color: theme.colorScheme.surface,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          AppSpacing.lg,
-          AppSpacing.lg,
-          MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Type Pickup Code', style: theme.textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              "The 6 letters and numbers under the customer's QR.",
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            PickupCodeField(
-              autofocus: true,
-              enabled: !busy,
-              clearCount: clearCount,
-              onComplete: onCode,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            // Kept at a fixed size: the spinner or the error fades in place.
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: AnimatedSwitcher(
-                duration: still
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
-                child: busy
-                    ? const Center(
-                        key: ValueKey('typed-busy'),
-                        child: SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : error != null
-                    ? _ErrorNote(error, key: ValueKey('typed-error-$error'))
-                    : const SizedBox(
-                        key: ValueKey('typed-none'),
-                        width: double.infinity,
-                      ),
-              ),
-            ),
-            if (onScanInstead case final scan?) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Center(
-                child: TextButton.icon(
-                  key: const ValueKey('scan-instead'),
-                  onPressed: busy ? null : scan,
-                  icon: const Icon(Icons.qr_code_scanner, size: 18),
-                  label: const Text('Scan QR instead'),
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.lg,
+            MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Type Pickup Code', style: theme.textTheme.titleMedium),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                typeCodeHint,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
                 ),
               ),
+              const SizedBox(height: AppSpacing.md),
+              PickupCodeField(
+                autofocus: true,
+                enabled: !busy,
+                clearCount: clearCount,
+                onComplete: onCode,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              // Kept at a fixed size: the spinner or the error fades in place.
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: AnimatedSwitcher(
+                  duration: still
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  child: busy
+                      ? const Center(
+                          key: ValueKey('typed-busy'),
+                          child: SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : error != null
+                      ? _ErrorNote(error, key: ValueKey('typed-error-$error'))
+                      : const SizedBox(
+                          key: ValueKey('typed-none'),
+                          width: double.infinity,
+                        ),
+                ),
+              ),
+              if (onScanInstead case final scan?) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Center(
+                  child: TextButton.icon(
+                    key: const ValueKey('scan-instead'),
+                    onPressed: busy ? null : scan,
+                    icon: LargeText.buttonLead(
+                      context,
+                      const Icon(Icons.qr_code_scanner),
+                    ),
+                    label: const Text(
+                      'Scan QR Instead',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1211,27 +1274,12 @@ class _ErrorNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: AppColors.lowStockPale,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Row(
-        key: const ValueKey('scan-typed-error'),
-        children: [
-          const Icon(Icons.error_outline, size: 20, color: AppColors.lowStock),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.lowStock,
-              ),
-            ),
-          ),
-        ],
+    return KeyedSubtree(
+      key: const ValueKey('scan-typed-error'),
+      child: InfoBox.text(
+        message,
+        icon: Icons.error_outline,
+        tone: InfoTone.danger,
       ),
     );
   }
@@ -1258,54 +1306,44 @@ class _CameraProblemPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final still = MediaQuery.disableAnimationsOf(context);
-    return SingleChildScrollView(
-      key: const ValueKey('scan-camera-problem'),
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // "Off" changes to "still off" with a fade, and the code boxes
-          // below slide to their new place.
-          _grow(
-            still,
-            AnimatedSwitcher(
-              duration: still
-                  ? Duration.zero
-                  : const Duration(milliseconds: 300),
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.topCenter,
-                children: [...previous, ?current],
-              ),
+    return ScrollEdgeFade(
+      child: SingleChildScrollView(
+        key: const ValueKey('scan-camera-problem'),
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // "Off" changes to "still off": the old note closes and fades
+            // as the new one opens, and the code boxes below follow.
+            SizeFadeSwitcher(
+              duration: still ? Duration.zero : SizeFadeSwitcher.standard,
               child: _CameraOffNote(
                 key: ValueKey('scan-camera-note-${problem.name}'),
                 problem: problem,
                 onAction: onAction,
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text("Customer's Pickup Code", style: theme.textTheme.titleSmall),
-          const SizedBox(height: AppSpacing.sm),
-          PickupCodeField(
-            enabled: !busy,
-            clearCount: clearCount,
-            onComplete: onCode,
-          ),
-        ],
+            const SizedBox(height: AppSpacing.md),
+            Text('Type Pickup Code', style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              typeCodeHint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            PickupCodeField(
+              enabled: !busy,
+              clearCount: clearCount,
+              onComplete: onCode,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-// No AnimatedSize with a zero duration when animations are off.
-Widget _grow(bool still, Widget child) => still
-    ? child
-    : AnimatedSize(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        alignment: Alignment.topCenter,
-        child: child,
-      );
 
 // Laid out like Notification Settings' "Notifications are off" note.
 class _CameraOffNote extends StatelessWidget {
@@ -1316,56 +1354,24 @@ class _CameraOffNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     final action = problem.action;
-    return Container(
+    return InfoBox(
       key: const ValueKey('scan-camera-off'),
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        action == null ? AppSpacing.md : AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.warningPale,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.no_photography_outlined,
-                  size: 18,
-                  color: AppColors.onWarning,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  problem.message,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: AppColors.onWarning,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (action != null && onAction != null)
-            Align(
-              alignment: Alignment.centerRight,
+      icon: Icons.no_photography_outlined,
+      tone: InfoTone.warning,
+      textAction: true,
+      action: action == null || onAction == null
+          ? null
+          : Align(
+              alignment: AlignmentDirectional.centerEnd,
               child: TextButton(
                 key: const ValueKey('scan-camera-turn-on'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: onAction,
-                child: Text(action),
+                child: Text(action, textAlign: TextAlign.center),
               ),
             ),
-        ],
-      ),
+      child: Text(problem.message),
     );
   }
 }
@@ -1535,43 +1541,58 @@ class _PickupCodeFieldState extends State<PickupCodeField> {
       fontWeight: FontWeight.w800,
       color: colors.onSurface,
     );
+    // The boxes share the row's width; their height grows with the text
+    // (never under 48 dp), so a large letter isn't squeezed into a small box.
+    final textHeight = lineHeightOf(context, boxStyle);
     final field = Stack(
       children: [
-        Row(
-          children: [
-            for (var i = 0; i < pickupCodeLength; i++) ...[
-              if (i > 0)
-                SizedBox(width: i == 3 ? AppSpacing.md : AppSpacing.xs),
-              Expanded(
-                child: AspectRatio(
-                  aspectRatio: 0.85,
-                  child: Container(
-                    key: ValueKey('pickup-code-box-$i'),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.field,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(
-                        color:
-                            _focus.hasFocus &&
-                                i == value.length.clamp(0, pickupCodeLength - 1)
-                            ? colors.primary
-                            : colors.outlineVariant,
-                        width: 2,
+        LayoutBuilder(
+          builder: (context, box) {
+            const gaps = AppSpacing.xs * 4 + AppSpacing.md;
+            final width = (box.maxWidth - gaps) / pickupCodeLength;
+            final height = math.max(
+              48.0,
+              math.max(width / 0.85, textHeight + AppSpacing.md),
+            );
+            return Row(
+              children: [
+                for (var i = 0; i < pickupCodeLength; i++) ...[
+                  if (i > 0)
+                    SizedBox(width: i == 3 ? AppSpacing.md : AppSpacing.xs),
+                  Expanded(
+                    child: Container(
+                      key: ValueKey('pickup-code-box-$i'),
+                      height: height,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.field,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(
+                          color:
+                              _focus.hasFocus &&
+                                  i ==
+                                      value.length.clamp(
+                                        0,
+                                        pickupCodeLength - 1,
+                                      )
+                              ? colors.primary
+                              : colors.outlineVariant,
+                          width: 2,
+                        ),
                       ),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        i < value.length ? value[i] : '',
-                        style: boxStyle,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          i < value.length ? value[i] : '',
+                          style: boxStyle,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
+                ],
+              ],
+            );
+          },
         ),
         // The field takes the taps and keys; only the boxes show.
         Positioned.fill(
@@ -1613,24 +1634,9 @@ class _PickupCodeFieldState extends State<PickupCodeField> {
               ? Padding(
                   key: const ValueKey('pickup-code-unused-key'),
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.info_outline,
-                        size: 16,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          "Pickup codes don't use $unusedCodeKeys.",
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: IconNote(
+                    icon: Icons.info_outline,
+                    text: "Pickup codes don't use $unusedCodeKeys.",
                   ),
                 )
               : const SizedBox(

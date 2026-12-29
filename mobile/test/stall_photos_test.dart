@@ -196,7 +196,7 @@ void main() {
       'Save button that starts off', (tester) async {
     await _pump(tester, _Server(['a', 'b']));
     expect(find.widgetWithText(AppBar, 'Stall Photos'), findsOneWidget);
-    expect(find.text('First photo'), findsOneWidget);
+    expect(find.text('First Photo'), findsOneWidget);
     expect(find.byKey(const ValueKey('stall-photo-edit-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('stall-photo-edit-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('stall-photo-drag-1')), findsOneWidget);
@@ -227,7 +227,7 @@ void main() {
     expect(server.changes, isEmpty);
     // Clear parts of the new picture show the light green customers see,
     // not the green border behind it.
-    final backdrop = find.byKey(const ValueKey('stall-photo-backdrop'));
+    final backdrop = find.byKey(const ValueKey('photo-backdrop'));
     expect(backdrop, findsOneWidget);
     expect(
       tester.getRect(backdrop),
@@ -379,7 +379,7 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(find.textContaining('2 of 3 added'), findsOneWidget);
-    expect(find.text('First photo'), findsOneWidget);
+    expect(find.text('First Photo'), findsOneWidget);
     expect(_saveButton(tester).onPressed, isNull);
     await _save(tester);
     expect(server.changes, isEmpty);
@@ -428,17 +428,18 @@ void main() {
     await _edit(tester, 1, 'Make First Photo');
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Discard changes?'), findsOneWidget);
+    expect(find.text('Discard Changes?'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Keep Editing'), findsOneWidget);
     await tester.tap(find.text('Keep Editing'));
     await tester.pumpAndSettle();
     expect(find.byType(StallPhotosPage), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    final discard = tester.widget<TextButton>(
+    final discard = tester.widget<OutlinedButton>(
       find.byKey(const ValueKey('stall-photos-discard')),
     );
-    final context = tester.element(find.text('Discard changes?'));
+    final context = tester.element(find.text('Discard Changes?'));
     expect(
       discard.style?.foregroundColor?.resolve({}),
       Theme.of(context).colorScheme.error,
@@ -460,9 +461,14 @@ void main() {
     }, 503);
     await _save(tester);
     expect(
-      find.text('Our server could not upload the photo right now.'),
+      find.textContaining('Our server could not upload the photo right now.'),
       findsOneWidget,
     );
+    expect(find.byTooltip('Try Again'), findsOneWidget);
+    // Still there for a vendor who looked away during a slow upload.
+    await tester.pump(const Duration(minutes: 2));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Try Again'), findsOneWidget);
     expect(find.textContaining('Not saved'), findsOneWidget);
     expect(find.byType(StallPhotosPage), findsOneWidget);
   });

@@ -11,17 +11,20 @@ class FoodThumbnail extends StatelessWidget {
     this.size = 72,
     this.available = true,
     this.imageUrl,
-  }) : fill = false;
+  }) : fill = false,
+       stretch = false;
 
-  // A photo column [size] wide beside text: at least square, and as tall as
-  // the text when the text is taller. Its width never depends on the text,
-  // so the text can't be squeezed out of its row.
+  // A photo column [size] wide beside text. The column's width never depends
+  // on the text, so the text can't be squeezed out of its row. The photo is
+  // square at the top, or with [stretch] at least square and as tall as the
+  // text.
   const FoodThumbnail.fill({
     super.key,
     required this.category,
     this.size = fillSize,
     this.available = true,
     this.imageUrl,
+    this.stretch = false,
   }) : fill = true;
 
   static const double fillSize = 88;
@@ -31,6 +34,7 @@ class FoodThumbnail extends StatelessWidget {
   final double size;
   final bool available;
   final bool fill;
+  final bool stretch;
 
   @override
   Widget build(BuildContext context) {
@@ -40,11 +44,20 @@ class FoodThumbnail extends StatelessWidget {
       greyed: !available,
       iconSize: size * 0.45,
     );
-    return ClipRRect(
+    final photo = ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.md),
-      child: fill
-          ? PhotoColumn(width: size, child: image)
-          : SizedBox.square(dimension: size, child: image),
+      child: SizedBox.square(dimension: size, child: image),
+    );
+    if (!fill) return photo;
+    if (stretch) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: PhotoColumn(width: size, child: image),
+      );
+    }
+    return SizedBox(
+      width: size,
+      child: Align(alignment: Alignment.topCenter, child: photo),
     );
   }
 }

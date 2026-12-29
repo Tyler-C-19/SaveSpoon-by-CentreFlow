@@ -2,18 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'avatar_heading.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
+import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../listings/presentation/widgets/size_fade.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../../reports/presentation/widgets/report_stall_line.dart';
 import '../../domain/vendor_info.dart';
 import 'pickup_info_row.dart';
-import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../domain/stall_photo.dart';
 import '../pages/stall_page.dart';
 import 'stall_photo_thumbnails.dart';
@@ -105,36 +111,41 @@ class StallNameLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final listingId = this.listingId;
-    final align = center ? TextAlign.center : TextAlign.start;
-    final iconSize = (style?.fontSize ?? 14) + 4;
-    final primary = Theme.of(context).colorScheme.primary;
-    WidgetSpan stallIcon(Color color) => WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsets.only(right: AppSpacing.xs),
-        child: Icon(
+    final iconSize = LargeText.icon(context, (style?.fontSize ?? 14) + 4);
+    final color = listingId == null
+        ? AppColors.textMuted
+        : Theme.of(context).colorScheme.primary;
+    final textStyle = listingId == null
+        ? style
+        : (style?.copyWith(color: color) ?? TextStyle(color: color));
+    // One line: the icon, the name cut short with "...", then the arrow.
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
           Icons.storefront_outlined,
           key: const ValueKey('stall-name-icon'),
           size: iconSize,
           color: color,
         ),
-      ),
-    );
-    if (listingId == null) {
-      return Text.rich(
-        TextSpan(
-          children: [
-            stallIcon(AppColors.textMuted),
-            TextSpan(text: stallName),
-          ],
+        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+        Flexible(
+          child: Text(
+            stallName,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle,
+          ),
         ),
-        textAlign: align,
-        style: style,
-      );
-    }
-    final arrow = iconSize;
+        if (listingId != null)
+          Icon(Icons.chevron_right, size: iconSize, color: color),
+      ],
+    );
+    final alignment = center ? Alignment.center : Alignment.centerLeft;
+    if (listingId == null) return Align(alignment: alignment, child: row);
     return Align(
-      alignment: center ? Alignment.center : Alignment.centerLeft,
+      alignment: alignment,
       child: InkWell(
         key: const ValueKey('stall-name-link'),
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -144,21 +155,13 @@ class StallNameLink extends StatelessWidget {
           stallName: stallName,
           itemName: itemName,
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                stallIcon(primary),
-                TextSpan(text: stallName),
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Icon(Icons.chevron_right, size: arrow, color: primary),
-                ),
-              ],
-            ),
-            textAlign: align,
-            style: style?.copyWith(color: primary) ?? TextStyle(color: primary),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            alignment: alignment,
+            child: row,
           ),
         ),
       ),
@@ -231,12 +234,16 @@ class _VendorPaneState extends State<VendorPane> {
   bool _gone = false;
   String? _linkError;
   late bool _acceptsCard = widget.listing.acceptsCard;
+  // What is known when the pane opens rises with it; only parts that arrive
+  // later open on their own.
+  bool _opened = false;
 
   String get _listingId => widget.listing.id;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _opened = true);
     _repository = context.read<ListingRepository>();
     _info = _repository.cachedVendorInfo(_listingId, all: widget.allItems);
     if (context.read<CardPayments?>() != null) _checkCard();
@@ -324,18 +331,17 @@ class _VendorPaneState extends State<VendorPane> {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SingleChildScrollView(
-        key: const ValueKey('vendor-pane'),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          0,
-          AppSpacing.md,
-          AppSpacing.lg,
-        ),
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-          alignment: Alignment.topCenter,
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          key: const ValueKey('vendor-pane'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.lg,
+          ),
+          // Each part opens to its own height as it arrives, and the pane
+          // follows.
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -367,7 +373,7 @@ class _VendorPaneState extends State<VendorPane> {
           icon: Icons.location_on_outlined,
           label: 'Pickup address',
           value: address,
-          note: DistanceLine(pin: location),
+          distanceTo: location,
           actionLabel: directionsLabel,
           actionIcon: directionsIcon,
           actionKey: const ValueKey('pane-find-on-maps'),
@@ -404,59 +410,63 @@ class _VendorPaneState extends State<VendorPane> {
     ];
 
     return [
-      const _PaneHeading(
-        icon: Icons.storefront,
-        text: 'Vendor Details',
-        large: true,
+      SheetHeading(
+        'Stall Details',
+        leading: Icon(Icons.storefront, color: theme.colorScheme.primary),
+        padding: EdgeInsets.zero,
       ),
       const SizedBox(height: AppSpacing.md),
-      Row(
-        children: [
-          ProfileAvatar(
-            name: name,
-            photoUrl: info?.photoUrl,
-            size: 64,
-            isLoading: info == null && error == null,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StallNameText(
-                  name,
-                  verified: info?.verified ?? false,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                // Space kept while loading, so the stall's rating fades in
-                // without moving anything.
-                const SizedBox(height: AppSpacing.xs),
-                AnimatedOpacity(
-                  opacity: info == null ? 0 : 1,
-                  duration: const Duration(milliseconds: 200),
-                  child: StallRatingLine(
-                    key: const ValueKey('pane-stall-rating'),
-                    average: info?.ratingAverage,
-                    count: info?.ratingCount ?? 0,
-                  ),
-                ),
-              ],
+      AvatarHeading(
+        avatar: ProfileAvatar(
+          name: name,
+          photoUrl: info?.photoUrl,
+          size: 64 * LargeText.iconScale(context, cap: 1.5),
+          isLoading: info == null && error == null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StallNameText(
+              name,
+              verified: info?.verified ?? false,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-        ],
+            // Space kept while loading, so the stall's rating fades in
+            // without moving anything.
+            const SizedBox(height: AppSpacing.xs),
+            AnimatedOpacity(
+              opacity: info == null ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: StallRatingLine(
+                key: const ValueKey('pane-stall-rating'),
+                average: info?.ratingAverage,
+                count: info?.ratingCount ?? 0,
+              ),
+            ),
+          ],
+        ),
       ),
       if (photos.isNotEmpty)
         _FadeIn(
+          animate: _opened,
           key: const ValueKey('pane-photos'),
           child: Padding(
             padding: const EdgeInsets.only(top: AppSpacing.md),
-            child: StallPhotoThumbnails(photos: photos, onTap: _openStall),
+            // One TalkBack stop for the row of photos, which all do the same.
+            child: Semantics(
+              button: true,
+              label: 'Stall photos. Open the stall page',
+              onTap: _openStall,
+              excludeSemantics: true,
+              child: StallPhotoThumbnails(photos: photos, onTap: _openStall),
+            ),
           ),
         ),
       if (description != null && description.isNotEmpty)
         _FadeIn(
+          animate: _opened,
           key: const ValueKey('about'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -494,8 +504,11 @@ class _VendorPaneState extends State<VendorPane> {
         OutlinedButton.icon(
           key: const ValueKey('pane-view-stall'),
           onPressed: _openStall,
-          icon: const Icon(Icons.storefront_outlined),
-          label: const Text('View Stall'),
+          icon: LargeText.buttonLead(
+            context,
+            const Icon(Icons.storefront_outlined),
+          ),
+          label: const Text('View Stall', textAlign: TextAlign.center),
         ),
       ],
       if (linkError != null) ...[
@@ -510,35 +523,23 @@ class _VendorPaneState extends State<VendorPane> {
       ],
       if (error != null)
         _FadeIn(
+          animate: _opened,
           key: ValueKey('error-$error'),
           child: Padding(
             padding: const EdgeInsets.only(top: AppSpacing.lg),
-            child: Column(
-              children: [
-                Text(
-                  error,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (!_gone) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    vendorLoadHint,
+            child: _gone
+                ? Text(
+                    error,
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.textMuted,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
+                  )
+                : LoadError(
+                    title: error,
+                    message: vendorLoadHint,
+                    onRetry: _loading ? () {} : _load,
                   ),
-                ],
-                if (!_gone)
-                  TextButton(
-                    onPressed: _loading ? null : _load,
-                    child: const Text('Try Again'),
-                  ),
-              ],
-            ),
           ),
         )
       else if (info == null)
@@ -548,6 +549,7 @@ class _VendorPaneState extends State<VendorPane> {
         ),
       if (others.isNotEmpty)
         _FadeIn(
+          animate: _opened,
           key: const ValueKey('more'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -561,32 +563,45 @@ class _VendorPaneState extends State<VendorPane> {
                 trailing: TextButton(
                   key: const ValueKey('pane-view-all'),
                   onPressed: _openStall,
-                  child: const Text('View All'),
+                  child: const Text('View All', textAlign: TextAlign.center),
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
-              // The Running Out Soon card and size, without the stall line.
+              // The Running Out Soon card, without the stall line.
               LayoutBuilder(
-                builder: (context, constraints) => SizedBox(
-                  key: const ValueKey('more-from-stall'),
-                  height: ListingCard.browseHeight,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
-                    itemCount: others.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(width: AppSpacing.sm),
-                    itemBuilder: (context, index) => SizedBox(
-                      width: (constraints.maxWidth - AppSpacing.sm) / 2,
-                      child: ListingCard(
-                        listing: others[index],
-                        showBadges: true,
-                        inStallPane: true,
-                        onTap: () => _openListing(others[index]),
+                builder: (context, constraints) {
+                  final width = ListingCard.stripCardWidth(
+                    context,
+                    constraints.maxWidth,
+                  );
+                  return SizedBox(
+                    key: const ValueKey('more-from-stall'),
+                    height: ListingCard.heightFor(
+                      context,
+                      width: width,
+                      listings: others,
+                      inStallPane: true,
+                    ),
+                    child: ScrollEdgeFade.horizontal(
+                      maskKey: const ValueKey('more-from-stall-fade'),
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: others.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: AppSpacing.sm),
+                        itemBuilder: (context, index) => SizedBox(
+                          width: width,
+                          child: ListingCard(
+                            listing: others[index],
+                            showBadges: true,
+                            inStallPane: true,
+                            onTap: () => _openListing(others[index]),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
           ),
@@ -604,35 +619,35 @@ class _VendorPaneState extends State<VendorPane> {
   }
 }
 
-// Same look as the Home section titles; [large] for the pane's own title.
+// Same look as the Home section titles.
 class _PaneHeading extends StatelessWidget {
-  const _PaneHeading({
-    required this.icon,
-    required this.text,
-    this.large = false,
-    this.trailing,
-  });
+  const _PaneHeading({required this.icon, required this.text, this.trailing});
 
   final IconData icon;
   final String text;
-  final bool large;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final style = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
     return Row(
       children: [
-        Icon(icon, size: large ? 24 : 22, color: theme.colorScheme.primary),
-        const SizedBox(width: AppSpacing.xs),
         Expanded(
-          child: Text(
-            text,
-            style:
-                (large
-                        ? theme.textTheme.titleLarge
-                        : theme.textTheme.titleMedium)
-                    ?.copyWith(fontWeight: FontWeight.w700),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FirstLineIcon(
+                icon,
+                size: 22,
+                color: theme.colorScheme.primary,
+                style: style,
+              ),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+              Expanded(child: Text(text, style: style)),
+            ],
           ),
         ),
         ?trailing,
@@ -641,19 +656,14 @@ class _PaneHeading extends StatelessWidget {
   }
 }
 
+// A part arriving opens to its own height while it fades in.
 class _FadeIn extends StatelessWidget {
-  const _FadeIn({super.key, required this.child});
+  const _FadeIn({super.key, required this.animate, required this.child});
 
+  final bool animate;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-      builder: (context, value, child) => Opacity(opacity: value, child: child),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) =>
+      SizeFadeIn(animate: animate, child: child);
 }

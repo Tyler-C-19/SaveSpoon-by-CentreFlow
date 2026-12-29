@@ -5,13 +5,12 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../domain/geo_point.dart';
 
-typedef PickupMapBuilder =
-    Widget Function(
-      BuildContext context,
-      GeoPoint target,
-      GeoPoint? pin,
-      ValueChanged<GeoPoint> onTap,
-    );
+typedef PickupMapBuilder = Widget Function(
+  BuildContext context,
+  GeoPoint target,
+  GeoPoint? pin,
+  ValueChanged<GeoPoint> onTap,
+);
 
 Widget googlePickupMap(
   BuildContext context,
@@ -39,6 +38,10 @@ class GooglePickupMap extends StatefulWidget {
 class _GooglePickupMapState extends State<GooglePickupMap> {
   static const double _startZoom = 15;
   static const double _targetZoom = 17;
+  // Hides the names and icons of other places, so the pin stands out.
+  static const String _style =
+      '[{"featureType":"poi","elementType":"labels",'
+      '"stylers":[{"visibility":"off"}]}]';
 
   GoogleMapController? _controller;
 
@@ -69,12 +72,12 @@ class _GooglePickupMapState extends State<GooglePickupMap> {
         zoom: _startZoom,
       ),
       onMapCreated: (controller) => _controller = controller,
-      onTap: (point) =>
-          widget.onTap(GeoPoint(point.latitude, point.longitude)),
+      onTap: (point) => widget.onTap(GeoPoint(point.latitude, point.longitude)),
       markers: {
         if (pin != null)
           Marker(markerId: const MarkerId('pickup'), position: _latLng(pin)),
       },
+      style: _style,
       myLocationButtonEnabled: false,
       mapToolbarEnabled: false,
       gestureRecognizers: {

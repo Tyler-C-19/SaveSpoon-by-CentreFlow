@@ -143,28 +143,28 @@ void main() {
     final viewed = <String>[];
     await _pump(tester, server, onViewOrders: () => viewed.add('orders'));
 
-    final delete = tester.widget<FilledButton>(
+    final delete = tester.widget<OutlinedButton>(
       find.byKey(const ValueKey('delete-listing')),
     );
     expect(delete.onPressed, isNull);
     expect(find.text('Locked while 2 orders are active.'), findsOneWidget);
 
     await _tapDelete(tester);
-    expect(find.text('Delete this listing?'), findsNothing);
+    expect(find.text('Delete This Listing?'), findsNothing);
     expect(server.deletes, isEmpty);
 
     await tester.tap(find.text('View Active Orders'));
     expect(viewed, ['orders']);
   });
 
-  testWidgets('two warnings, then the listing is deleted and the page closes', (
+  testWidgets('one warning, then the listing is deleted and the page closes', (
     tester,
   ) async {
     final server = _Server();
     await _pump(tester, server);
 
     await _tapDelete(tester);
-    expect(find.text('Delete this listing?'), findsOneWidget);
+    expect(find.text('Delete This Listing?'), findsOneWidget);
     expect(
       find.textContaining('Its sales stay in your Sales History.'),
       findsOneWidget,
@@ -173,11 +173,7 @@ void main() {
       find.text("Deletion is permanent and can't be undone."),
       findsOneWidget,
     );
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Are you sure?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Delete Listing'));
+    await tester.tap(find.byKey(const ValueKey('delete-confirm')));
     await tester.pumpAndSettle();
 
     expect(server.deletes, hasLength(1));
@@ -185,16 +181,12 @@ void main() {
     expect(find.text('Nasi Lemak deleted.'), findsOneWidget);
   });
 
-  testWidgets('Keep Listing at the second warning deletes nothing', (
-    tester,
-  ) async {
+  testWidgets('Cancel deletes nothing', (tester) async {
     final server = _Server();
     await _pump(tester, server);
 
     await _tapDelete(tester);
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Keep Listing'));
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
     expect(server.deletes, isEmpty);
@@ -215,9 +207,7 @@ void main() {
       }, 409);
 
     await _tapDelete(tester);
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Delete Listing'));
+    await tester.tap(find.byKey(const ValueKey('delete-confirm')));
     await tester.pumpAndSettle();
 
     expect(find.text("Can't Delete Yet"), findsOneWidget);

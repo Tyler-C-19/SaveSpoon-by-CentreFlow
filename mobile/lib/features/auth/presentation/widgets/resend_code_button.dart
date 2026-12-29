@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class ResendCodeButton extends StatefulWidget {
   const ResendCodeButton({super.key, required this.onResend});
@@ -57,8 +58,10 @@ class _ResendCodeButtonState extends State<ResendCodeButton> {
   Widget build(BuildContext context) {
     return TextButton(
       onPressed: _secondsLeft > 0 ? null : _resend,
+      style: TextButton.styleFrom(disabledForegroundColor: AppColors.textMuted),
       child: Text(
-        _secondsLeft > 0 ? 'Resend code in ${_secondsLeft}s' : 'Resend code',
+        _secondsLeft > 0 ? 'Resend Code in ${_secondsLeft}s' : 'Resend Code',
+        textAlign: TextAlign.center,
       ),
     );
   }

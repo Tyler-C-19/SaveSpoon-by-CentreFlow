@@ -38,8 +38,11 @@ void main() {
     await tester.pump(SplashPage.displayTime * 0.99);
 
     final top = tester.getTopLeft(find.byKey(SplashPage.sheetKey)).dy;
-    expect(top, closeTo(BrandHeader.height, 5));
-    expect(find.text('Welcome back'), findsOneWidget);
+    final header = BrandHeader.heightOf(
+      tester.element(find.byType(SplashPage)),
+    );
+    expect(top, closeTo(header, 5));
+    expect(find.text('Welcome Back'), findsOneWidget);
     expect(find.byType(SplashPage), findsOneWidget);
 
     await tester.pump(SplashPage.displayTime);

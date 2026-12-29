@@ -61,7 +61,7 @@ void main() {
     final calls = await _open(tester);
     expect(find.text('Unlisted - No Stock'), findsNothing);
 
-    await tester.fling(find.byType(GridView), const Offset(0, 400), 1000);
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
 
     expect(calls[0], 2);

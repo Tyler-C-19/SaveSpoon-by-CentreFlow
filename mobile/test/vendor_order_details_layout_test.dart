@@ -2,6 +2,7 @@
 // fake server.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
@@ -51,16 +52,19 @@ Map<String, dynamic> _order(String id, {bool arrival = true}) =>
 
 Future<void> _open(
   WidgetTester tester,
-  Map<String, dynamic> group, {
+  Map<String, dynamic>? group, {
   double width = 411,
   double scale = 1,
+  double height = 2400,
 }) async {
-  tester.view.physicalSize = Size(width, 2400);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(
     client: MockClient(
-      (request) async => jsonResponse({'group': group, 'orderId': 'o1'}),
+      (request) async => group == null
+          ? http.Response('', 200)
+          : jsonResponse({'group': group, 'orderId': 'o1'}),
     ),
   );
   await tester.pumpWidget(
@@ -70,7 +74,7 @@ Future<void> _open(
         theme: AppTheme.light,
         home: MediaQuery(
           data: MediaQueryData(
-            size: Size(width, 2400),
+            size: Size(width, height),
             textScaler: _AndroidText(scale),
           ),
           child: const VendorOrderDetailsPage(orderId: 'o1'),
@@ -133,11 +137,13 @@ void main() {
       _rect(tester, 'vendor-details-arrival').left,
       _rect(tester, 'vendor-details-ref').left,
     );
-    expect(find.text('Total for All Items'), findsOneWidget);
+    expect(find.text('Total Price'), findsOneWidget);
   });
 
+  // Under 360 dp or at large text the fields stack, so no label, date or
+  // price is split across lines.
   for (final width in [320.0, 360.0, 411.0]) {
-    for (final scale in [1.0, 1.3, 2.0]) {
+    for (final scale in [1.0, 1.3, 1.5, 2.0]) {
       testWidgets('the summary fits at $width px, text x$scale', (
         tester,
       ) async {
@@ -159,5 +165,53 @@ void main() {
         expect(arrival.overflow, isNot(TextOverflow.ellipsis));
       });
     }
+  }
+
+  testWidgets('an unreadable reply shows the error with Try Again', (
+    tester,
+  ) async {
+    await _open(tester, null, width: 360, height: 800, scale: 2);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text("Couldn't load this order"), findsOneWidget);
+    expect(find.text(ServerMessages.unreadable), findsOneWidget);
+    await tester.ensureVisible(find.text('Try Again'));
+    expect(find.text('Try Again').hitTestable(), findsOneWidget);
+  });
+
+  // At large text the buttons scroll with the details instead of a pinned
+  // bar covering most of the page.
+  for (final (width, scale) in [(320.0, 1.5), (360.0, 1.5), (360.0, 2.0)]) {
+    testWidgets('the buttons scroll with the page at $width px, x$scale', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        groupJson([_order('o1')], name: 'Aisyah'),
+        width: width,
+        scale: scale,
+        height: 800,
+      );
+      expect(tester.takeException(), isNull);
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.bottomNavigationBar, isNull);
+      final list = find.byType(ListView);
+      await tester.drag(list, const Offset(0, -5000));
+      await tester.pumpAndSettle();
+      for (final key in [
+        'vendor-details-collect',
+        'vendor-details-confirm',
+        'vendor-details-cancel',
+      ]) {
+        final button = find.byKey(ValueKey(key));
+        expect(
+          find.descendant(of: list, matching: button),
+          findsOneWidget,
+          reason: key,
+        );
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      }
+      expect(find.text('Mark Collected'), findsOneWidget);
+    });
   }
 }

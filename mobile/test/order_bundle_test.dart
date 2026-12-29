@@ -258,7 +258,7 @@ void main() {
         '3 items',
         '1 x Nasi Lemak',
         '2 x Teh Tarik · Cancelled',
-        '… 1 more',
+        '…\u00a01\u00a0more',
         'Pending',
         'RM 7.50',
         'Show Pickup QR',
@@ -330,6 +330,20 @@ void main() {
   });
 
   group('bundle page', () {
+    testWidgets('the total counts only the items that are not cancelled', (
+      tester,
+    ) async {
+      final server = _Server(
+        _bundle([
+          _item('o1', 'Nasi Lemak'),
+          _item('o2', 'Teh Tarik', status: 'cancelled'),
+        ]),
+      );
+      await _pump(tester, const BundleDetailsPage(orderId: 'o1'), server);
+
+      expect(find.text('Total (1 item)'), findsOneWidget);
+    });
+
     Map<String, dynamic> twoOpen() => _bundle([
       _item('o1', 'Nasi Lemak'),
       _item('o2', 'Teh Tarik', quantity: 2, total: 2),
@@ -358,8 +372,8 @@ void main() {
       expect(find.byKey(const ValueKey('bundle-page-dots')), findsOneWidget);
       expect(find.byKey(const ValueKey('stall-name-link')), findsOneWidget);
       expect(find.byKey(const ValueKey('stall-name-icon')), findsOneWidget);
-      expect(find.text('Bundle Order Details'), findsOneWidget);
-      expect(shownName(tester), 'Nasi Lemak + 1 more');
+      expect(find.text('Order Details'), findsOneWidget);
+      expect(shownName(tester), 'Nasi Lemak +\u00a01\u00a0more');
       // The Order Summary lists the whole bundle.
       for (final id in ['o1', 'o2']) {
         expect(find.byKey(ValueKey('bundle-summary-$id')), findsOneWidget);
@@ -372,14 +386,14 @@ void main() {
 
       await swipe(tester);
 
-      expect(shownName(tester), 'Teh Tarik + 1 more');
+      expect(shownName(tester), 'Teh Tarik +\u00a01\u00a0more');
       // Tapping an item in the Order Summary swipes back to it.
       await tester.ensureVisible(
         find.byKey(const ValueKey('bundle-summary-o1')),
       );
       await tester.tap(find.byKey(const ValueKey('bundle-summary-o1')));
       await tester.pumpAndSettle();
-      expect(shownName(tester), 'Nasi Lemak + 1 more');
+      expect(shownName(tester), 'Nasi Lemak +\u00a01\u00a0more');
       expect(find.byType(PickupQr), findsOneWidget);
       expect(find.text('RM 6.00'), findsOneWidget);
       expect(
@@ -401,7 +415,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('bundle-qr-single')), findsOneWidget);
       expect(
-        find.text('This QR is for Teh Tarik · Quantity: 2'),
+        find.text('This QR is for Teh Tarik · Quantity:\u00a02'),
         findsOneWidget,
       );
       expect(find.textContaining('This QR covers'), findsNothing);
@@ -469,7 +483,7 @@ void main() {
       expect(dotWidths(), [7, 18]);
     });
 
-    testWidgets('swiping onto a cancelled item never shows two boxes', (
+    testWidgets('swiping onto a cancelled item folds the old box away', (
       tester,
     ) async {
       final server = _Server(
@@ -484,6 +498,7 @@ void main() {
         find.byKey(const ValueKey('bundle-photos')),
         const Offset(-500, 0),
       );
+      // The pickup details fold away while the cancelled box folds in.
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 30));
         final boxes =
@@ -492,10 +507,11 @@ void main() {
                 .evaluate()
                 .length +
             find.byKey(const ValueKey('pickup-details')).evaluate().length;
-        expect(boxes, 1);
+        expect(boxes, inInclusiveRange(1, 2));
       }
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('order-cancelled-box')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pickup-details')), findsNothing);
     });
 
     testWidgets('between two cancelled items one box keeps its shape', (
@@ -521,7 +537,7 @@ void main() {
       await _pump(tester, const BundleDetailsPage(orderId: 'o1'), server);
       final box = find.byKey(const ValueKey('order-cancelled-box'));
       final withReason = tester.getSize(box).height;
-      expect(find.text('Reason: Sold out'), findsOneWidget);
+      expect(find.text('Reason: Sold\u00a0out'), findsOneWidget);
 
       await tester.drag(
         find.byKey(const ValueKey('bundle-photos')),
@@ -539,8 +555,8 @@ void main() {
 
       expect(without, lessThan(withReason));
       expect(between, isTrue, reason: 'the box shrinks over time');
-      expect(find.text('You cancelled this order'), findsOneWidget);
-      expect(find.text('Reason: Sold out'), findsNothing);
+      expect(find.text('You cancelled this\u00a0order'), findsOneWidget);
+      expect(find.text('Reason: Sold\u00a0out'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -712,7 +728,7 @@ void main() {
       await _pump(tester, const OrderRoutePage(orderId: 'o2'), server);
 
       expect(find.byType(BundleDetailsPage), findsOneWidget);
-      expect(shownName(tester), 'Teh Tarik + 1 more');
+      expect(shownName(tester), 'Teh Tarik +\u00a01\u00a0more');
     });
 
     testWidgets('an item\'s own Cancel cancels only that item', (tester) async {
@@ -803,8 +819,8 @@ void main() {
           find.byKey(const ValueKey('order-cancelled-box')),
           findsOneWidget,
         );
-        expect(find.text('Cancelled by the vendor'), findsOneWidget);
-        expect(find.text('Reason: Sold out'), findsOneWidget);
+        expect(find.text('Cancelled by the\u00a0stall'), findsOneWidget);
+        expect(find.text('Reason: Sold\u00a0out'), findsOneWidget);
         expect(
           find.text('RM 4.50 each · Cancelled · Refund Pending'),
           findsOneWidget,
@@ -865,5 +881,42 @@ void main() {
       expect(find.byType(OrderDetailsPage), findsOneWidget);
       expect(find.byType(BundleDetailsPage), findsNothing);
     });
+  });
+
+  testWidgets('a bundle that times out shows why with Try Again', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = OrderRepository(
+      ApiClient(
+        client: MockClient((_) async {
+          await Future<void>.delayed(const Duration(seconds: 80));
+          return jsonResponse({});
+        }),
+      ),
+    );
+    await tester.pumpWidget(
+      Provider<OrderRepository>.value(
+        value: repository,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const BundleDetailsPage(orderId: 'o1'),
+        ),
+      ),
+    );
+    expect(find.text('Order Details'), findsOneWidget);
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const ValueKey('bundle-load-error')), findsOneWidget);
+    expect(find.text(ServerMessages.timeout), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
+    // The same title while loading, on error and once loaded.
+    expect(find.text('Order Details'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 90));
   });
 }

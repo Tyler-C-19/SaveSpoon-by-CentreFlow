@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
+import '../../../vendor_orders/presentation/widgets/vendor_layout.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
 
-// Blocked while the listing has active orders; otherwise two warnings, then
-// a permanent delete. Returns true once the listing is gone.
+// Blocked while the listing has active orders; otherwise one warning, then a
+// permanent delete. Returns true once the listing is gone.
 Future<bool> runDeleteListingFlow(
   BuildContext context, {
   required ListingRepository repository,
@@ -18,7 +23,6 @@ Future<bool> runDeleteListingFlow(
     return false;
   }
   if (!await _confirm(context, listing) || !context.mounted) return false;
-  if (!await _confirmAgain(context, listing) || !context.mounted) return false;
 
   try {
     await repository.delete(listing.id);
@@ -37,30 +41,44 @@ Future<bool> runDeleteListingFlow(
       }
     }
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't delete ${listing.title}.",
+        reason: e.message,
+      );
     }
     return false;
   }
 }
 
 Future<void> _showBlocked(BuildContext context, Listing listing, int count) {
-  final end = MaterialLocalizations.of(context)
-      .formatTimeOfDay(TimeOfDay.fromDateTime(listing.pickupEnd));
+  final end = keepTogether(
+    MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(listing.pickupEnd)),
+  );
   final orders = count == 1 ? '1 active order' : '$count active orders';
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
       title: const Text("Can't Delete Yet"),
-      content: Text(
-        'You have $orders for ${listing.title}. '
-        'You can delete it after pickup ends at $end.',
+      content: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          child: Text(
+            'You have $orders for ${listing.title}. '
+            'You can delete it after pickup ends at $end.',
+          ),
+        ),
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primaryOnTint,
+            minimumSize: const Size(48, 48),
+          ).merge(AppButtonStyles.popupText),
           onPressed: () => Navigator.pop(context),
-          child: const Text('OK'),
+          child: const Text('OK', textAlign: TextAlign.center),
         ),
       ],
     ),
@@ -68,94 +86,61 @@ Future<void> _showBlocked(BuildContext context, Listing listing, int count) {
 }
 
 Future<bool> _confirm(BuildContext context, Listing listing) async {
-  final colors = Theme.of(context).colorScheme;
-  final error = colors.error;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Delete this listing?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Customers will no longer be able to see or order '
-              '${listing.title}.',
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            // Where the kept sales show, and that the same name picks them
-            // up again.
-            Text(
-              'Its sales stay in your Sales History. If you list '
-              '${listing.title} again later, they count towards it.',
-              key: const ValueKey('delete-sales-kept'),
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: colors.errorContainer,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: error),
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: const Text('Delete This Listing?'),
+      content: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Customers will no longer be able to see or order '
+                '${listing.title}.',
               ),
-              child: Row(
-                children: [
-                  Icon(Icons.error_outline, color: error),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      "Deletion is permanent and can't be undone.",
-                      style: TextStyle(
-                        color: colors.onErrorContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: AppSpacing.sm),
+              // Where the kept sales show, and that the same name picks them
+              // up again.
+              Text(
+                'Its sales stay in your Sales History. If you list '
+                '${listing.title} again later, they count towards it.',
+                key: const ValueKey('delete-sales-kept'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.md),
+              InfoBox(
+                icon: Icons.error_outline,
+                tone: InfoTone.danger,
+                child: Text(
+                  "Deletion is permanent and can't be undone.",
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Continue'),
-        ),
-      ],
-    ),
-  );
-  return confirmed ?? false;
-}
-
-Future<bool> _confirmAgain(BuildContext context, Listing listing) async {
-  final error = Theme.of(context).colorScheme.error;
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      icon: Icon(Icons.warning_amber_rounded, color: error, size: 36),
-      title: const Text('Are you sure?'),
-      content: Text(
-        '${listing.title} will be permanently deleted. '
-        "You won't be able to recover it.",
-        style: TextStyle(color: error, fontWeight: FontWeight.w600),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Keep Listing'),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Delete Listing'),
+        ButtonPair(
+          labels: const ['Cancel', 'Delete Listing'],
+          main: FilledButton(
+            key: const ValueKey('delete-confirm'),
+            style: AppButtonStyles.dangerFilled(context),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete Listing', textAlign: TextAlign.center),
+          ),
+          other: TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel', textAlign: TextAlign.center),
+          ),
         ),
       ],
     ),

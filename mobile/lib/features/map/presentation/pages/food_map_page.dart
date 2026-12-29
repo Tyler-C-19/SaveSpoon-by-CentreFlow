@@ -9,13 +9,15 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/search_filters.dart';
 import '../../../listings/domain/smart_search.dart';
 import '../../../listings/presentation/widgets/active_filter_chips.dart';
 import '../../../listings/presentation/widgets/filter_sheet.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../listings/presentation/widgets/size_fade.dart';
 import '../../../listings/presentation/widgets/understood_note.dart';
 import '../../../seller_profile/domain/geo_point.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
@@ -120,7 +122,10 @@ Future<void> openFoodMap(
           near: view.place?.point,
           within: view.place?.within,
         )..ignore());
-  await context.read<UserLocationProvider?>()?.askPermission();
+  // Asks only while the customer uses location; switched off in the app,
+  // opening the map doesn't switch it back on.
+  final location = context.read<UserLocationProvider?>();
+  if (location != null && location.enabled) await location.askPermission();
   if (!context.mounted) return;
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
@@ -150,12 +155,15 @@ class FoodMapPage extends StatefulWidget {
   static const Duration revealAfter = Duration(seconds: 2);
   static const Duration revealFade = Duration(milliseconds: 300);
 
-  static const String title = 'Discover Nearby Food';
+  static const String title = 'Nearby Food';
   static const int maxKeywordLength = 100;
   static const String emptyMessage = 'No food on sale right now.';
   static const String noMatchMessage = 'No stalls match your search.';
-  // The search card never takes more of the map than this; it scrolls inside.
-  static const double maxCardShare = 0.4;
+  // The search card grows with what it holds, so a location note and its
+  // button always show; past this share of the map it scrolls inside.
+  static const double maxCardShare = 0.9;
+  static const String hint = 'Search by food or stall';
+  static const String shortHint = 'Food or stall';
 
   final String query;
   final SearchFilters filters;
@@ -248,7 +256,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
     final location = context.read<UserLocationProvider?>();
     if (location != null) await location.locate();
     if (!mounted) return;
-    _locationDone = true;
+    setState(() => _locationDone = true);
     _fitOnce();
   }
 
@@ -483,7 +491,13 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureCard());
 
     return Scaffold(
-      appBar: AppBar(title: const Text(FoodMapPage.title)),
+      appBar: AppBar(
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(FoodMapPage.title),
+        ),
+      ),
       body: LayoutBuilder(
         builder: (context, constraints) => Stack(
           children: [
@@ -552,6 +566,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
                       onChanged: _changeFilters,
                       understood: _understood,
                       showNote: stalls != null && stalls.isNotEmpty,
+                      locationChecked: _locationDone,
                       reading: _reading,
                       onKeywordRemoved: _removeKeyword,
                     ),
@@ -589,7 +604,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
                     heroTag: null,
                     tooltip: 'Zoom In',
                     onPressed: () => _move(MapMove.zoomIn),
-                    child: Icon(Icons.add, size: 24 * iconScale(context)),
+                    child: Icon(Icons.add, size: LargeText.icon(context, 24)),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   FloatingActionButton.small(
@@ -597,7 +612,10 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
                     heroTag: null,
                     tooltip: 'Zoom Out',
                     onPressed: () => _move(MapMove.zoomOut),
-                    child: Icon(Icons.remove, size: 24 * iconScale(context)),
+                    child: Icon(
+                      Icons.remove,
+                      size: LargeText.icon(context, 24),
+                    ),
                   ),
                   if (here != null) ...[
                     const SizedBox(height: AppSpacing.md),
@@ -608,7 +626,7 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
                       onPressed: () => _move(MapMove.showMe),
                       child: Icon(
                         Icons.my_location,
-                        size: 24 * iconScale(context),
+                        size: LargeText.icon(context, 24),
                       ),
                     ),
                   ],
@@ -636,6 +654,7 @@ class _SearchCard extends StatelessWidget {
     required this.onChanged,
     this.understood,
     this.showNote = true,
+    this.locationChecked = false,
     this.reading = false,
     this.onKeywordRemoved,
   });
@@ -651,8 +670,33 @@ class _SearchCard extends StatelessWidget {
   final SearchUnderstanding? understood;
   // Nothing found says so on its own, so the note stays out of the way.
   final bool showNote;
+  // Location has been checked once, so an unasked state can offer Allow.
+  final bool locationChecked;
   final bool reading;
   final VoidCallback? onKeywordRemoved;
+
+  // The short hint when the full one would be cut, as on Search.
+  static String _hintFor(
+    BuildContext context,
+    double width, {
+    required bool clearShown,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: FoodMapPage.hint,
+        style: Theme.of(context).textTheme.bodyLarge,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final full = painter.width;
+    painter.dispose();
+    final icon = math.max(48.0, LargeText.icon(context, 20) + AppSpacing.lg);
+    final room =
+        width - icon * (clearShown ? 2 : 1) - AppSpacing.md * 2 - AppSpacing.sm;
+    return full <= room ? FoodMapPage.hint : FoodMapPage.shortHint;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -667,128 +711,180 @@ class _SearchCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         boxShadow: AppShadows.card,
       ),
+      // The location note stays under the scrolling part, so its button is
+      // always in view.
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.xs,
-            AppSpacing.xs,
-            AppSpacing.sm,
-          ),
-          child: AnimatedSize(
-            duration: ActiveFilterChips.leaving,
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.near_me_outlined,
-                      size: 20 * iconScale(context),
-                      color: AppColors.primary,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        heading,
-                        key: const ValueKey('map-heading'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ScrollEdgeFade(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                    AppSpacing.xs,
+                    0,
+                  ),
+                  // Each line under the search box opens and closes its own height,
+                  // and the card follows.
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.near_me_outlined,
+                            size: LargeText.icon(context, 20),
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(
+                            width: LargeText.gap(context, AppSpacing.sm),
+                          ),
+                          Expanded(
+                            child: Text(
+                              heading,
+                              key: const ValueKey('map-heading'),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('map-filter-button'),
+                            tooltip: 'Filters',
+                            onPressed: onFilters,
+                            icon: FilterCountIcon(
+                              count: count,
+                              size: LargeText.icon(context, 24),
+                            ),
+                          ),
+                          // Room for the count on the grown icon.
+                          if (LargeText.isLarge(context))
+                            const SizedBox(width: AppSpacing.sm),
+                        ],
                       ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('map-filter-button'),
-                      tooltip: 'Filters',
-                      onPressed: onFilters,
-                      icon: Badge(
-                        isLabelVisible: count > 0,
-                        label: Text('$count'),
-                        child: Icon(Icons.tune, size: 24 * iconScale(context)),
-                      ),
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.sm),
-                  child: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: keyword,
-                    builder: (context, value, _) => TextField(
-                      key: const ValueKey('map-search-box'),
-                      controller: keyword,
-                      textInputAction: TextInputAction.search,
-                      inputFormatters: [
-                        LengthLimitingTextInputFormatter(
-                          FoodMapPage.maxKeywordLength,
-                        ),
-                      ],
-                      onSubmitted: onSearch,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: 'Search by food or vendor',
-                        prefixIcon: Icon(
-                          Icons.search,
-                          size: 20 * iconScale(context),
-                        ),
-                        suffixIcon: value.text.isEmpty
-                            ? null
-                            : IconButton(
-                                key: const ValueKey('map-search-clear'),
-                                tooltip: 'Clear',
-                                icon: Icon(
-                                  Icons.close,
-                                  size: 20 * iconScale(context),
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.sm),
+                        child: ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: keyword,
+                          builder: (context, value, _) => LayoutBuilder(
+                            builder: (context, box) => TextField(
+                              key: const ValueKey('map-search-box'),
+                              controller: keyword,
+                              textInputAction: TextInputAction.search,
+                              inputFormatters: [
+                                LengthLimitingTextInputFormatter(
+                                  FoodMapPage.maxKeywordLength,
                                 ),
-                                onPressed: onClear,
+                              ],
+                              onSubmitted: onSearch,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: _hintFor(
+                                  context,
+                                  box.maxWidth,
+                                  clearShown: value.text.isNotEmpty,
+                                ),
+                                hintMaxLines: 1,
+                                prefixIcon: Icon(
+                                  Icons.search,
+                                  size: LargeText.icon(context, 20),
+                                ),
+                                suffixIcon: value.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        key: const ValueKey('map-search-clear'),
+                                        tooltip: 'Clear',
+                                        icon: Icon(
+                                          Icons.close,
+                                          size: LargeText.icon(context, 20),
+                                        ),
+                                        onPressed: onClear,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizeFadeSwitcher(
+                        child: reading
+                            ? const Padding(
+                                key: ValueKey('map-reading'),
+                                padding: EdgeInsets.only(right: AppSpacing.sm),
+                                child: AiReading(),
+                              )
+                            : read != null &&
+                                  showNote &&
+                                  UnderstoodNote.hasContent(
+                                    read,
+                                    showLocation: false,
+                                  )
+                            ? Padding(
+                                key: ValueKey(UnderstoodNote.keyFor(read)),
+                                padding: const EdgeInsets.only(
+                                  right: AppSpacing.sm,
+                                ),
+                                child: UnderstoodNote(
+                                  understanding: read,
+                                  showLocation: false,
+                                ),
+                              )
+                            : const SizedBox(
+                                key: ValueKey('map-no-note'),
+                                width: double.infinity,
                               ),
                       ),
-                    ),
+                      SizeFadeSwitcher(
+                        child:
+                            filters.hasFilters ||
+                                filters.sort != null ||
+                                sentenceKeyword.isNotEmpty
+                            ? Padding(
+                                key: const ValueKey('map-chips'),
+                                padding: const EdgeInsets.only(
+                                  right: AppSpacing.sm,
+                                ),
+                                child: ActiveFilterChips(
+                                  filters: filters,
+                                  hasKeyword: hasKeyword,
+                                  onChanged: onChanged,
+                                  keyword: sentenceKeyword,
+                                  onKeywordRemoved: onKeywordRemoved,
+                                  nearLabel: read?.place == null
+                                      ? null
+                                      : 'Near ${read!.place!.name}',
+                                ),
+                              )
+                            : const SizedBox(
+                                key: ValueKey('map-no-chips'),
+                                width: double.infinity,
+                              ),
+                      ),
+                    ],
                   ),
                 ),
-                if (reading)
-                  const Padding(
-                    padding: EdgeInsets.only(right: AppSpacing.sm),
-                    child: AiReading(),
-                  )
-                else if (read != null &&
-                    showNote &&
-                    UnderstoodNote.hasContent(read, showLocation: false))
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: UnderstoodNote(
-                      understanding: read,
-                      showLocation: false,
-                    ),
-                  ),
-                if (filters.hasFilters ||
-                    filters.sort != null ||
-                    sentenceKeyword.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: ActiveFilterChips(
-                      filters: filters,
-                      hasKeyword: hasKeyword,
-                      onChanged: onChanged,
-                      keyword: sentenceKeyword,
-                      onKeywordRemoved: onKeywordRemoved,
-                      nearLabel: read?.place == null
-                          ? null
-                          : 'Near ${read!.place!.name}',
-                    ),
-                  ),
-                const LocationNote(
-                  padding: EdgeInsets.only(
-                    top: AppSpacing.xs,
-                    right: AppSpacing.sm,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+            LocationNote(
+              askWhenUnknown: locationChecked,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm + AppSpacing.xs,
+                AppSpacing.xs,
+                0,
+              ),
+            ),
+            if (!LocationNote.showsAction(
+              context.watch<UserLocationProvider?>(),
+              askWhenUnknown: locationChecked,
+            ))
+              const SizedBox(height: AppSpacing.sm),
+          ],
         ),
       ),
     );
@@ -835,10 +931,10 @@ class MapBanner extends StatelessWidget {
               children: [
                 Icon(
                   icon,
-                  size: 20 * iconScale(context),
+                  size: LargeText.icon(context, 20),
                   color: AppColors.primary,
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
                 Expanded(
                   child: Text(
                     text,
@@ -848,7 +944,13 @@ class MapBanner extends StatelessWidget {
                   ),
                 ),
                 if (action != null)
-                  TextButton(onPressed: onAction, child: Text(action!)),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: onAction,
+                    child: Text(action!, textAlign: TextAlign.center),
+                  ),
               ],
             ),
           ),
@@ -903,7 +1005,7 @@ class _GoogleStallMapState extends State<GoogleStallMap> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final colors = Theme.of(context).colorScheme;
-    final scale = iconScale(context);
+    final scale = LargeText.iconScale(context);
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     if (_icons == null || scale != _scale || pixelRatio != _pixelRatio) {
       _icons = StallMarkerIcons(

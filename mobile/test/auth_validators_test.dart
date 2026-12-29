@@ -10,6 +10,20 @@ void main() {
     expect(AuthValidators.password('a1' * 40), isNotNull);
   });
 
+  test('every password error repeats the whole rule', () {
+    for (final weak in ['Sec1', 'lettersonly', '12345678']) {
+      expect(AuthValidators.password(weak), AuthValidators.passwordError);
+    }
+    expect(AuthValidators.passwordError, contains('a letter and a number'));
+  });
+
+  test('confirming asks for the password again, then checks it matches', () {
+    final confirm = AuthValidators.confirms(() => 'Secret123');
+    expect(confirm(''), 'Confirm your password.');
+    expect(confirm('Secret124'), 'Passwords do not match.');
+    expect(confirm('Secret123'), isNull);
+  });
+
   test('email and phone formats', () {
     expect(AuthValidators.email(' person@example.com '), isNull);
     expect(AuthValidators.email('nope'), isNotNull);

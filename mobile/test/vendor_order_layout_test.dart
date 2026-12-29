@@ -37,7 +37,7 @@ class _AndroidText extends TextScaler {
 }
 
 const _widths = [320.0, 360.0, 411.0];
-const _sizes = [1.0, 1.3, 2.0];
+const _sizes = [1.0, 1.3, 1.5, 2.0];
 
 const _longItem = 'Nasi Lemak Ayam Goreng Berempah Special With Extra Sambal';
 const _longName = 'Muhammadiyahsyafiqah';
@@ -120,9 +120,10 @@ Future<void> _pumpAt(
   await tester.pumpAndSettle();
 }
 
-// The photo is 88 px wide, at least square and as tall as the
-// text; the status chip sits on the title's line at the right; the placed
-// time is on the bottom line, under the photo.
+// The photo is 88 px wide and at least square; each line sits beside it
+// or, once below it, at the card's full width; the status chip sits on the title's line at the right, or under the
+// title when there is no room beside it; the placed time is on the bottom
+// line, under the photo.
 void _expectCardLayout(WidgetTester tester, Finder card, Finder title) {
   Rect inCard(Finder f) =>
       tester.getRect(find.descendant(of: card, matching: f).first);
@@ -133,17 +134,99 @@ void _expectCardLayout(WidgetTester tester, Finder card, Finder title) {
   final placed = inCard(find.byKey(const ValueKey('order-placed')));
   expect(photo.width, moreOrLessEquals(FoodThumbnail.fillSize));
   expect(photo.height, greaterThanOrEqualTo(photo.width - 0.5));
-  expect(chip.top, moreOrLessEquals(name.top, epsilon: 6));
-  expect(chip.left, greaterThanOrEqualTo(name.right));
-  expect(box.right - chip.right, lessThan(16));
+  final besideTitle =
+      (chip.top - name.top).abs() <= 6 && chip.left >= name.right - 0.5;
+  final underTitle = chip.top >= name.bottom - 0.5;
+  expect(besideTitle || underTitle, isTrue);
+  if (besideTitle) expect(box.right - chip.right, lessThan(16));
+  expect(chip.right, lessThanOrEqualTo(box.right));
   expect(placed.top, greaterThan(photo.bottom));
   expect(placed.left, moreOrLessEquals(photo.left, epsilon: 1));
   final lines = find.descendant(of: card, matching: find.byType(OrderLine));
-  final lastLine = tester.getRect(lines.last);
-  expect(photo.bottom, greaterThanOrEqualTo(lastLine.bottom - 0.5));
+  for (final line in lines.evaluate()) {
+    final rect = tester.getRect(find.byWidget(line.widget));
+    final beside = rect.left >= photo.right - 0.5;
+    final under =
+        rect.top >= photo.bottom - 0.5 && (rect.left - photo.left).abs() <= 1;
+    expect(beside || under, isTrue);
+  }
 }
 
+// The photo spans the card above the words, no taller than the cap; the
+// placed time is on the bottom line, under the words.
+void _expectVerticalCardLayout(WidgetTester tester, Finder card, Finder title) {
+  final vertical = find.descendant(
+    of: card,
+    matching: find.byKey(const ValueKey('order-card-vertical')),
+  );
+  expect(vertical, findsOneWidget);
+  final box = tester.getRect(card);
+  final photo = tester.getRect(
+    find.descendant(of: vertical, matching: find.byType(SizedBox)).first,
+  );
+  final name = tester.getRect(find.descendant(of: card, matching: title));
+  final chip = tester.getRect(
+    find.descendant(of: card, matching: find.byType(OrderStatusChip)).first,
+  );
+  final placed = tester.getRect(
+    find.descendant(
+      of: card,
+      matching: find.byKey(const ValueKey('order-placed')),
+    ),
+  );
+  expect(photo.width, greaterThan(box.width - 40));
+  expect(photo.height, lessThanOrEqualTo(OrderCardTop.maxPhotoHeight));
+  expect(name.top, greaterThanOrEqualTo(photo.bottom));
+  expect(chip.overlaps(name), isFalse);
+  expect(chip.right, lessThanOrEqualTo(box.right));
+  expect(placed.top, greaterThan(name.bottom));
+}
+
+// A card with one order, in [status], on a page [width] wide.
+Future<void> _pumpOne(
+  WidgetTester tester,
+  String status, {
+  required double width,
+  double scale = 1,
+}) => _pumpAt(
+  tester,
+  SingleChildScrollView(
+    child: VendorOrderCard(
+      group: OrderGroup.fromJson(
+        groupJson([_order('o1', status: status)], name: _longName),
+      ),
+      now: DateTime.now(),
+      onOpen: () {},
+      onConfirm: () {},
+      onCancel: () {},
+    ),
+  ),
+  width: width,
+  scale: scale,
+);
+
 void main() {
+  for (final status in ['pending', 'confirmed']) {
+    testWidgets('a $status card puts its buttons beside the total', (
+      tester,
+    ) async {
+      await _pumpOne(tester, status, width: 700);
+      final card = tester.getRect(find.byType(VendorOrderCard));
+      final total = tester.getRect(find.byKey(const ValueKey('order-total')));
+      final cancel = tester.getRect(
+        find.byKey(const ValueKey('vendor-order-cancel')),
+      );
+      expect(cancel.center.dy, closeTo(total.center.dy, 1));
+      expect(cancel.left, greaterThan(total.right + AppSpacing.md));
+      expect(total.left, lessThan(card.width / 2));
+      expect(
+        find.byKey(const ValueKey('vendor-order-confirm')),
+        status == 'pending' ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in _widths) {
     for (final scale in _sizes) {
       testWidgets('the Orders tab fits at $width px, text x$scale', (
@@ -156,40 +239,41 @@ void main() {
           scale: scale,
         );
         expect(tester.takeException(), isNull);
-        // The item chip and the tabs share one row that scrolls sideways
-        // instead of overflowing; its right edge fades while chips are hidden.
-        final chip = tester.getRect(
-          find.byKey(const ValueKey('vendor-order-filter')),
-        );
-        final row = tester.getRect(
-          find.byKey(const ValueKey('vendor-order-tabs')),
-        );
-        expect(chip.top, greaterThanOrEqualTo(row.top));
-        expect(chip.bottom, lessThanOrEqualTo(row.bottom));
-        final scroll = tester.widget<SingleChildScrollView>(
-          find.descendant(
-            of: find.byKey(const ValueKey('vendor-order-tabs')),
-            matching: find.byType(SingleChildScrollView),
-          ),
-        );
-        expect(scroll.scrollDirection, Axis.horizontal);
-        final position = scroll.controller!.position;
-        if (position.maxScrollExtent > 0) {
-          final mask = tester.widget<ShaderMask>(
-            find.byKey(const ValueKey('fading-chip-row')),
-          );
-          final shader = mask.shaderCallback(
-            const Rect.fromLTWH(0, 0, 300, 40),
-          );
-          expect(shader, isNotNull);
-          await tester.drag(
-            find.byKey(const ValueKey('vendor-order-tabs')),
-            const Offset(-2000, 0),
-          );
+        // The item chip and the tabs share one line that scrolls sideways,
+        // so every tab can be brought into view and tapped.
+        for (final key in [
+          'vendor-order-filter',
+          'vendor-order-tab-all',
+          'vendor-order-tab-upcoming',
+          'vendor-order-tab-history',
+        ]) {
+          final finder = find.byKey(ValueKey(key));
+          await tester.ensureVisible(finder);
           await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.text('History'), findsOneWidget);
+          final row = tester.getRect(
+            find.byKey(const ValueKey('vendor-order-tabs')),
+          );
+          final chip = tester.getRect(finder);
+          expect(chip.left, greaterThanOrEqualTo(row.left - 0.5));
+          expect(chip.right, lessThanOrEqualTo(row.right + 0.5));
+          expect(chip.top, greaterThanOrEqualTo(row.top - 0.5));
+          expect(chip.bottom, lessThanOrEqualTo(row.bottom + 0.5));
         }
+        expect(find.text('History'), findsOneWidget);
+        expect(find.text('View:'), findsNothing);
+        // The price on each card keeps its full size.
+        for (final total in tester.widgetList<Text>(
+          find.byKey(const ValueKey('order-total')),
+        )) {
+          expect(total.data, startsWith('RM\u00A0'));
+        }
+        expect(
+          find.ancestor(
+            of: find.byKey(const ValueKey('order-total')),
+            matching: find.byType(FittedBox),
+          ),
+          findsNothing,
+        );
         expect(find.byType(VendorOrderCard), findsWidgets);
         expect(find.byType(TodaySummaryCard), findsOneWidget);
       });
@@ -264,12 +348,17 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(find.byType(OrderCard), findsNWidgets(4));
+        // On a narrow screen or at large text the photo goes on top.
+        final compact =
+            width < 360 || _AndroidText(scale).scale(10) / 10 >= 1.5;
         for (var i = 0; i < 4; i++) {
-          _expectCardLayout(
-            tester,
-            find.byType(OrderCard).at(i),
-            find.text(i < 3 ? _longItem : 'Nasi Lemak'),
-          );
+          final card = find.byType(OrderCard).at(i);
+          final title = find.text(i < 3 ? _longItem : 'Nasi Lemak');
+          if (compact) {
+            _expectVerticalCardLayout(tester, card, title);
+          } else {
+            _expectCardLayout(tester, card, title);
+          }
         }
       });
 
@@ -307,8 +396,21 @@ void main() {
           final value = number('today-value');
           final pending = number('today-pending');
           expect(find.text('RM 20.7m'), findsOneWidget);
-          expect(value.left - orders.right, greaterThanOrEqualTo(12));
-          expect(pending.left - value.right, greaterThanOrEqualTo(12));
+          // Side by side or wrapped onto the next line, never overlapping
+          // and never shrunk to fit.
+          expect(orders.overlaps(value), isFalse);
+          expect(value.overlaps(pending), isFalse);
+          expect(orders.overlaps(pending), isFalse);
+          for (final rect in [orders, value, pending]) {
+            expect(rect.right, lessThanOrEqualTo(width - 16 + 0.5));
+          }
+          expect(
+            find.ancestor(
+              of: find.byKey(const ValueKey('today-value')),
+              matching: find.byType(FittedBox),
+            ),
+            findsNothing,
+          );
         },
       );
 
@@ -368,7 +470,16 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byKey(const ValueKey('to-prepare-sheet')), findsOneWidget);
+        final sheet = find.byKey(const ValueKey('to-prepare-sheet'));
+        expect(sheet, findsOneWidget);
+        expect(
+          tester
+              .getRect(find.textContaining('100', findRichText: true).first)
+              .left,
+          greaterThanOrEqualTo(
+            tester.getRect(find.text('To Prepare Today')).left - 0.5,
+          ),
+        );
       });
 
       testWidgets('the cancel dialog fits at $width px, text x$scale', (
@@ -394,7 +505,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('Cancel 4 Orders'), findsOneWidget);
+        for (final key in ['vendor-cancel-keep', 'vendor-cancel-confirm']) {
+          expect(
+            tester.getSize(find.byKey(ValueKey(key))).height,
+            greaterThanOrEqualTo(48),
+          );
+        }
+        // The reason's hint is never cut short.
+        expect(find.text('Choose a reason'), findsOneWidget);
       });
     }
   }
+
+  // The floating nav bar covers the bottom 96 dp; an empty list's message
+  // and a failed load's Try Again must sit above it.
 }

@@ -80,8 +80,9 @@ Future<List<Listing>> _pump(
   WidgetTester tester,
   _Server server, {
   Listing? relisted,
+  Size size = const Size(1200, 3000),
 }) async {
-  tester.view.physicalSize = const Size(1200, 3000);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -133,6 +134,10 @@ void main() {
     expect(_figure(tester, 'total-sold'), '23');
     expect(find.text('With sambal'), findsOneWidget);
     expect(find.text('Egg'), findsOneWidget);
+  });
+
+  group('in the phone\'s font', () {
+    setUpAll(loadRoboto);
   });
 
   testWidgets('Save Changes is off until the stock changes, then saves it', (
@@ -188,7 +193,7 @@ void main() {
     expect(
       find.text(
         '2 items were ordered while you were editing. '
-        'Current available stock is now 3, Set it to 7 anyway?',
+        'Current available stock is now 3. Set it to 7 anyway?',
       ),
       findsOneWidget,
     );
@@ -299,7 +304,7 @@ void main() {
     expect(_figure(tester, 'total-sold'), '23');
     expect(
       tester
-          .widget<SwitchListTile>(find.byKey(const ValueKey('shown-switch')))
+          .widget<Switch>(find.byKey(const ValueKey('shown-switch')))
           .onChanged,
       isNull,
     );
@@ -311,7 +316,7 @@ void main() {
     expect(calls.single.id, 'l1');
   });
 
-  testWidgets('a missing listing shows the error with Try again', (
+  testWidgets('a missing listing shows the error with Try Again', (
     tester,
   ) async {
     final server = _Server(_json());
@@ -337,7 +342,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Listing not found.'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text("Couldn't load this listing"), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
+    expect(find.text(VendorListingPage.title), findsOneWidget);
     expect(server.patches, isEmpty);
   });
 
@@ -455,9 +462,10 @@ void main() {
       expect(find.text('RM 4.50'), findsOneWidget);
       final was = tester.widget<Text>(find.text('RM 8.00'));
       expect(was.style?.decoration, TextDecoration.lineThrough);
-      expect(was.style?.color, AppColors.textMuted);
+      // Dark enough on the pale green card.
+      expect(was.style?.color, AppTheme.light.colorScheme.onSurfaceVariant);
       expect(find.text('Allergens: Egg'), findsOneWidget);
-      expect(find.text('Pickup time'), findsOneWidget);
+      expect(find.text('Pickup Time'), findsOneWidget);
       expect(
         find.text('Other details can be edited while the listing is live.'),
         findsOneWidget,
@@ -496,9 +504,7 @@ void main() {
 
       expect(
         tester
-            .widget<SwitchListTile>(
-              find.byKey(const ValueKey('relist-shown-switch')),
-            )
+            .widget<Switch>(find.byKey(const ValueKey('relist-shown-switch')))
             .value,
         isTrue,
       );
@@ -986,5 +992,59 @@ void main() {
     final listing = Listing.fromJson({..._json(), 'vendorSuspended': true});
     expect(listing.isAvailableAt(_now), isFalse);
     expect(listing.unlistedLabelAt(_now), 'Hidden by SaveSpoon');
+  });
+
+  group('Listed or Unlisted ribbon', () {
+    for (final (paused, text) in [(false, 'Listed'), (true, 'Turned Off')]) {
+      testWidgets('shows "$text" on the photo', (tester) async {
+        await _pump(
+          tester,
+          _Server({..._json(), if (paused) 'status': 'paused'}),
+        );
+        final ribbon = find.byKey(const ValueKey('listing-status-ribbon'));
+        expect(ribbon, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('listing-image')),
+            matching: ribbon,
+          ),
+          findsOneWidget,
+        );
+        final label = tester.widget<Text>(
+          find.byKey(const ValueKey('listing-status')),
+        );
+        if (!paused) expect(label.data, text);
+        expect(label.data, isNotEmpty);
+        // The name has the full width under the photo.
+        final name = tester.getRect(find.byKey(const ValueKey('listing-name')));
+        expect(
+          name.top,
+          greaterThan(
+            tester.getRect(find.byKey(const ValueKey('listing-image'))).bottom,
+          ),
+        );
+      });
+    }
+  });
+
+  testWidgets('a reply that cannot be read shows the error, not a spinner', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Provider<ListingRepository>(
+        create: (_) => ListingRepository(
+          ApiClient(client: MockClient((_) async => http.Response('', 200))),
+        ),
+        child: MaterialApp(
+          home: VendorListingPage(
+            listingId: 'l1',
+            onRelist: (context, listing) async => null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Try Again'), findsOneWidget);
   });
 }

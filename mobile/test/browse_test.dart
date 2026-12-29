@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:savespoon/features/listings/presentation/pages/customer_home_pag
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
 import 'package:savespoon/features/listings/presentation/widgets/favourite_button.dart';
 import 'package:savespoon/features/listings/presentation/widgets/listing_card.dart';
+import 'package:savespoon/features/listings/presentation/widgets/listing_image.dart';
 import 'package:savespoon/features/listings/presentation/widgets/quick_add_button.dart';
 import 'package:savespoon/features/listings/presentation/widgets/running_out_strip.dart';
 import 'package:savespoon/features/listings/presentation/widgets/for_you_info_sheet.dart';
@@ -133,6 +135,54 @@ MockClientHandler _server({
 };
 
 void main() {
+  testWidgets('Home downloads card photos before they are scrolled to', (
+    tester,
+  ) async {
+    final asked = <String>[];
+    final before = listingPhotoProvider;
+    listingPhotoProvider = (url) {
+      asked.add(url);
+      return before(url);
+    };
+    addTearDown(() => listingPhotoProvider = before);
+    await _pump(
+      tester,
+      _server(
+        listings: [
+          for (var i = 0; i < 20; i++)
+            {
+              ..._listing(id: 'l$i', title: 'Food $i'),
+              'imageThumbUrl': 'https://photos.test/$i.jpg',
+            },
+        ],
+      ),
+      size: const Size(360, 700),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Food 19'), findsNothing);
+    expect(asked, contains('https://photos.test/19.jpg'));
+  });
+
+  testWidgets('cards below stay when a strip above them appears', (
+    tester,
+  ) async {
+    var again = <Map<String, dynamic>>[];
+    await _pump(
+      tester,
+      _server(listings: [_listing()]),
+      onOrderAgain: (_) async => jsonResponse({'listings': again}),
+    );
+    await tester.pumpAndSettle();
+    final card = tester.element(find.text('Nasi Lemak'));
+    again = [_listing(id: 'l2', title: 'Mee Rebus')];
+    unawaited(
+      tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator)).show(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Order Again'), findsOneWidget);
+    expect(tester.element(find.text('Nasi Lemak')), same(card));
+  });
+
   testWidgets('shows the greeting and listings in the order received', (
     tester,
   ) async {
@@ -196,9 +246,9 @@ void main() {
     expect(find.text('Welcome back, Aina'), findsOneWidget);
 
     // Only the first name, which wraps under the greeting when long.
-    await pumpName('Customer One', 800);
+    await pumpName('Nur Aisyah binti Rahman', 800);
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back, Customer'), findsOneWidget);
+    expect(find.text('Welcome back, Nur'), findsOneWidget);
 
     await pumpName('Muhammadabdulrahmanshahrizalhakim bin Ismail', 400);
     await tester.pumpAndSettle();
@@ -258,9 +308,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Server is down'), findsOneWidget);
+    expect(find.text("Couldn't load food"), findsOneWidget);
 
     fail = false;
-    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Try Again'));
     await tester.pumpAndSettle();
 
     expect(find.text('Server is down'), findsNothing);
@@ -331,7 +382,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nasi Lemak'), findsOneWidget);
-    expect(find.text('Server is down'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-refresh-failed')),
+        matching: find.textContaining('Server is down'),
+      ),
+      findsOneWidget,
+    );
+
+    fail = false;
+    await tester.tap(find.byKey(const ValueKey('home-refresh-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-refresh-failed')), findsNothing);
   });
 
   group('paging', () {
@@ -361,11 +423,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(pages, ['1']);
 
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2400));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(pages, ['1', '2']);
 
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2400));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(pages, ['1', '2'], reason: 'no further pages');
       expect(find.text('Page 2 item 0'), findsOneWidget);
@@ -396,9 +458,9 @@ void main() {
       expect(find.text('Server is down'), findsOneWidget);
 
       fail = false;
-      await tester.ensureVisible(find.text('Try again'));
+      await tester.ensureVisible(find.text('Try Again'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Try Again'));
       await tester.pumpAndSettle();
       expect(find.text('Server is down'), findsNothing);
       expect(find.text('Page 2 item 0'), findsOneWidget);
@@ -742,7 +804,11 @@ void main() {
               ),
             )
             .width,
-        18,
+        20,
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('for-you-info'))).width,
+        greaterThanOrEqualTo(48),
       );
     });
 
@@ -1102,5 +1168,179 @@ void main() {
     final page = await repository.fetchAvailable(page: 2);
     expect(page.hasMore, isTrue);
     expect(Listing.fromJson(_listing()).stallName, 'Warung Pak Din');
+  });
+
+  group('large text and narrow screens', () {
+    Future<void> pumpHome(
+      WidgetTester tester,
+      double width,
+      double scale,
+      MockClientHandler onRequest,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, onRequest, size: Size(width, 1600));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an unreadable reply shows an error with Try Again', (
+      tester,
+    ) async {
+      await pumpHome(
+        tester,
+        360,
+        1.0,
+        (request) async => http.Response('', 200),
+      );
+      expect(find.byKey(const ValueKey('home-error')), findsOneWidget);
+      expect(find.text('Try Again'), findsOneWidget);
+    });
+
+    testWidgets('Home shows itself while Your Favourites is still loading', (
+      tester,
+    ) async {
+      final never = Completer<http.Response>();
+      tester.view.physicalSize = const Size(360, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/favourites')) return never.future;
+          if (request.url.path.endsWith('/favourites/ids')) {
+            return jsonResponse({'listingIds': []});
+          }
+          if (request.url.path == '/api/orders/again') {
+            return jsonResponse({'listings': []});
+          }
+          return jsonResponse({'error': 'Server is down'}, 500);
+        }),
+      );
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ListingRepository>(create: (_) => ListingRepository(api)),
+            Provider<OrderRepository>(create: (_) => OrderRepository(api)),
+            ChangeNotifierProvider<ListingChanges>(
+              create: (_) => ListingChanges(),
+            ),
+            favouritesProvider((request) async => never.future),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const Scaffold(body: CustomerHomePage(name: 'Aina')),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      final fade = tester.widget<FadeTransition>(
+        find
+            .ancestor(
+              of: find.text('Server is down'),
+              matching: find.byType(FadeTransition),
+            )
+            .last,
+      );
+      expect(fade.opacity.value, 1);
+      expect(find.text('Try Again'), findsOneWidget);
+      never.complete(jsonResponse({'listings': []}));
+      await tester.pumpAndSettle();
+    });
+
+    for (final (width, scale) in const [
+      (320.0, 1.0),
+      (360.0, 1.3),
+      (360.0, 1.5),
+    ]) {
+      testWidgets('Why These? scrolls and keeps its button at $width x$scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 640);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showForYouInfo(context, canEditPrefs: true),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('for-you-edit-prefs')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('for-you-info-scroll')),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
+  group('no food at large text', () {
+    testWidgets('a first load that never answers ends in an error with '
+        'Try Again, even while timed refreshes run', (tester) async {
+      await _pump(tester, (request) async {
+        if (request.url.path == '/api/listings') {
+          await Future<void>.delayed(const Duration(seconds: 90));
+        }
+        return jsonResponse({'listings': []});
+      });
+      for (var second = 0; second < 80; second++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byKey(const ValueKey('home-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('listing-placeholder')), findsNothing);
+      expect(find.text('Try Again'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    for (final (width, height, scale) in const [
+      (320.0, 640.0, 1.0),
+      (360.0, 640.0, 1.5),
+      (360.0, 640.0, 2.0),
+      (411.0, 914.0, 2.0),
+    ]) {
+      for (final failing in [false, true]) {
+        testWidgets(
+          '${failing ? 'the error' : 'the empty state'} and its '
+          'button are reachable, with no section heading, at $width x$scale',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await _pump(
+              tester,
+              (request) async => request.url.path == '/api/listings' && failing
+                  ? jsonResponse({'error': 'Server down'}, 500)
+                  : jsonResponse({'listings': []}),
+              size: Size(width, height),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text("What's New"), findsNothing);
+            final button = find.text(failing ? 'Try Again' : 'Check Again');
+            // Test text is wider than a phone's font, so the button may need
+            // a scroll here; it is always reachable and never cut.
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
+            expect(button.hitTestable(), findsOneWidget);
+          },
+        );
+      }
+    }
   });
 }

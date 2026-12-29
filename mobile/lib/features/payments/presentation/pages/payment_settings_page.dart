@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../profile/presentation/widgets/profile_heading.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../data/card_payments.dart';
 import '../widgets/payment_settings_section.dart';
 
@@ -23,27 +24,23 @@ class _PaymentSettingsPageState extends State<PaymentSettingsPage> {
   Widget build(BuildContext context) {
     final payments = context.read<CardPayments>();
     return Scaffold(
-      appBar: AppBar(),
+      appBar: pageAppBar(context, title: 'Payment'),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
           onRefresh: () async => setState(() => _reloads++),
-          child: ListView(
-            key: const ValueKey('payment-settings-page'),
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              const ProfileHeading(
-                title: 'Payment',
-                caption:
-                    'Choose how checkout starts and manage your saved cards.',
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              PaymentSettingsSection(
-                payments: payments,
-                reloads: _reloads,
-                showTitle: false,
-              ),
-            ],
+          child: ScrollEdgeFade(
+            child: ListView(
+              key: const ValueKey('payment-settings-page'),
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                PaymentSettingsSection(
+                  payments: payments,
+                  reloads: _reloads,
+                  showTitle: false,
+                ),
+              ],
+            ),
           ),
         ),
       ),

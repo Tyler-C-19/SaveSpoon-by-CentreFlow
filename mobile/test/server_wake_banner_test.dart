@@ -44,6 +44,18 @@ void main() {
     expect(find.byKey(ServerWakeBanner.bannerKey), findsNothing);
   });
 
+  testWidgets('sits under the header, which stays in view', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 48);
+    addTearDown(tester.view.reset);
+    final wait = ValueNotifier(ServerWait.waking);
+    addTearDown(wait.dispose);
+    await tester.pumpWidget(bannerOver(wait));
+    await tester.pumpAndSettle();
+
+    final top = tester.getTopLeft(find.byKey(ServerWakeBanner.bannerKey)).dy;
+    expect(top, closeTo(48 / tester.view.devicePixelRatio + kToolbarHeight, 1));
+  });
+
   testWidgets('server-down errors show a plug icon; others do not', (
     tester,
   ) async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../domain/photo_crop.dart';
 
 // Shows the saved picture, an unsaved framed preview, or the initials.
@@ -80,8 +81,8 @@ class ProfileAvatar extends StatelessWidget {
       picture = ClipOval(
         child: SizedBox.square(
           dimension: size,
-          child: Image.network(
-            url,
+          child: Image(
+            image: listingPhotoProvider(url),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>

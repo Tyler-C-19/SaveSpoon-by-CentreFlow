@@ -85,6 +85,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('5'), findsOneWidget);
+
+    final icon = tester.getRect(find.byIcon(Icons.shopping_cart));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('5')).top,
+      greaterThanOrEqualTo(icon.top - 8),
+      reason: 'the count stays inside the bar at large text',
+    );
   });
 
   testWidgets('the cart\'s + stops where the cart is full', (tester) async {

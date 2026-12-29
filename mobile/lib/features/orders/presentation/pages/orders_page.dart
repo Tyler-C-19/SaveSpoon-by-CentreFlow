@@ -5,7 +5,10 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/chip_row.dart';
+import '../../../../core/widgets/info_box.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
@@ -51,7 +54,10 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   OrderTab _tab = OrderTab.all;
   List<OrderBundle>? _orders;
   String? _error;
+  // A refresh that failed while cards are shown: the cards stay, with a note.
+  String? _refreshError;
   String? _loadMoreError;
+  bool _loading = false;
   bool _hasMore = false;
   bool _loadingMore = false;
   int _page = 1;
@@ -66,6 +72,12 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   // Older/Later buckets a customer has chosen to expand, keyed by the
   // first order in that run.
   final Set<String> _expandedGroups = {};
+  // The error or empty state last scrolled into view, so it is only done once.
+  String? _revealed;
+  final GlobalKey _stateKey = GlobalKey();
+  // Room added under the state so it can snap to a clean edge.
+  double _revealRoom = 0;
+  final GlobalKey _chipsKey = GlobalKey();
 
   @override
   void initState() {
@@ -89,6 +101,9 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
 
   @override
   Future<void> autoRefresh() async {
+    // A timed refresh never replaces a load still waiting for its answer,
+    // or that load's error would never be shown.
+    if (_loading) return;
     if (_page == 1 && !_loadingMore) await _load(silent: true);
   }
 
@@ -108,6 +123,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
   Future<void> _load({bool silent = false}) async {
     final request = ++_requestId;
     final tab = _tab;
+    _loading = true;
     try {
       final first = await context.read<OrderRepository>().fetchOrders(tab: tab);
       if (!mounted || request != _requestId) return;
@@ -118,18 +134,21 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
         _hasMore = first.hasMore;
         _page = 1;
         _error = null;
+        _refreshError = null;
         _loadMoreError = null;
         _loadingMore = false;
       });
     } on ApiException catch (e) {
       if (!mounted || request != _requestId) return;
-      if (_orders == null) {
-        setState(() => _error = e.message);
-      } else if (!silent) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(e.message)));
-      }
+      setState(() {
+        if (_orders == null) {
+          _error = e.message;
+        } else {
+          _refreshError = e.message;
+        }
+      });
+    } finally {
+      if (request == _requestId) _loading = false;
     }
   }
 
@@ -208,6 +227,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       _tab = tab;
       _orders = null;
       _error = null;
+      _refreshError = null;
       _hasMore = false;
       _loadingMore = false;
       _expandedGroups.clear();
@@ -221,6 +241,7 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
       _forgetChanges();
       _orders = null;
       _error = null;
+      _refreshError = null;
     });
     _load();
   }
@@ -369,57 +390,47 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     return widgets;
   }
 
-  // A labelled, sideways-scrolling row of single-choice chips, matching
-  // the Vendor Listings sort row's style.
+  // Single-choice chips on one line that scroll sideways, fading at the
+  // edge with more past it.
   Widget _tabChips() {
-    return SingleChildScrollView(
+    return ChipRow(
       key: const ValueKey('order-tabs'),
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(
-              'View:',
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(color: AppColors.textMuted),
-            ),
+      children: [
+        for (final tab in OrderTab.values)
+          ChoiceChip(
+            label: Text(tab.label),
+            selected: _tab == tab,
+            onSelected: (_) => _showTab(tab),
           ),
-          for (final tab in OrderTab.values)
-            Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.sm),
-              child: ChoiceChip(
-                label: Text(tab.label),
-                selected: _tab == tab,
-                onSelected: (_) => _showTab(tab),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
-  List<Widget> _body(BuildContext context) {
+  // The spinner, error or empty state, centred in the space left under the
+  // heading; null once there are cards to show.
+  Widget? _state(BuildContext context) {
     final theme = Theme.of(context);
     final orders = _orders;
     if (orders == null) {
       final error = _error;
-      return [
-        const SizedBox(height: 96),
-        Center(
-          child: error == null
-              ? const CircularProgressIndicator()
-              : LoadError(message: error, onRetry: _retry),
-        ),
-      ];
+      return error == null
+          ? const CircularProgressIndicator()
+          : LoadError(
+              key: const ValueKey('orders-load-error'),
+              title: "Couldn't load your orders",
+              message: error,
+              onRetry: _retry,
+            );
     }
-    if (orders.isEmpty) {
-      final (title, caption) = OrdersPage.emptyText[_tab]!;
-      return [
-        const SizedBox(height: 96),
+    if (orders.isNotEmpty) return null;
+    final (title, caption) = OrdersPage.emptyText[_tab]!;
+    return Column(
+      key: const ValueKey('orders-empty'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
         Icon(
           Icons.receipt_long_outlined,
-          size: 56,
+          size: LargeText.icon(context, 56),
           color: theme.colorScheme.primary,
         ),
         const SizedBox(height: AppSpacing.md),
@@ -438,9 +449,74 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
             color: AppColors.textMuted,
           ),
         ),
-      ];
-    }
+        SizedBox(
+          height: LargeText.isLarge(context) ? AppSpacing.sm : AppSpacing.md,
+        ),
+        FilledButton.tonal(
+          key: const ValueKey('orders-browse-food'),
+          style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
+          onPressed: () => context.go(AppRoutes.customerHome),
+          child: const Text('Browse Food', textAlign: TextAlign.center),
+        ),
+      ],
+    );
+  }
 
+  // Scrolls an error or empty state fully into view above the nav bar when
+  // large text pushes its button below it, once per state.
+  void _reveal(String? state) {
+    if (state == null) {
+      _revealed = null;
+      _revealRoom = 0;
+      return;
+    }
+    if (state == _revealed) return;
+    _revealed = state;
+    _revealRoom = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final stateBox = _stateKey.currentContext?.findRenderObject();
+      final chipsBox = _chipsKey.currentContext?.findRenderObject();
+      final viewport = _scroll.position.context.storageContext
+          .findRenderObject();
+      if (stateBox is! RenderBox ||
+          chipsBox is! RenderBox ||
+          viewport is! RenderBox) {
+        return;
+      }
+      final top = viewport.localToGlobal(Offset.zero).dy;
+      final shown =
+          top +
+          viewport.size.height -
+          MediaQuery.paddingOf(context).bottom -
+          _fade;
+      final bottom =
+          stateBox.localToGlobal(Offset.zero).dy + stateBox.size.height;
+      final hidden = bottom - shown;
+      if (hidden <= 0) return;
+      // Snaps to a section edge: the heading goes fully out of view, with
+      // the chips at the top, or as far as the page scrolls.
+      final position = _scroll.position;
+      final chipsTop =
+          position.pixels + chipsBox.localToGlobal(Offset.zero).dy - top;
+      final target = hidden <= chipsTop ? chipsTop : hidden;
+      final short = target - position.maxScrollExtent;
+      if (short <= 0) {
+        _scroll.jumpTo(target);
+        return;
+      }
+      // Too little to scroll for a clean edge: room is added under the
+      // state (behind the nav bar), then it snaps.
+      setState(() => _revealRoom = short);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) {
+          _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+        }
+      });
+    });
+  }
+
+  List<Widget> _cards(List<OrderBundle> orders) {
     final now = DateTime.now();
     return [
       ..._orderCards(_withLeaving(orders), now),
@@ -449,18 +525,15 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
           padding: EdgeInsets.all(AppSpacing.md),
           child: Center(child: CircularProgressIndicator()),
         ),
-      if (_loadMoreError != null)
-        Column(
-          children: [
-            Text(
-              _loadMoreError!,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
-            ),
-            TextButton(onPressed: _loadMore, child: const Text('Try Again')),
-          ],
+      if (_loadMoreError case final error?)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+          child: LoadError(
+            key: const ValueKey('orders-load-more-error'),
+            title: "Couldn't load more orders",
+            message: error,
+            onRetry: _loadMore,
+          ),
         ),
     ];
   }
@@ -472,37 +545,107 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
     // The floating nav bar's height, given to the body by the tab shell.
     final navBar = MediaQuery.paddingOf(context).bottom;
 
+    final state = _state(context);
+    _reveal(
+      state == null
+          ? null
+          : '${_tab.name}:${_orders == null ? _error : 'empty'}',
+    );
+    final refreshError = _refreshError;
+    // At large text an error or empty state leaves out the line under the
+    // heading, so its button fits above the nav bar.
+    final shortHeader = state != null && LargeText.isLarge(context);
+    final header = [
+      Text(
+        'My Orders',
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      if (!shortHeader) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'View all your orders.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: AppColors.textMuted,
+          ),
+        ),
+      ],
+    ];
+    final belowChips = [
+      FoldSwitcher(
+        child: refreshError == null || state != null
+            ? const SizedBox(
+                key: ValueKey('orders-refresh-ok'),
+                width: double.infinity,
+              )
+            : Padding(
+                key: const ValueKey('orders-refresh-error'),
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: OrdersRefreshNotice(
+                  message: refreshError,
+                  onRetry: () => _load(),
+                ),
+              ),
+      ),
+    ];
+    final sides = EdgeInsets.fromLTRB(
+      AppSpacing.md,
+      MediaQuery.paddingOf(context).top + AppSpacing.md,
+      AppSpacing.md,
+      0,
+    );
+    final bottom = navBar + _fade + AppSpacing.md;
+
     return Stack(
       children: [
         RefreshIndicator(
           onRefresh: _load,
-          child: ListView(
+          child: CustomScrollView(
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              MediaQuery.paddingOf(context).top + AppSpacing.md,
-              AppSpacing.md,
-              navBar + _fade + AppSpacing.md,
-            ),
-            children: [
-              Text(
-                'My Orders',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+            slivers: [
+              SliverPadding(
+                padding: sides,
+                sliver: SliverList.list(children: header),
+              ),
+              // The chips run edge to edge, so they fade at the screen's
+              // sides as they scroll.
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+                sliver: SliverToBoxAdapter(
+                  child: KeyedSubtree(key: _chipsKey, child: _tabChips()),
                 ),
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'View all your orders.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.textMuted,
-                ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                sliver: SliverList.list(children: belowChips),
               ),
-              const SizedBox(height: AppSpacing.md),
-              _tabChips(),
-              const SizedBox(height: AppSpacing.md),
-              ..._body(context),
+              if (state != null)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      bottom + _revealRoom,
+                    ),
+                    child: Center(
+                      child: KeyedSubtree(key: _stateKey, child: state),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    bottom,
+                  ),
+                  sliver: SliverList.list(children: _cards(_orders!)),
+                ),
             ],
           ),
         ),
@@ -530,6 +673,43 @@ class _OrdersPageState extends State<OrdersPage> with AutoRefresh {
           ),
         ),
       ],
+    );
+  }
+}
+
+// Shown above the cards when a refresh fails: the cards stay as they were.
+class OrdersRefreshNotice extends StatelessWidget {
+  const OrdersRefreshNotice({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final offline = message == ServerMessages.unreachable;
+    return InfoBox(
+      tone: InfoTone.warning,
+      textAction: true,
+      textStyle: theme.textTheme.bodySmall,
+      icon: offline ? Icons.wifi_off : Icons.sync_problem,
+      action: Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+          onPressed: onRetry,
+          child: const Text('Try Again', textAlign: TextAlign.center),
+        ),
+      ),
+      child: Text(
+        "Couldn't refresh your orders. $message "
+        'Showing what was loaded before.',
+        style: theme.textTheme.bodySmall?.copyWith(color: AppColors.onWarning),
+      ),
     );
   }
 }

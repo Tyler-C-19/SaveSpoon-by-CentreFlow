@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -20,6 +21,7 @@ import 'package:savespoon/features/notifications/data/notification_repository.da
 import 'package:savespoon/features/notifications/data/push_platform.dart';
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
+import 'package:savespoon/features/profile/data/profile_repository.dart';
 import 'package:savespoon/features/sales/domain/sales_summary.dart';
 import 'package:savespoon/features/sales/presentation/pages/sales_history_page.dart';
 import 'package:savespoon/features/sales/presentation/widgets/sales_widgets.dart';
@@ -123,6 +125,22 @@ class _Server {
         },
       });
     }
+    if (path == '/api/users/me') {
+      return jsonResponse({
+        'user': {
+          '_id': 'u1',
+          'name': name,
+          'email': 'vendor@example.com',
+          'role': 'vendor',
+          'vendor': {
+            'stallName': 'Warung Pak Din',
+            'location': {
+              'coordinates': [103.6, 1.5],
+            },
+          },
+        },
+      });
+    }
     if (path == '/api/vendors/me') {
       return jsonResponse({
         'vendor': {'description': 'Rice and lauk'},
@@ -157,6 +175,7 @@ Future<void> _pump(
   Size size = const Size(411, 2400),
   TextScaler textScaler = TextScaler.noScaling,
   NotificationsController? controller,
+  bool withProfiles = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -186,6 +205,8 @@ Future<void> _pump(
         ChangeNotifierProvider<AuthProvider>.value(value: auth),
         Provider<VendorRepository>.value(value: VendorRepository(api)),
         Provider<ListingRepository>.value(value: ListingRepository(api)),
+        if (withProfiles)
+          Provider<ProfileRepository>.value(value: ProfileRepository(api)),
         ChangeNotifierProvider<NotificationsController?>.value(
           value: controller,
         ),
@@ -201,6 +222,37 @@ Future<void> _pump(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+// A label never breaks inside a word: its box is at least as wide as its
+// longest word.
+void _expectNoBrokenWord(WidgetTester tester, Finder finder) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: finder, matching: find.byType(RichText)).first,
+  );
+  final text = paragraph.text.toPlainText();
+  for (final word in text.split(RegExp(r'\s+'))) {
+    if (word.isEmpty) continue;
+    final painter = TextPainter(
+      text: TextSpan(text: word, style: paragraph.text.style),
+      textDirection: TextDirection.ltr,
+      textScaler: paragraph.textScaler,
+    )..layout();
+    expect(
+      painter.width,
+      lessThanOrEqualTo(paragraph.size.width + 0.5),
+      reason: '"$word" of "$text" is broken',
+    );
+    painter.dispose();
+  }
+}
+
+// Figures grow with the text instead of being scaled down to fit.
+void _expectNotShrunk(WidgetTester tester, Finder finder) {
+  expect(
+    find.ancestor(of: finder, matching: find.byType(FittedBox)),
+    findsNothing,
+  );
 }
 
 String _figure(WidgetTester tester, String key) =>
@@ -345,7 +397,7 @@ void main() {
         find.byKey(const ValueKey('welcome')),
       );
       expect(welcome.textSpan!.toPlainText(), 'Welcome back, Muhammad');
-      expect(welcome.maxLines, 1);
+      expect(welcome.maxLines, isNull);
       expect(find.text('Warung Pak Din'), findsOneWidget);
       expect(find.textContaining('Al-Haddad'), findsNothing);
     });
@@ -499,6 +551,10 @@ void main() {
       await _pump(tester, server, const VendorHomePage());
 
       expect(find.text('Could not load.'), findsOneWidget);
+      expect(find.text("Couldn't load your sales"), findsOneWidget);
+      // No empty stall-name and rating lines are left under the welcome.
+      expect(find.byKey(const ValueKey('stall-name')), findsNothing);
+      expect(find.byKey(const ValueKey('vendor-home-rating')), findsNothing);
       // The shortcuts still work while the figures are missing.
       expect(find.byKey(const ValueKey('todays-orders')), findsOneWidget);
 
@@ -506,6 +562,20 @@ void main() {
       await tester.tap(find.text('Try Again'));
       await tester.pumpAndSettle();
       expect(_figure(tester, 'figure-items-sold'), '3');
+    });
+
+    testWidgets('a failed load keeps the stall name under the welcome', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Server(sales: {'today': 500}),
+        const VendorHomePage(),
+        withProfiles: true,
+      );
+      expect(find.text("Couldn't load your sales"), findsOneWidget);
+      expect(find.text('Warung Pak Din'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vendor-home-rating')), findsNothing);
     });
 
     testWidgets('pulling down refreshes the figures', (tester) async {
@@ -909,6 +979,32 @@ void main() {
       expect(opened, ['l3']);
     });
 
+    testWidgets('every popular row looks tappable; a gone item says so', (
+      tester,
+    ) async {
+      final opened = <String>[];
+      await _pump(
+        tester,
+        _busyStall(),
+        SalesHistoryPage(onOpenListing: (_, id) async => opened.add(id)),
+      );
+      await tester.tap(find.byKey(const ValueKey('period-30d')));
+      await tester.pumpAndSettle();
+      for (var rank = 1; rank <= 4; rank++) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('best-seller-$rank')),
+            matching: find.byIcon(Icons.chevron_right),
+          ),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.byKey(const ValueKey('best-seller-2')));
+      await tester.pump();
+      expect(find.text('This item is no longer listed.'), findsOneWidget);
+      expect(opened, isEmpty);
+    });
+
     testWidgets('a failed period shows Try Again', (tester) async {
       final server = _Server(sales: {'today': 500});
       await _pump(tester, server, const SalesHistoryPage());
@@ -1184,7 +1280,7 @@ void main() {
       },
     );
     for (final width in [320.0, 360.0, 411.0]) {
-      for (final scale in [1.0, 1.3, 2.0]) {
+      for (final scale in [1.0, 1.3, 1.5, 2.0]) {
         testWidgets('Vendor Home at $width x $scale', (tester) async {
           await _pump(
             tester,
@@ -1195,6 +1291,49 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           expect(find.byKey(const ValueKey('best-sellers')), findsOneWidget);
+          // The test font is about twice as wide as the phone's, so words
+          // are checked where the large-text layout gives them the room.
+          final labelled = find
+              .byKey(const ValueKey('quick-actions-labelled'))
+              .evaluate()
+              .isNotEmpty;
+          if (scale == 1.5) {
+            if (labelled) {
+              for (final label in [
+                "Today's Orders",
+                'Sales History',
+                'Scan QR',
+              ]) {
+                _expectNoBrokenWord(tester, find.text(label));
+              }
+            }
+            _expectNoBrokenWord(tester, find.byKey(const ValueKey('welcome')));
+          }
+          // The three actions share one line as tiles, or each fills its
+          // own row.
+          final rects = [
+            for (final key in [
+              'todays-orders',
+              'sales-history',
+              'home-scan-qr',
+            ])
+              tester.getRect(find.byKey(ValueKey(key))),
+          ];
+          if (labelled) {
+            expect({for (final r in rects) r.top}, hasLength(1));
+          } else {
+            expect({for (final r in rects) r.left}, hasLength(1));
+            expect({for (final r in rects) r.width}, hasLength(1));
+            for (final label in [
+              "Today's Orders",
+              'Sales History',
+              'Scan QR',
+            ]) {
+              expect(find.text(label), findsOneWidget);
+            }
+          }
+          _expectNotShrunk(tester, find.byKey(const ValueKey('figure-sales')));
+          _expectNotShrunk(tester, find.byKey(const ValueKey('month-sales')));
         });
 
         testWidgets('Sales History at $width x $scale', (tester) async {
@@ -1205,9 +1344,23 @@ void main() {
             size: Size(width, 3000),
             textScaler: _AndroidText(scale),
           );
+          // One line that scrolls sideways.
+          final tops = {
+            for (final period in ['today', '7d', '30d'])
+              tester.getRect(find.byKey(ValueKey('period-$period'))).top,
+          };
+          expect(tops, hasLength(1));
+          await tester.ensureVisible(find.byKey(const ValueKey('period-30d')));
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('period-30d')));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
+          if (scale == 1.5) {
+            for (final label in ['Items Sold', 'Total Orders', 'Collected']) {
+              _expectNoBrokenWord(tester, find.text(label));
+            }
+          }
+          _expectNotShrunk(tester, find.byKey(const ValueKey('figure-sales')));
         });
       }
     }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../../core/utils/large_text.dart';
 
 const Color ratingStarColor = AppColors.primary;
 
@@ -9,7 +9,18 @@ const Color ratingStarColor = AppColors.primary;
 // too much from one visit.
 const int ratingsShownFrom = 3;
 
-String _ratings(int count) => count == 1 ? '1 rating' : '$count ratings';
+// "12,840": digits in groups of three.
+String groupDigits(int value) {
+  final digits = value.abs().toString();
+  final groups = <String>[];
+  for (var end = digits.length; end > 0; end -= 3) {
+    groups.insert(0, digits.substring(end - 3 < 0 ? 0 : end - 3, end));
+  }
+  return '${value < 0 ? '-' : ''}${groups.join(',')}';
+}
+
+String _ratings(int count) =>
+    count == 1 ? '1 rating' : '${groupDigits(count)} ratings';
 
 bool stallRatingShown(double? average, int count) =>
     average != null && count >= ratingsShownFrom;
@@ -33,7 +44,8 @@ String stallRatingLabel(double? average, int count) {
 }
 
 // A star and the stall's rating, muted until there are enough ratings to
-// show an average.
+// show an average. The words wrap under each other when the line is narrow,
+// and the star stays beside the first line.
 class StallRatingLine extends StatelessWidget {
   const StallRatingLine({
     super.key,
@@ -52,28 +64,41 @@ class StallRatingLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shown = stallRatingShown(average, count);
-    final textStyle = (style ?? theme.textTheme.bodyMedium)?.copyWith(
-      color: shown ? null : AppColors.textMuted,
-      fontWeight: shown ? FontWeight.w600 : null,
-    );
-    // The star sits in the line of text, centred on the letters rather than
-    // on the line's box, so it lines up at any text size. Its drawing starts a
-    // little inside its box, so it is pulled back to line up with the text
-    // above it.
-    final starSize = 18 * iconScale(context);
+    final textStyle = DefaultTextStyle.of(context).style
+        .merge(style ?? theme.textTheme.bodyMedium)
+        .copyWith(
+          color: shown ? null : AppColors.textMuted,
+          fontWeight: shown ? FontWeight.w600 : null,
+        );
+    final text = stallRatingText(average, count);
+    // The star is centred on the first line of text at any text size.
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: textStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final lineHeight = painter.height;
+    painter.dispose();
+    final starSize = LargeText.icon(context, 18);
+    // Its drawing starts a little inside its box, so it is pulled back to
+    // line up with the text above it.
     final inset = starSize / 12;
     return Semantics(
       label: stallRatingLabel(average, count),
       excludeSemantics: true,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Padding(
-                padding: EdgeInsets.only(right: AppSpacing.xs - inset),
-                child: Transform.translate(
-                  offset: Offset(-inset, 0),
+      child: Row(
+        key: const ValueKey('stall-rating-text'),
+        mainAxisSize: center ? MainAxisSize.min : MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: lineHeight > starSize ? lineHeight : starSize,
+            child: Padding(
+              padding: EdgeInsets.only(right: AppSpacing.xs - inset),
+              child: Transform.translate(
+                offset: Offset(-inset, 0),
+                child: Center(
                   child: Icon(
                     shown ? Icons.star_rounded : Icons.star_outline_rounded,
                     size: starSize,
@@ -82,34 +107,31 @@ class StallRatingLine extends StatelessWidget {
                 ),
               ),
             ),
-            // A new average cross-fades in place; the star stays still.
-            WidgetSpan(
-              alignment: PlaceholderAlignment.baseline,
-              baseline: TextBaseline.alphabetic,
-              child: AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 350),
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
+          ),
+          // A new average cross-fades in place; the star stays still.
+          Flexible(
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 350),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: AlignmentDirectional.topStart,
+                children: [...previous, ?current],
+              ),
+              child: Padding(
+                key: ValueKey(text),
+                padding: EdgeInsets.only(
+                  top: lineHeight < starSize ? (starSize - lineHeight) / 2 : 0,
                 ),
                 child: Text(
-                  stallRatingText(average, count),
-                  key: ValueKey(stallRatingText(average, count)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  text,
+                  textAlign: center ? TextAlign.center : TextAlign.start,
                   style: textStyle,
                 ),
               ),
             ),
-          ],
-        ),
-        key: const ValueKey('stall-rating-text'),
-        textAlign: center ? TextAlign.center : TextAlign.start,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: textStyle,
+          ),
+        ],
       ),
     );
   }

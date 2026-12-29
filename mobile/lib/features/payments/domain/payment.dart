@@ -1,3 +1,5 @@
+import '../../../core/utils/money_format.dart';
+
 // Payment methods and statuses. Every stall takes Pay at Pickup;
 // card is the stall's choice and is paid in the app through Stripe.
 enum PaymentMethod {
@@ -13,7 +15,7 @@ enum PaymentMethod {
 // Which method checkout starts on, chosen in My Profile > Payment. Last used is
 // the default: the method paid with last time.
 enum DefaultMethod {
-  lastUsed('last_used', 'Last used'),
+  lastUsed('last_used', 'Last Used'),
   payAtPickup('pay_at_pickup', 'Pay at Pickup'),
   card('card', 'Card Payment');
 
@@ -122,9 +124,6 @@ const double minCardTotal = 2;
 
 const String cardMinimumNote = 'Card payments start from RM 2.00.';
 
-const String noPaymentTaken =
-    'No payment was taken, as this order was pay at pickup.';
-
 // How an order's payment reads on order screens: "Paid", "Pay at Pickup",
 // "Refund Pending", "Refunded" or "Payment Failed". Older orders have neither
 // field and count as Pay at Pickup.
@@ -188,7 +187,7 @@ bool wasPaidByCard(String? method, String? status) =>
 
 // "RM 9.00 will be refunded to your card."
 String refundSentence(double amount) =>
-    'RM ${amount.toStringAsFixed(2)} will be refunded to your card.';
+    '${formatMoney(amount)} will be refunded to your card.';
 
 // What the server answers about a card payment the app started.
 class PaymentStart {

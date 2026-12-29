@@ -4,6 +4,8 @@ import 'dart:convert';
 abstract final class AuthValidators {
   static const String passwordRule =
       'At least 8 characters, with a letter and a number.';
+  static const String passwordError =
+      'Password must be at least 8 characters, with a letter and a number.';
 
   static String? name(String? value) {
     final text = value?.trim() ?? '';
@@ -27,12 +29,13 @@ abstract final class AuthValidators {
 
   static String? password(String? value) {
     final text = value ?? '';
-    if (text.length < 8) return 'Password must be at least 8 characters.';
     if (utf8.encode(text).length > 72) {
       return 'Password must be 72 characters or fewer.';
     }
-    if (!text.contains(RegExp('[A-Za-z]')) || !text.contains(RegExp('[0-9]'))) {
-      return 'Password must include at least one letter and one number.';
+    if (text.length < 8 ||
+        !text.contains(RegExp('[A-Za-z]')) ||
+        !text.contains(RegExp('[0-9]'))) {
+      return passwordError;
     }
     return null;
   }
@@ -41,7 +44,11 @@ abstract final class AuthValidators {
       (value == null || value.isEmpty) ? message : null;
 
   static String? Function(String?) confirms(String Function() original) =>
-      (value) => value == original() ? null : 'Passwords do not match.';
+      (value) => (value ?? '').isEmpty
+      ? 'Confirm your password.'
+      : value == original()
+      ? null
+      : 'Passwords do not match.';
 
   static String? code(String value) =>
       RegExp(r'^[0-9]{6}$').hasMatch(value) ? null : 'Enter the 6-digit code.';

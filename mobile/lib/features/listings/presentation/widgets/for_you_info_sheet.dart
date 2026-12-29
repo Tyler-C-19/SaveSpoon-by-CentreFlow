@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../profile/presentation/pages/food_prefs_page.dart'
-    show PrivacyPolicyLink;
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
+import '../../../auth/presentation/widgets/terms_links.dart';
 
 const String forYouCurated = 'Curated for you by SaveSpoon AI.';
 const String forYouExplained =
@@ -23,6 +27,7 @@ Future<bool> showForYouInfo(
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => ForYouInfoSheet(canEditPrefs: canEditPrefs),
     ) ==
@@ -39,63 +44,87 @@ class ForYouInfoSheet extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: AppColors.textMuted,
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        0,
-        AppSpacing.md,
-        AppSpacing.md,
+    final lockSize = LargeText.icon(context, 16);
+    final lockLine = MediaQuery.textScalerOf(context)
+        .scale((muted?.fontSize ?? 12) * (muted?.height ?? 1.33));
+    // The words scroll when they don't fit; the button stays in view.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Why These?',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          const _Curated(),
-          const SizedBox(height: AppSpacing.sm),
-          Text(forYouExplained, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(
-                  Icons.lock_outline,
-                  size: 16,
-                  color: AppColors.textMuted,
+          const SheetHeading('Why These?'),
+          Flexible(
+            child: ScrollEdgeFade(
+              child: SingleChildScrollView(
+                key: const ValueKey('for-you-info-scroll'),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(forYouAiNote, style: muted),
-                    PrivacyPolicyLink(
-                      linkKey: const ValueKey('for-you-privacy'),
-                      style: muted,
+                    const _Curated(),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(forYouExplained, style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          height: math.max(lockLine, lockSize),
+                          child: Icon(
+                            Icons.lock_outline,
+                            size: lockSize,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(forYouAiNote, style: muted),
+                              _PrivacyLink(style: muted),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          if (canEditPrefs) ...[
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              key: const ValueKey('for-you-edit-prefs'),
-              onPressed: () => Navigator.of(context).pop(true),
-              icon: const Icon(Icons.tune),
-              label: const Text('Edit Food Preferences'),
             ),
-          ],
+          ),
+          if (canEditPrefs)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.xs,
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                ),
+                child: OutlinedButton.icon(
+                  key: const ValueKey('for-you-edit-prefs'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  icon: LargeText.buttonLead(context, const Icon(Icons.tune)),
+                  label: const Text('Edit Food Preferences', textAlign: TextAlign.center),
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: AppSpacing.md),
         ],
       ),
     );
@@ -124,7 +153,11 @@ class _Curated extends StatelessWidget {
             alignment: PlaceholderAlignment.middle,
             child: Padding(
               padding: const EdgeInsets.only(right: 2),
-              child: Icon(Icons.auto_awesome, size: 16, color: green),
+              child: Icon(
+                Icons.auto_awesome,
+                size: LargeText.buttonIcon(context, 16),
+                color: green,
+              ),
             ),
           ),
           TextSpan(
@@ -134,6 +167,43 @@ class _Curated extends StatelessWidget {
           const TextSpan(text: '.'),
         ],
       ),
+    );
+  }
+}
+
+// "Read our Privacy Policy", where only "Privacy Policy" is the link. The
+// link moves under the words when they don't fit on one line.
+class _PrivacyLink extends StatelessWidget {
+  const _PrivacyLink({this.style});
+
+  final TextStyle? style;
+
+  Future<void> _open(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (await openWebPage(privacyUri)) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(websiteFailed)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('Read our ', style: style),
+        TextButton(
+          key: const ValueKey('for-you-privacy'),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            textStyle: style?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          onPressed: () => _open(context),
+          child: const Text('Privacy Policy', textAlign: TextAlign.center),
+        ),
+      ],
     );
   }
 }

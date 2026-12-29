@@ -64,7 +64,7 @@ void main() {
           ),
         ),
       );
-      expect(label, 'Tomorrow, 5:00 PM - 7:00 PM');
+      expect(label, 'Tomorrow, 5:00\u00A0PM - 7:00\u00A0PM');
       expect(today, startsWith('Today, '));
     });
 
@@ -171,7 +171,7 @@ void main() {
         fakeListingServer(sent, listingJson()),
         () => addListingPage(morning),
       );
-      expect(find.text('Pickup time'), findsOneWidget);
+      expect(find.text('Pickup Time'), findsOneWidget);
       expect(shownPickupDay(tester), PickupDay.today);
       await fillListingForm(tester);
       await tester.tap(find.text('Tomorrow'));
@@ -293,40 +293,149 @@ void main() {
     });
   });
 
+  group('leaving with unsaved changes', () {
+    testWidgets('Back after typing on Add a Listing asks first', (
+      tester,
+    ) async {
+      final results = await pumpRouted(
+        tester,
+        fakeListingServer([], listingJson()),
+        () => addListingPage(morning),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard Changes?'), findsNothing);
+      expect(results, [null]);
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.bySemanticsLabel('Item name'), 'Kuih');
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard Changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep Editing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kuih'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open'), findsOneWidget);
+    });
+
+    testWidgets('Back after typing a stock on Relist Item asks first', (
+      tester,
+    ) async {
+      final ended = Listing.fromJson(
+        listingJson(
+          start: DateTime(2026, 11, 6, 7),
+          end: DateTime(2026, 11, 6, 9),
+        ),
+      );
+      await pumpRouted(
+        tester,
+        fakeListingServer([], listingJson()),
+        () => RelistPage(listing: ended, now: () => morning),
+      );
+      await tester.enterText(find.bySemanticsLabel('Stock'), '10');
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard Changes?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open'), findsOneWidget);
+    });
+  });
+
+  testWidgets('saving an incomplete form scrolls to the first problem', (
+    tester,
+  ) async {
+    await pumpRouted(
+      tester,
+      fakeListingServer([], listingJson()),
+      () => addListingPage(morning),
+      size: const Size(360, 700),
+    );
+    await tester.enterText(find.bySemanticsLabel('Item name'), 'Nasi Lemak');
+    await tester.enterText(find.bySemanticsLabel('Original (RM)'), '8');
+    await tester.scrollUntilVisible(
+      find.text('Save Listing'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Save Listing'));
+    await tester.pumpAndSettle();
+
+    final error = tester.getRect(find.text('Choose a category.'));
+    expect(error.top, greaterThan(0));
+    expect(error.bottom, lessThan(700));
+  });
+
   group('no overflow', () {
-    for (final width in [320.0, 360.0, 411.0]) {
-      for (final scale in [1.0, 1.3, 2.0]) {
-        testWidgets('the day choice at $width x$scale', (tester) async {
-          tester.view.physicalSize = Size(width, 2400);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final ended = Listing.fromJson(
-            listingJson(
-              start: DateTime(2026, 11, 6, 7),
-              end: DateTime(2026, 11, 6, 9),
+    for (final (width, scale) in [
+      (320.0, 1.0),
+      (360.0, 1.0),
+      (360.0, 1.5),
+      (360.0, 2.0),
+      (411.0, 1.3),
+      (411.0, 2.0),
+    ]) {
+      Widget app(Widget page) => Provider<ListingRepository>(
+        create: (_) => ListingRepository(
+          ApiClient(client: fakeListingServer([], listingJson())),
+        ),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 2400),
+              textScaler: TextScaler.linear(scale),
             ),
-          );
-          await tester.pumpWidget(
-            Provider<ListingRepository>(
-              create: (_) => ListingRepository(
-                ApiClient(client: fakeListingServer([], listingJson())),
-              ),
-              child: MaterialApp(
-                theme: AppTheme.light,
-                home: MediaQuery(
-                  data: MediaQueryData(
-                    size: Size(width, 2400),
-                    textScaler: TextScaler.linear(scale),
-                  ),
-                  child: RelistPage(listing: ended, now: () => morning),
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        });
-      }
+            child: page,
+          ),
+        ),
+      );
+
+      testWidgets('Relist Item at $width x$scale', (tester) async {
+        tester.view.physicalSize = Size(width, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final ended = Listing.fromJson(
+          listingJson(
+            start: DateTime(2026, 11, 6, 7),
+            end: DateTime(2026, 11, 6, 9),
+          ),
+        );
+        await tester.pumpWidget(
+          app(RelistPage(listing: ended, now: () => morning)),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // The photo never grows with the text.
+        final photo = tester.getRect(
+          find.byKey(const ValueKey('relist-photo')),
+        );
+        expect(photo.height, lessThanOrEqualTo(200));
+        // Start and End sit side by side while a time fits each on one
+        // line, otherwise (and always at large text) one under the other.
+        final start = tester.getRect(find.text('Start'));
+        final end = tester.getRect(find.text('End'));
+        if (scale >= 1.5 || end.top != start.top) {
+          expect(end.top, greaterThan(start.bottom));
+        }
+      });
+
+      testWidgets('Add a Listing at $width x$scale', (tester) async {
+        tester.view.physicalSize = Size(width, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(app(AddListingPage(now: () => morning)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
     }
   });
 }

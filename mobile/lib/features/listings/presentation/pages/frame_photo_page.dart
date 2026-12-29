@@ -4,7 +4,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../profile/domain/photo_crop.dart';
 import '../../../profile/presentation/widgets/picture_framer.dart';
-import '../../../profile/presentation/widgets/profile_heading.dart';
 import '../../domain/listing.dart';
 
 // Frames a listing photo in 4:3. Confirm returns the framing; Back returns null.
@@ -30,16 +29,18 @@ class _FramePhotoPageState extends State<FramePhotoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(title: const Text('Adjust Photo')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const ProfileHeading(
-                title: 'Adjust Photo',
-                caption: 'Drag to move. Pinch or use the slider to zoom.',
+              Text(
+                'Drag to move. Pinch or use the slider to zoom.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               Expanded(

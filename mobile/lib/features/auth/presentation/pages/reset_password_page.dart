@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/error_text.dart';
@@ -97,7 +98,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
               ),
               const SizedBox(height: AppSpacing.md),
               AppTextField(
-                label: 'Retype password',
+                label: 'Confirm password',
                 icon: Icons.lock_outline,
                 controller: _confirm,
                 isPassword: true,
@@ -109,7 +110,20 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         ),
         const SizedBox(height: AppSpacing.lg),
         ErrorText(_error),
-        AppButton(label: 'Confirm', isLoading: _isLoading, onPressed: _submit),
+        AppButton(
+          label: 'Reset Password',
+          isLoading: _isLoading,
+          onPressed: _submit,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        TextButton(
+          onPressed: () =>
+              context.push(AppRoutes.register, extra: widget.email),
+          child: Text(
+            "No account yet? ${unbroken('Create an Account')}",
+            textAlign: TextAlign.center,
+          ),
+        ),
       ],
     );
   }

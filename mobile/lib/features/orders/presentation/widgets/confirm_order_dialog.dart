@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../listings/domain/listing.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../payments/domain/payment.dart';
 import '../../../payments/presentation/widgets/payment_method_picker.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
+import 'order_card.dart' show LineIcon;
+import 'order_text.dart';
 
 class OrderLine {
   const OrderLine({
@@ -85,12 +90,18 @@ class _ConfirmOrderDialogState extends State<_ConfirmOrderDialog> {
     return groups;
   }
 
+  Widget _itemName(OrderLine line) => Text(
+    '${line.quantity} x ${line.itemName}',
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final muted = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.textMuted,
+      color: colors.onSurfaceVariant,
     );
     final totalStyle = theme.textTheme.titleMedium?.copyWith(
       fontWeight: FontWeight.w800,
@@ -106,8 +117,16 @@ class _ConfirmOrderDialogState extends State<_ConfirmOrderDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Confirm your order', style: theme.textTheme.titleLarge),
+            Semantics(
+              header: true,
+              child: Text(
+                'Confirm Your Order',
+                style: theme.dialogTheme.titleTextStyle,
+              ),
+            ),
             const SizedBox(height: AppSpacing.md),
+            // Everything but the buttons scrolls, so at large text nothing
+            // is cut off and the buttons stay in view.
             Flexible(
               child: _EdgeFade(
                 child: Column(
@@ -125,97 +144,104 @@ class _ConfirmOrderDialogState extends State<_ConfirmOrderDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${line.quantity} x ${line.itemName}',
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.sm),
-                                  Text(moneyLabel(line.lineTotal)),
-                                ],
+                              // At large text the price goes under the name, so the
+                              // name gets the whole width.
+                              if (LargeText.isLarge(context)) ...[
+                                _itemName(line),
+                                Text(formatMoney(line.lineTotal)),
+                              ] else
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: _itemName(line)),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Text(formatMoney(line.lineTotal)),
+                                  ],
+                                ),
+                              Text(
+                                keepTimes('Pickup: ${line.pickup}'),
+                                style: muted,
                               ),
-                              Text('Pickup: ${line.pickup}', style: muted),
                             ],
                           ),
                         ),
                     ],
+                    const Divider(),
+                    Row(
+                      children: [
+                        Expanded(child: Text('Total', style: totalStyle)),
+                        Text(
+                          formatMoney(total),
+                          key: const ValueKey('confirm-total'),
+                          style: totalStyle?.copyWith(color: colors.primary),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    if (widget.fixedMethod case final fixed?)
+                      Row(
+                        key: const ValueKey('confirm-payment-method'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LineIcon(
+                            fixed == PaymentMethod.card
+                                ? Icons.credit_card
+                                : Icons.payments_outlined,
+                            base: 18,
+                            color: colors.onSurfaceVariant,
+                            style: muted,
+                          ),
+                          SizedBox(
+                            width: LargeText.gap(context, AppSpacing.xs),
+                          ),
+                          Expanded(child: Text(fixed.label, style: muted)),
+                        ],
+                      )
+                    else if (widget.card case final card?)
+                      PaymentMethodPicker(
+                        selected: _method,
+                        card: card,
+                        onChanged: (method) => setState(() => _method = method),
+                      )
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LineIcon(
+                            Icons.payments_outlined,
+                            base: 18,
+                            color: colors.onSurfaceVariant,
+                            style: muted,
+                          ),
+                          SizedBox(
+                            width: LargeText.gap(context, AppSpacing.xs),
+                          ),
+                          Expanded(
+                            child: Text(
+                              PaymentMethod.payAtPickup.label,
+                              style: muted,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
             ),
-            const Divider(),
-            Row(
-              children: [
-                Expanded(child: Text('Total', style: totalStyle)),
-                Text(
-                  moneyLabel(total),
-                  key: const ValueKey('confirm-total'),
-                  style: totalStyle?.copyWith(color: colors.primary),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            if (widget.fixedMethod case final fixed?)
-              Row(
-                key: const ValueKey('confirm-payment-method'),
-                children: [
-                  Icon(
-                    fixed == PaymentMethod.card
-                        ? Icons.credit_card
-                        : Icons.payments_outlined,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(child: Text(fixed.label, style: muted)),
-                ],
-              )
-            else if (widget.card case final card?)
-              PaymentMethodPicker(
-                selected: _method,
-                card: card,
-                onChanged: (method) => setState(() => _method = method),
-              )
-            else
-              Row(
-                children: [
-                  const Icon(
-                    Icons.payments_outlined,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(PaymentMethod.payAtPickup.label, style: muted),
-                ],
-              ),
             const SizedBox(height: AppSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    style: _dialogButton,
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Back'),
-                  ),
+            // Side by side when both fit, else stacked with Place Order on top.
+            DialogButtons(
+              mainFirst: [
+                FilledButton(
+                  key: const ValueKey('confirm-order'),
+                  style: _dialogButton,
+                  onPressed: () => Navigator.of(context).pop(_method),
+                  child: const Text('Place Order', textAlign: TextAlign.center),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: FilledButton(
-                    key: const ValueKey('confirm-order'),
-                    style: _dialogButton,
-                    onPressed: () => Navigator.of(context).pop(_method),
-                    // The same words for both methods, like the cart's
-                    // button; the card sheet then says Pay.
-                    // Shrinks rather than cut off "Place Order" in a
-                    // narrow dialog.
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Place Order', maxLines: 1),
-                    ),
-                  ),
+                OutlinedButton(
+                  style: _dialogButton,
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Back', textAlign: TextAlign.center),
                 ),
               ],
             ),
@@ -246,9 +272,16 @@ class _StallHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final place = address;
+    final nameStyle = theme.textTheme.titleSmall?.copyWith(
+      color: colors.primary,
+      fontWeight: FontWeight.w700,
+    );
+    final placeStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.primary,
+    );
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
+      padding: const EdgeInsets.all(InfoBox.padding),
       decoration: BoxDecoration(
         color: AppColors.primaryPale,
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -257,16 +290,21 @@ class _StallHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.storefront_outlined, size: 18, color: colors.primary),
-              const SizedBox(width: AppSpacing.xs),
+              LineIcon(
+                Icons.storefront_outlined,
+                base: 18,
+                color: colors.primary,
+                style: nameStyle,
+              ),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
               Expanded(
                 child: Text(
                   stallName,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: nameStyle,
                 ),
               ),
             ],
@@ -277,18 +315,19 @@ class _StallHeader extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  LineIcon(
                     Icons.location_on_outlined,
-                    size: 16,
+                    base: 16,
                     color: colors.primary,
+                    style: placeStyle,
                   ),
-                  const SizedBox(width: AppSpacing.xs),
+                  SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
                   Expanded(
                     child: Text(
                       place,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.primary,
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: placeStyle,
                     ),
                   ),
                 ],

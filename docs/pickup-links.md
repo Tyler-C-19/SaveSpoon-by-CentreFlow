@@ -15,51 +15,36 @@ Each open order gets a pickup QR. One code is shared by a checkout's orders at o
 - Read the code with `pickupCodeFromScan()`. **Never open the link.** In-app scanning must keep working even if savespoon.com is down or the domain lapses.
 - Show scan errors inside the app ("This isn't a SaveSpoon pickup QR", "No open order with this code at your stall", and so on).
 
-## Camera scans today
+## Camera scans
 
-A normal phone camera opens the link in the browser. The site (on Vercel) serves `/p/<code>` as one page. That page explains it is a SaveSpoon pickup code and tells vendors to use Scan QR in the app. It shows no order details.
+A normal phone camera sees a savespoon.com link. With SaveSpoon installed, Android opens it in the app (App Links):
 
-## Later: Android App Links (do this together with release signing)
+- **The stall:** the order opens, found by its code as Scan QR does.
+- **A customer:** a short message says the stall scans it.
+- **Signed out:** the app asks to log in, then opens the order.
 
-With App Links, a camera scan offers to open SaveSpoon directly. The steps:
+`PickupLinks` holds the code until a page can open it, and `PickupLinkOpener` opens it, so a link never replaces the page that is open. Without the app, the link opens in the browser: the site serves `/p/<code>` as one page, which says what the code is for and shows no order details.
 
-1. **Release signing first.** App Links are verified against the SHA-256 of the key that signs the app. With one release key there is one fingerprint. Debug keys differ on every PC.
-   ```
-   keytool -list -v -keystore <release.jks> -alias <alias>
-   ```
-   Copy the `SHA256:` line. While testing, also add each debug key you use:
-   ```
-   keytool -list -v -keystore %USERPROFILE%\.android\debug.keystore -alias androiddebugkey -storepass android -keypass android
-   ```
-2. **Site:** add `site/.well-known/assetlinks.json` (served as `application/json`, with no redirect):
-   ```json
-   [{
-     "relation": ["delegate_permission/common.handle_all_urls"],
-     "target": {
-       "namespace": "android_app",
-       "package_name": "com.centreflow.savespoon",
-       "sha256_cert_fingerprints": ["AA:BB:...release...", "CC:DD:...debug..."]
-     }
-   }]
-   ```
-   Check that `https://savespoon.com/.well-known/assetlinks.json` opens without a redirect (watch `trailingSlash` in `vercel.json`).
-3. **App:** add this to the main activity in `mobile/android/app/src/main/AndroidManifest.xml`:
-   ```xml
-   <intent-filter android:autoVerify="true">
-       <action android:name="android.intent.action.VIEW" />
-       <category android:name="android.intent.category.DEFAULT" />
-       <category android:name="android.intent.category.BROWSABLE" />
-       <data android:scheme="https" android:host="savespoon.com" android:pathPrefix="/p/" />
-   </intent-filter>
-   ```
-   Then add a go_router route for `/p/:code`. A vendor gets the vendor order details page (the same lookup as Scan QR). A customer or a signed-out user gets a short in-app message instead.
-4. **Test:**
-   ```
-   adb shell pm verify-app-links --re-verify com.centreflow.savespoon
-   adb shell pm get-app-links com.centreflow.savespoon
-   adb shell am start -a android.intent.action.VIEW -d "https://savespoon.com/p/K7MQ4P"
-   ```
-   `get-app-links` should show `savespoon.com: verified`.
+## App Links setup
+
+Android trusts the link only when all of these match:
+
+- The intent filter in `mobile/android/app/src/main/AndroidManifest.xml` names `savespoon.com` and `/p/`.
+- `https://savespoon.com/.well-known/assetlinks.json` (from `site/.well-known/`) opens **without a redirect**. savespoon.com must be the main domain, with www redirecting to it.
+- That file lists the SHA-256 of the key that signs the app. Debug keys differ on every PC, and a release key needs its own line:
+  ```
+  keytool -list -v -keystore <key file> -alias <alias>
+  ```
+
+To check on a phone:
+
+```
+adb shell pm verify-app-links --re-verify com.centreflow.savespoon
+adb shell pm get-app-links com.centreflow.savespoon
+adb shell am start -a android.intent.action.VIEW -d "https://savespoon.com/p/K7MQ4P"
+```
+
+`get-app-links` should show `savespoon.com: verified`.
 
 ## Domain lease
 

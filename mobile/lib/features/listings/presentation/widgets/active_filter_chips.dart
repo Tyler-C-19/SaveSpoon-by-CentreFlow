@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/chip_row.dart';
 import '../../domain/listing.dart';
 import '../../domain/search_filters.dart';
 import 'filter_sheet.dart';
-import 'icon_scale.dart';
+import 'size_fade.dart';
 
 // One removable chip per active filter or chosen sort, under the search box,
-// in a single row that scrolls sideways and ends with Clear All. A [keyword]
-// read from a sentence gets its own chip first.
+// on one line that scrolls sideways and fades at an edge with more past it.
+// Clear All ends the line. A [keyword] read from a sentence gets its own chip
+// first.
 class ActiveFilterChips extends StatefulWidget {
   const ActiveFilterChips({
     super.key,
@@ -22,8 +25,7 @@ class ActiveFilterChips extends StatefulWidget {
     this.nearLabel,
   });
 
-  static const double fadeWidth = 24;
-  static const Duration leaving = Duration(milliseconds: 200);
+  static const Duration leaving = sizeFadeDuration;
 
   final SearchFilters filters;
   final bool hasKeyword;
@@ -39,18 +41,9 @@ class ActiveFilterChips extends StatefulWidget {
 }
 
 class _ActiveFilterChipsState extends State<ActiveFilterChips> {
-  final ScrollController _scroll = ScrollController();
-  bool _moreBefore = false;
-  bool _moreAfter = false;
   // Chips fading and closing up before their filter is removed.
   final Set<String> _leaving = {};
   Timer? _remove;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_updateFades);
-  }
 
   @override
   void didUpdateWidget(ActiveFilterChips oldWidget) {
@@ -64,14 +57,13 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
   @override
   void dispose() {
     _remove?.cancel();
-    _scroll.dispose();
     super.dispose();
   }
 
   void _removeChip(Set<String> keys) {
     setState(() => _leaving.addAll(keys));
     _remove?.cancel();
-    _remove = Timer(ActiveFilterChips.leaving, () {
+    _remove = Timer(sizeFadeDurationOf(context), () {
       // Several quick taps remove every chip that was tapped; removing them
       // all is the same as Clear All.
       var next = widget.filters.forKeyword(hasKeyword: widget.hasKeyword);
@@ -87,20 +79,6 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
       }
       widget.onChanged(next);
     });
-  }
-
-  // Fades an edge only while there are chips hidden past it.
-  void _updateFades() {
-    if (!_scroll.hasClients) return;
-    final position = _scroll.position;
-    final before = position.pixels > 0;
-    final after = position.extentAfter > 0;
-    if (before != _moreBefore || after != _moreAfter) {
-      setState(() {
-        _moreBefore = before;
-        _moreAfter = after;
-      });
-    }
   }
 
   List<(String, String, SearchFilters)> _chips(SearchFilters shown) => [
@@ -150,87 +128,52 @@ class _ActiveFilterChipsState extends State<ActiveFilterChips> {
       widget.filters.forKeyword(hasKeyword: widget.hasKeyword),
     );
     if (chips.isEmpty) return const SizedBox.shrink();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _updateFades();
-    });
 
-    const fade = ActiveFilterChips.fadeWidth;
-    // Clear All stays at the right end, outside the row that scrolls.
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Row(
-        children: [
-          Expanded(
-            child: ShaderMask(
-              key: const ValueKey('active-filter-row'),
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [
-                  _moreBefore ? Colors.transparent : Colors.white,
-                  Colors.white,
-                  Colors.white,
-                  _moreAfter ? Colors.transparent : Colors.white,
-                ],
-                stops: [
-                  0,
-                  (fade / bounds.width).clamp(0.0, 0.5),
-                  (1 - fade / bounds.width).clamp(0.5, 1.0),
-                  1,
-                ],
-              ).createShader(bounds),
-              child: SingleChildScrollView(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (key, label, _) in chips)
-                      AnimatedSize(
-                        key: ValueKey('active-filter-space-$key'),
-                        duration: ActiveFilterChips.leaving,
-                        child: AnimatedOpacity(
-                          duration: ActiveFilterChips.leaving,
-                          opacity: _leaving.contains(key) ? 0 : 1,
-                          child: _leaving.contains(key)
-                              ? const SizedBox(height: kMinInteractiveDimension)
-                              : Padding(
-                                  padding: const EdgeInsets.only(
-                                    right: AppSpacing.sm,
-                                  ),
-                                  child: InputChip(
-                                    key: ValueKey('active-filter-$key'),
-                                    label: Text(label),
-                                    visualDensity: VisualDensity.compact,
-                                    deleteIcon: Icon(
-                                      Icons.close,
-                                      size: 16 * iconScale(context),
-                                    ),
-                                    onDeleted: () => _removeChip({key}),
-                                    deleteButtonTooltipMessage: 'Remove',
-                                  ),
-                                ),
-                        ),
-                      ),
-                  ],
+      // Clear All comes last on the line, so it never sits over a chip.
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: ChipRow(
+          key: const ValueKey('active-filter-row'),
+          padding: EdgeInsets.zero,
+          spacing: 0,
+          children: [
+            for (final (key, label, _) in chips)
+              SizeFadeLeave(
+                key: ValueKey('active-filter-space-$key'),
+                axis: Axis.horizontal,
+                leaving: _leaving.contains(key),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.sm),
+                  child: InputChip(
+                    key: ValueKey('active-filter-$key'),
+                    label: Text(label),
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    deleteIcon: Icon(
+                      Icons.close,
+                      size: LargeText.buttonIcon(context),
+                    ),
+                    onDeleted: () => _removeChip({key}),
+                    deleteButtonTooltipMessage: 'Remove',
+                  ),
                 ),
               ),
-            ),
-          ),
-          // Never wider than half the screen; it shrinks with very large text.
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width / 2,
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: TextButton(
-                key: const ValueKey('active-filter-clear-all'),
-                onPressed: () =>
-                    _removeChip({for (final (key, _, _) in chips) key}),
-                child: const Text('Clear All'),
+            TextButton(
+              key: const ValueKey('active-filter-clear-all'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () =>
+                  _removeChip({for (final (key, _, _) in chips) key}),
+              child: const Text(
+                'Clear All',
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.center,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

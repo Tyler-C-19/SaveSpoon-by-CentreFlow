@@ -511,7 +511,7 @@ void main() {
             paymentStatus: null,
           ),
         ),
-        'No payment was taken, as this order was pay at pickup.',
+        'No payment was taken, as you chose Pay at Pickup.',
       );
     });
   });
@@ -567,17 +567,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final pickup = tester.widget<SwitchListTile>(
+      final pickup = tester.widget<Switch>(
         find.byKey(const ValueKey('vendor-pay-at-pickup')),
       );
       expect(pickup.value, isTrue);
       expect(pickup.onChanged, isNull, reason: 'Pay at Pickup is mandatory');
       final card = find.byKey(const ValueKey('vendor-accepts-card'));
-      expect(tester.widget<SwitchListTile>(card).value, isFalse);
+      expect(tester.widget<Switch>(card).value, isFalse);
 
       await tester.tap(card);
       await tester.pumpAndSettle();
-      expect(tester.widget<SwitchListTile>(card).value, isTrue);
+      expect(tester.widget<Switch>(card).value, isTrue);
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
 

@@ -209,10 +209,11 @@ void main() {
       expect(find.text('Rate Your Order'), findsOneWidget);
       expect(find.text('How was Warung Pak Din?'), findsOneWidget);
       expect(
-        find.textContaining('then Submit. You can rate until'),
+        find.textContaining('then Submit Rating. You can rate until'),
         findsOneWidget,
       );
-      expect(_submit, findsNothing);
+      // Submit Rating shows from the start, greyed until a star is picked.
+      expect(tester.widget<FilledButton>(_submit).onPressed, isNull);
 
       await tester.tap(_star(2));
       await tester.pumpAndSettle();
@@ -344,7 +345,7 @@ void main() {
       await tester.tap(_submit);
       await tester.pumpAndSettle();
 
-      expect(find.text(error), findsOneWidget);
+      expect(find.text("Couldn't save your rating. $error"), findsOneWidget);
       expect(find.text('How was Warung Pak Din?'), findsOneWidget);
       expect(_submit, findsOneWidget);
       expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));

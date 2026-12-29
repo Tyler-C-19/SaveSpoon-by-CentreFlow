@@ -4,8 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../../../orders/presentation/widgets/order_text.dart';
 import '../../../orders/presentation/pages/order_cancelled_page.dart'
     show CrossMarkPainter;
 import '../../data/card_sheet.dart' show ChosenCard;
@@ -31,19 +35,22 @@ enum ProcessingStep {
 }
 
 const List<String> processingStepLabels = [
-  'Payment received',
-  'Sending your order',
-  'Order placed',
+  'Payment Received',
+  'Sending Your Order',
+  'Order Placed',
 ];
 
+// The second step once it is done.
+const String processingSentLabel = 'Order Sent';
+
 // The first step's label while the customer is still paying.
-const String processingPayingLabel = 'Secure card payment';
+const String processingPayingLabel = 'Secure Card Payment';
 
 // While the app charges the card chosen in the sheet.
-const String processingChargingLabel = 'Charging your card';
+const String processingChargingLabel = 'Charging Your Card';
 
 // While the chosen card waits for Pay.
-const String processingReadyLabel = 'Ready to pay';
+const String processingReadyLabel = 'Ready to Pay';
 
 // While the order is made and the secure payment set up, so the wait
 // before the sheet says what is happening.
@@ -348,6 +355,29 @@ class PaymentProcessingPage extends StatelessWidget {
             : ready
             ? 'Check the card, then tap Pay.'
             : 'This only takes a few seconds.');
+    // Under the timeline: the hold while working (fading in and out), or what
+    // the failure means. At large text it goes above the timeline, so what
+    // the failure means shows without scrolling.
+    final large = LargeText.isLarge(context);
+    final note = FoldSwitcher(
+      child: failed != null
+          ? _FailureNote(key: const ValueKey('failed'), why: failed)
+          : held != null && !placed && chosen == null
+          ? Padding(
+              key: const ValueKey('held'),
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              child: Text(
+                'Your food is held for you until '
+                '${_time(context, held)}.',
+                key: const ValueKey('payment-held-until'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+            )
+          : const SizedBox(key: ValueKey('not-held'), width: double.infinity),
+    );
     return Column(
       children: [
         Expanded(
@@ -356,7 +386,9 @@ class PaymentProcessingPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
-                const SizedBox(height: AppSpacing.lg),
+                SizedBox(
+                  height: LargeText.isCompact(context) ? 0 : AppSpacing.lg,
+                ),
                 // Where Order Placed's tick pops in once this fades away; a
                 // red X when the payment failed.
                 Center(
@@ -404,6 +436,7 @@ class PaymentProcessingPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (large) note,
                 const SizedBox(height: AppSpacing.lg),
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
@@ -431,39 +464,7 @@ class PaymentProcessingPage extends StatelessWidget {
                     failedLabel: failed?.label,
                   ),
                 ),
-                // Under the timeline: the hold while working (fading in and
-                // out), or what the failure means.
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.topCenter,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: failed != null
-                        ? _FailureNote(
-                            key: const ValueKey('failed'),
-                            why: failed,
-                          )
-                        : held != null && !placed
-                        ? Padding(
-                            key: const ValueKey('held'),
-                            padding: const EdgeInsets.only(top: AppSpacing.md),
-                            child: Text(
-                              'Your food is held for you until '
-                              '${_time(context, held)}.',
-                              key: const ValueKey('payment-held-until'),
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          )
-                        : const SizedBox(
-                            key: ValueKey('not-held'),
-                            width: double.infinity,
-                          ),
-                  ),
-                ),
+                if (!large) note,
               ],
             ),
           ),
@@ -476,27 +477,26 @@ class PaymentProcessingPage extends StatelessWidget {
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.6,
           ),
-          child: SingleChildScrollView(
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut,
-              // Anchored to the bottom, so buttons fade where they are
-              // instead of floating down as the space shrinks.
-              alignment: Alignment.bottomCenter,
+          child: ScrollEdgeFade(
+            maskKey: const ValueKey('payment-buttons-fade'),
+            child: SingleChildScrollView(
+              // The buttons fold open from the bottom edge as they fade in,
+              // and fold away the same way.
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 450),
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.bottomCenter,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                switchInCurve: Curves.easeInOutCubic,
+                switchOutCurve: Curves.easeInOutCubic,
+                layoutBuilder: (current, previous) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [...previous, ?current],
                 ),
-                // They fade in where they will sit once the space
-                // has opened, the same way they fade out.
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: CurvedAnimation(
-                    parent: animation,
-                    curve: const Interval(0.4, 1, curve: Curves.easeOut),
-                  ),
-                  child: child,
+                transitionBuilder: (child, animation) => SizeTransition(
+                  sizeFactor: animation,
+                  alignment: Alignment.bottomCenter,
+                  child: FadeTransition(opacity: animation, child: child),
                 ),
                 child: failed != null
                     ? KeyedSubtree(
@@ -522,6 +522,7 @@ class PaymentProcessingPage extends StatelessWidget {
                                   amount: amount,
                                   onPay: onPay,
                                   busy: busy,
+                                  heldUntil: held,
                                 ),
                               ),
                         ),
@@ -539,9 +540,10 @@ class PaymentProcessingPage extends StatelessWidget {
   }
 }
 
-String _time(BuildContext context, DateTime time) =>
-    MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(time));
+String _time(BuildContext context, DateTime time) => keepTimes(
+  MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(time)),
+);
 
 // The ring above the heading: it spins while the app works,
 // with an icon for each step: a card while waiting for Pay, a paper plane
@@ -676,12 +678,15 @@ class _PayPanel extends StatefulWidget {
     required this.amount,
     required this.onPay,
     this.busy = false,
+    this.heldUntil,
   });
 
   final ChosenCard card;
   final double amount;
   final ValueChanged<bool?>? onPay;
   final bool busy;
+  // Shown over the card, so it is never lost under the page's fade.
+  final DateTime? heldUntil;
 
   @override
   State<_PayPanel> createState() => _PayPanelState();
@@ -710,7 +715,11 @@ class _PayPanelState extends State<_PayPanel> {
     final colors = Theme.of(context).colorScheme;
     final brand = widget.card.brand;
     if (hasCardLogo(brand)) {
-      return CardBrandMark(brand: brand, height: 28, tight: true);
+      return CardBrandMark(
+        brand: brand,
+        height: LargeText.icon(context, 28),
+        tight: true,
+      );
     }
     // A brand the app can't tell gets the plain card icon, so the logos are the
     // same everywhere, never Stripe's white picture.
@@ -718,6 +727,54 @@ class _PayPanelState extends State<_PayPanel> {
       Icons.credit_card,
       key: const ValueKey('card-pay-plain-mark'),
       color: colors.primary,
+    );
+  }
+
+  // The logo and the digits, with Change beside them; at large text Change
+  // goes under them, so the digits never break inside the number.
+  Widget _cardRow(BuildContext context, String label, bool off) {
+    final theme = Theme.of(context);
+    final card = Row(
+      children: [
+        SizedBox(
+          height: LargeText.icon(context, 32),
+          child: Center(child: _mark(context)),
+        ),
+        SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+        Expanded(
+          child: Text(
+            label,
+            key: const ValueKey('card-pay-label'),
+            semanticsLabel: widget.card.label,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+    final change = TextButton(
+      key: const ValueKey('card-change'),
+      onPressed: off ? null : () => _answer(false),
+      child: const Text('Change', textAlign: TextAlign.center),
+    );
+    if (LargeText.isLarge(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: card,
+          ),
+          Align(alignment: Alignment.centerRight, child: change),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: card),
+        change,
+      ],
     );
   }
 
@@ -733,9 +790,9 @@ class _PayPanelState extends State<_PayPanel> {
     final label = last4 == null
         ? widget.card.label
         : hasCardLogo(brand)
-        ? '•••• $last4'
+        ? '••••\u00a0$last4'
         : brand != null && brand != 'card'
-        ? '${brandLabel(brand)} •••• $last4'
+        ? '${brandLabel(brand)} ••••\u00a0$last4'
         : widget.card.label;
     // A brand Stripe refuses: no Pay, only Change or Cancel.
     final refused = cardBrandRefused(brand);
@@ -745,6 +802,18 @@ class _PayPanelState extends State<_PayPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.heldUntil case final held?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                'Your food is held for you until ${_time(context, held)}.',
+                key: const ValueKey('payment-held-until'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
           Material(
             type: MaterialType.transparency,
             child: InkWell(
@@ -764,30 +833,9 @@ class _PayPanelState extends State<_PayPanel> {
                 ),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 250),
-                  child: Row(
+                  child: KeyedSubtree(
                     key: ValueKey(widget.card.label),
-                    children: [
-                      SizedBox(
-                        height: 32,
-                        child: Center(child: _mark(context)),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          label,
-                          key: const ValueKey('card-pay-label'),
-                          semanticsLabel: widget.card.label,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        key: const ValueKey('card-change'),
-                        onPressed: off ? null : () => _answer(false),
-                        child: const Text('Change'),
-                      ),
-                    ],
+                    child: _cardRow(context, label, off),
                   ),
                 ),
               ),
@@ -833,23 +881,23 @@ class _PayPanelState extends State<_PayPanel> {
           const SizedBox(height: AppSpacing.sm),
           AppButton(
             key: const ValueKey('card-pay'),
-            label: 'Pay RM ${widget.amount.toStringAsFixed(2)}',
+            label: 'Pay ${formatMoney(widget.amount)}',
             onPressed: off || refused ? null : () => _answer(true),
           ),
           const SizedBox(height: AppSpacing.sm),
           OutlinedButton(
             key: const ValueKey('card-cancel'),
             // The same size as Pay.
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(56),
-              foregroundColor: colors.error,
-              side: BorderSide(color: colors.error),
-              textStyle: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+            style: AppButtonStyles.danger(context).copyWith(
+              minimumSize: const WidgetStatePropertyAll(Size.fromHeight(56)),
+              textStyle: WidgetStatePropertyAll(
+                theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             onPressed: off ? null : () => _answer(null),
-            child: const Text('Cancel Payment'),
+            child: const Text('Cancel Payment', textAlign: TextAlign.center),
           ),
         ],
       ),
@@ -918,7 +966,7 @@ class _FailureNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final muted = Theme.of(context).textTheme.bodyMedium
         ?.copyWith(color: AppColors.textMuted);
-    final cart = why.fromCart ? ' Your cart is as it was.' : '';
+    final cart = why.fromCart ? " Your cart hasn't changed." : '';
     final held = why.heldUntil;
     final note = why.outOfTries
         ? 'Payment attempts exceeded, so your food is no longer held. You '
@@ -947,7 +995,11 @@ class _FailureNote extends StatelessWidget {
                   : 'You can try $left more times.',
               key: const ValueKey('payment-failed-tries'),
               textAlign: TextAlign.center,
-              style: muted,
+              // The key retry fact: full-strength text.
+              style: muted?.copyWith(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ],
@@ -1040,10 +1092,17 @@ class ProcessingTimeline extends StatelessWidget {
           if (i > 0)
             _Connector(filled: failed == null && i <= done, working: i == done),
           _StepRow(
+            // The line down to the next step starts beside a label on two
+            // lines, so it never floats with a gap.
+            lineBelow: i < processingStepLabels.length - 1
+                ? failed == null && i + 1 <= done
+                : null,
             label: i == 0 && failed != null
                 ? failed
                 : i == 0 && done == 0
                 ? firstLabel ?? processingPayingLabel
+                : i == 1 && failed == null && done > 1
+                ? processingSentLabel
                 : processingStepLabels[i],
             state: i == 0 && failed != null
                 ? _StepState.failed
@@ -1063,13 +1122,17 @@ class ProcessingTimeline extends StatelessWidget {
 
 enum _StepState { done, working, waiting, failed }
 
-const double _dot = 28;
+const double _dotBase = 28;
+
+double _dot(BuildContext context) => LargeText.icon(context, _dotBase);
 
 class _StepRow extends StatelessWidget {
-  const _StepRow({required this.label, required this.state});
+  const _StepRow({required this.label, required this.state, this.lineBelow});
 
   final String label;
   final _StepState state;
+  // Whether the line on to the next step is filled; null on the last step.
+  final bool? lineBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -1082,7 +1145,11 @@ class _StepRow extends StatelessWidget {
           color: colors.primary,
           shape: BoxShape.circle,
         ),
-        child: Icon(Icons.check, size: 18, color: colors.onPrimary),
+        child: Icon(
+          Icons.check,
+          size: LargeText.icon(context, 18),
+          color: colors.onPrimary,
+        ),
       ),
       _StepState.working => Padding(
         key: const ValueKey('step-working'),
@@ -1099,38 +1166,75 @@ class _StepRow extends StatelessWidget {
       _StepState.failed => Container(
         key: const ValueKey('step-failed'),
         decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
-        child: Icon(Icons.close, size: 18, color: colors.onError),
+        child: Icon(
+          Icons.close,
+          size: LargeText.icon(context, 18),
+          color: colors.onError,
+        ),
       ),
     };
-    return Row(
-      children: [
-        SizedBox.square(
-          dimension: _dot,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            transitionBuilder: (child, animation) =>
-                ScaleTransition(scale: animation, child: child),
-            child: dot,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 250),
-            style: (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
-              color: switch (state) {
-                _StepState.waiting => AppColors.textMuted,
-                _StepState.failed => colors.error,
-                _ => colors.onSurface,
-              },
-              fontWeight: state == _StepState.waiting
-                  ? FontWeight.w500
-                  : FontWeight.w700,
+    final size = _dot(context);
+    final textStyle = theme.textTheme.titleMedium ?? const TextStyle();
+    // The dot sits level with the label's first line.
+    final firstLine = (TextPainter(
+      text: TextSpan(text: 'A', style: textStyle),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout()).height;
+    final below = lineBelow;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: size,
+            child: Column(
+              children: [
+                SizedBox(
+                  height: firstLine > size ? firstLine : size,
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: size,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(scale: animation, child: child),
+                        child: dot,
+                      ),
+                    ),
+                  ),
+                ),
+                if (below != null)
+                  Expanded(
+                    child: Container(
+                      width: 3,
+                      color: below ? colors.primary : colors.outlineVariant,
+                    ),
+                  ),
+              ],
             ),
-            child: Text(label),
           ),
-        ),
-      ],
+          SizedBox(width: LargeText.gap(context, AppSpacing.md)),
+          Expanded(
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 250),
+              style: (theme.textTheme.titleMedium ?? const TextStyle())
+                  .copyWith(
+                    color: switch (state) {
+                      _StepState.waiting => AppColors.textMuted,
+                      _StepState.failed => colors.error,
+                      _ => colors.onSurface,
+                    },
+                    fontWeight: state == _StepState.waiting
+                        ? FontWeight.w500
+                        : FontWeight.w700,
+                  ),
+              child: Text(label),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1149,7 +1253,7 @@ class _Connector extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: SizedBox(
-        width: _dot,
+        width: _dot(context),
         height: 28,
         child: Center(
           child: Container(

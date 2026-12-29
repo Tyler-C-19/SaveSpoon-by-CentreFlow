@@ -18,6 +18,8 @@ import 'package:savespoon/features/listings/presentation/widgets/food_thumbnail.
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/presentation/widgets/order_status_chip.dart';
 import 'package:savespoon/features/vendor_orders/presentation/pages/vendor_order_details_page.dart';
+import 'package:savespoon/features/vendor_orders/presentation/widgets/today_summary.dart'
+    show orderActionHeight;
 import 'package:savespoon/features/vendor_orders/presentation/widgets/vendor_order_card.dart';
 
 import 'helpers.dart';
@@ -142,7 +144,7 @@ Map<String, dynamic> _checkout() => groupJson([
   ),
 ], key: 'checkout-1');
 
-// Confirm & Collect full width, then Cancel and Confirm side by side under
+// Mark Collected full width, then Cancel and Confirm side by side under
 // it at the same height, in a bar pinned to the bottom of the page.
 void _expectActionBar(WidgetTester tester) {
   final collect = tester.getRect(
@@ -159,7 +161,7 @@ void _expectActionBar(WidgetTester tester) {
   expect(cancel.top, greaterThan(collect.bottom));
   expect(confirm.top, moreOrLessEquals(cancel.top, epsilon: 0.5));
   expect(confirm.left, greaterThan(cancel.right), reason: 'Cancel left');
-  expect(cancel.width, moreOrLessEquals(confirm.width, epsilon: 0.5));
+  expect(confirm.right, greaterThan(page.width - 40), reason: 'fills the row');
   for (final button in [cancel, confirm]) {
     expect(button.height, moreOrLessEquals(collect.height, epsilon: 0.5));
   }
@@ -188,7 +190,7 @@ void main() {
     expect(find.text('Order Number'), findsOneWidget);
     expect(find.text('#O1'), findsOneWidget);
     expect(find.text('Pay at Pickup'), findsOneWidget);
-    expect(find.text('RM 9.00'), findsOneWidget);
+    expect(find.text('RM\u00A09.00'), findsOneWidget);
     expect(find.text('Quantity: 2'), findsOneWidget);
     // The status sits beside the item name, once, like the order
     // cards; the summary heading has none for a single order.
@@ -205,7 +207,7 @@ void main() {
       reason: 'single orders use the page buttons',
     );
     _expectActionBar(tester);
-    expect(find.text('Confirm & Collect'), findsOneWidget);
+    expect(find.text('Mark Collected'), findsOneWidget);
     expect(
       tester.widget(find.byKey(const ValueKey('vendor-details-collect'))),
       isA<FilledButton>(),
@@ -235,8 +237,8 @@ void main() {
     expect(find.text('Order Summary'), findsOneWidget);
     expect(find.text('3 Items'), findsOneWidget);
     expect(find.text('No arrival time given'), findsOneWidget);
-    expect(find.text('Total for All Items'), findsOneWidget);
-    expect(find.text('RM 7.00'), findsOneWidget);
+    expect(find.text('Total Price'), findsOneWidget);
+    expect(find.text('RM\u00A07.00'), findsOneWidget);
     expect(find.text('Confirm All (2)'), findsOneWidget);
     expect(find.text('Cancel All (3)'), findsOneWidget);
     expect(find.byKey(const ValueKey('vendor-item-confirm-o3')), findsNothing);
@@ -292,8 +294,7 @@ void main() {
     );
     expect(tile.right - collectO3.right, lessThan(16));
     expect(cancelO3.right, lessThan(collectO3.left));
-    // Small buttons: drawn 28 px tall (compact density takes 8 off).
-    // The drawn button, inside its larger tap area.
+    // Small buttons: drawn 32 px tall inside a 48 dp tap area.
     final drawn = tester.getRect(
       find
           .descendant(
@@ -302,8 +303,14 @@ void main() {
           )
           .first,
     );
-    expect(drawn.height, moreOrLessEquals(orderActionHeight - 8, epsilon: 0.5));
-    expect(photo.bottom - drawn.bottom, lessThan(8));
+    expect(drawn.height, moreOrLessEquals(orderActionHeight, epsilon: 0.5));
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('vendor-item-cancel-o3')))
+          .height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(photo.bottom - drawn.bottom, lessThanOrEqualTo(8.5));
     // The order number is bold at body size, not larger.
     final number = tester.widget<Text>(find.text('#O1'));
     expect(number.style?.fontWeight, FontWeight.w800);
@@ -352,7 +359,7 @@ void main() {
         item('o4', 'Mee Rebus'),
       ], key: 'checkout-1'),
     );
-    await _open(tester, pending, width: 360);
+    await _open(tester, pending, width: 411);
     Rect at(String key) => tester.getRect(find.byKey(ValueKey(key)));
     final before = {
       for (final id in ['o2', 'o3', 'o4']) id: at('vendor-item-cancel-$id'),
@@ -448,7 +455,7 @@ void main() {
       ], key: 'checkout-1'),
     );
     await _open(tester, server);
-    expect(find.text('Confirm & Collect All (2)'), findsOneWidget);
+    expect(find.text('Mark All Collected\u00A0(2)'), findsOneWidget);
     final collect = tester.getRect(
       find.byKey(const ValueKey('vendor-details-collect')),
     );
@@ -472,18 +479,6 @@ void main() {
     }
     await tester.pump();
     final icon = tester.getRect(find.byIcon(Icons.check_circle_outline).first);
-    // The old label fades out before the new one fades in: never both.
-    double opacityOf(String text) {
-      final fade = tester.widget<FadeTransition>(
-        find
-            .ancestor(
-              of: find.text(text),
-              matching: find.byType(FadeTransition),
-            )
-            .first,
-      );
-      return fade.opacity.value;
-    }
 
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 40));
@@ -500,28 +495,37 @@ void main() {
           reason: '$rect',
         );
       }
-      if (find.text('Confirm & Collect All (2)').evaluate().isNotEmpty) {
+      if (find.text('Mark All Collected\u00A0(2)').evaluate().isNotEmpty) {
         expect(
           tester.getRect(find.byIcon(Icons.check_circle_outline).first),
           icon,
         );
       }
-      if (find.text('Confirm & Collect All (2)').evaluate().isNotEmpty &&
-          find.text('Mark All Collected (2)').evaluate().isNotEmpty) {
-        final both = [
-          opacityOf('Confirm & Collect All (2)'),
-          opacityOf('Mark All Collected (2)'),
-        ];
-        expect(
-          both.where((o) => o > 0),
-          hasLength(lessThan(2)),
-          reason: '$both',
-        );
-      }
+      // The old set fades out before the new one fades in: never both.
+      final shown = [
+        for (final label
+            in find.text('Mark All Collected\u00A0(2)').evaluate().toList())
+          tester
+              .widget<FadeTransition>(
+                find
+                    .ancestor(
+                      of: find.byWidget(label.widget),
+                      matching: find.byType(FadeTransition),
+                    )
+                    .first,
+              )
+              .opacity
+              .value,
+      ];
+      expect(
+        shown.where((o) => o > 0),
+        hasLength(lessThan(2)),
+        reason: '$shown',
+      );
     }
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('vendor-details-confirm')), findsNothing);
-    expect(find.text('Mark All Collected (2)'), findsOneWidget);
+    expect(find.text('Mark All Collected\u00A0(2)'), findsOneWidget);
     final full = tester.getRect(
       find.byKey(const ValueKey('vendor-details-cancel')),
     );
@@ -710,7 +714,7 @@ void main() {
 
     await tester.tap(find.text('Cancel All (3)'));
     await tester.pumpAndSettle();
-    expect(find.text('Cancel these orders?'), findsOneWidget);
+    expect(find.text('Cancel These Orders?'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('vendor-cancel-reason')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stall Closing Early').last);

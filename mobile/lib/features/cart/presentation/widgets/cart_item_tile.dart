@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../../core/widgets/quantity_stepper.dart';
-import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../orders/presentation/widgets/order_card.dart' show LineIcon;
 import '../../domain/cart.dart';
 
 class CartItemTile extends StatelessWidget {
@@ -47,11 +49,13 @@ class CartItemTile extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FoodThumbnail(
-                category: item.category,
-                imageUrl: item.imageThumbUrl,
-                size: thumbnailSize,
-                available: item.available,
+              ExcludeSemantics(
+                child: FoodThumbnail(
+                  category: item.category,
+                  imageUrl: item.imageThumbUrl,
+                  size: thumbnailSize,
+                  available: item.available,
+                ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -87,9 +91,11 @@ class CartItemTile extends StatelessWidget {
               // In its own column, so its tap area leaves no gap under the name.
               IconButton(
                 tooltip: 'Remove ${item.itemName}',
-                visualDensity: VisualDensity.compact,
                 color: colors.error,
-                icon: const Icon(Icons.delete_outline, size: 20),
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: LargeText.icon(context, 20),
+                ),
                 onPressed: onRemove,
               ),
             ],
@@ -107,7 +113,14 @@ class CartItemTile extends StatelessWidget {
             ),
           if (item.available) ...[
             const SizedBox(height: AppSpacing.sm),
-            Row(
+            // The price moves under the stepper, at the right, when the row
+            // is too narrow; it never shrinks.
+            OverflowBar(
+              key: const ValueKey('cart-item-stepper-row'),
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: AppSpacing.sm,
+              overflowSpacing: AppSpacing.xs,
               children: [
                 QuantityStepper(
                   value: item.quantity,
@@ -117,21 +130,12 @@ class CartItemTile extends StatelessWidget {
                   ].reduce((a, b) => a < b ? a : b),
                   onChanged: onQuantityChanged,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                // Shrinks rather than overflow on narrow phones with large text.
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        moneyLabel(item.lineTotal),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
+                Text(
+                  formatMoney(item.lineTotal),
+                  key: const ValueKey('cart-item-price'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -153,20 +157,16 @@ class _InfoLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.textMuted);
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 14, color: AppColors.textMuted),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
-            ),
-          ),
+          LineIcon(icon, base: 14, color: AppColors.textMuted, style: style),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+          Expanded(child: Text(text, style: style)),
         ],
       ),
     );

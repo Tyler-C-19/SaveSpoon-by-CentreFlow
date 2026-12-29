@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
@@ -181,10 +182,7 @@ void main() {
         tokenReader: storage.readToken,
       );
       auth = AuthProvider()
-        ..attach(
-          AuthRepository(api: api, storage: storage),
-          FakeGoogleAuth(),
-        );
+        ..attach(AuthRepository(api: api, storage: storage), FakeGoogleAuth());
       await auth.restoreSession();
 
       await tester.pumpWidget(
@@ -205,12 +203,12 @@ void main() {
     }
 
     Future<void> fillForm(WidgetTester tester) async {
-      await tester.enterText(field('Business name'), 'Warung Test');
+      await tester.enterText(field('Stall name'), 'Warung Test');
       await tester.enterText(field('Pickup address'), 'K9');
     }
 
     Future<void> save(WidgetTester tester) async {
-      await tester.tap(find.text('Save and continue'));
+      await tester.tap(find.text('Save and Continue'));
       await tester.pumpAndSettle();
     }
 
@@ -234,16 +232,22 @@ void main() {
     testWidgets('a missing pin or bad field saves nothing', (tester) async {
       await pumpPage(tester);
       await save(tester);
-      expect(find.text('Set your pickup location to continue.'), findsOneWidget);
       expect(
-        find.text('Business name must be 2 to 80 characters.'),
+        find.text('Set your pickup location to continue.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Stall name must be 2 to 80 characters.'),
         findsOneWidget,
       );
       expect(requests, isEmpty);
 
       await fillForm(tester);
       await save(tester);
-      expect(find.text('Set your pickup location to continue.'), findsOneWidget);
+      expect(
+        find.text('Set your pickup location to continue.'),
+        findsOneWidget,
+      );
       expect(requests, isEmpty);
     });
 
@@ -305,7 +309,7 @@ void main() {
       await pumpPage(tester, location: location);
       expect(location.calls, 0);
 
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
 
       expect(location.calls, 1);
@@ -371,17 +375,17 @@ void main() {
       final location = SlowLocationService();
       await pumpPage(tester, location: location);
 
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pump();
 
       expect(find.text('Finding your location…'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Use my current location'), findsNothing);
+      expect(find.text('Use My Current Location'), findsNothing);
 
       location.position.complete(const GeoPoint(2, 104));
       await tester.pumpAndSettle();
 
-      expect(find.text('Use my current location'), findsOneWidget);
+      expect(find.text('Use My Current Location'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
@@ -396,7 +400,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
       await tester.pump(PlaceSearchField.typingPause);
 
@@ -410,7 +414,7 @@ void main() {
         location: FakeLocationService(const GeoPoint(2, 104)),
       );
 
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
 
       expect(find.text('target 2.0,104.0'), findsOneWidget);
@@ -430,7 +434,7 @@ void main() {
                 ],
               });
       };
-      await tester.enterText(field('Business name'), 'Warung Test');
+      await tester.enterText(field('Stall name'), 'Warung Test');
       await tester.enterText(field('Pickup address'), 'utm');
       await tester.pump(PlaceSearchField.typingPause);
       await tester.pumpAndSettle();
@@ -473,7 +477,7 @@ void main() {
     ) async {
       await pumpPage(tester);
 
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
       expect(find.textContaining("Couldn't get your location"), findsOneWidget);
 
@@ -568,8 +572,38 @@ void main() {
           'vendor': {'description': description},
         });
       }
-      return jsonResponse({'user': vendor(hasProfile: hasProfile)});
+      return jsonResponse({
+        'user': {
+          ...vendor(hasProfile: hasProfile),
+          if (hasProfile)
+            'vendor': {
+              'stallName': 'Warung Test',
+              'description': description,
+              'phone': '0123456789',
+              'address': 'UTM Skudai',
+              'location': {
+                'type': 'Point',
+                'coordinates': [103.6371, 1.5592],
+              },
+              'verificationStatus': 'verified',
+            },
+        },
+      });
     };
+
+    // The banner lives at the top of My Profile.
+    Future<void> openProfile(WidgetTester tester) async {
+      unawaited(
+        GoRouter.of(tester.element(find.byType(Navigator).last))
+            .push(AppRoutes.vendorProfile),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> leaveProfile(WidgetTester tester) async {
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
 
     testWidgets('a vendor with no profile cannot reach the tabs', (
       tester,
@@ -580,10 +614,10 @@ void main() {
         onRequest: server(hasProfile: false),
       );
 
-      expect(find.text('Set up your business'), findsOneWidget);
+      expect(find.text('Set Up Your Stall'), findsOneWidget);
       expect(find.byType(HomePage), findsNothing);
       expect(find.text('Listings'), findsNothing);
-      expect(find.text('Log out'), findsOneWidget);
+      expect(find.text('Log Out'), findsOneWidget);
     });
 
     testWidgets('a customer never sees setup or the banner', (tester) async {
@@ -598,7 +632,7 @@ void main() {
       );
 
       expect(find.byType(HomePage), findsOneWidget);
-      expect(find.text('Set up your business'), findsNothing);
+      expect(find.text('Set Up Your Stall'), findsNothing);
       expect(log.where((r) => r.url.path == '/api/vendors/me'), isEmpty);
     });
 
@@ -610,6 +644,8 @@ void main() {
         storage: FakeTokenStorage(token: 'saved'),
         onRequest: server(hasProfile: true),
       );
+      expect(find.textContaining('Add a description'), findsNothing);
+      await openProfile(tester);
       expect(find.textContaining('Add a description'), findsOneWidget);
     });
 
@@ -621,6 +657,7 @@ void main() {
         storage: FakeTokenStorage(token: 'saved'),
         onRequest: server(hasProfile: true, description: 'Rice'),
       );
+      await openProfile(tester);
       expect(find.textContaining('Add a description'), findsNothing);
     });
 
@@ -633,15 +670,14 @@ void main() {
         storage: storage,
         onRequest: server(hasProfile: true),
       );
+      await openProfile(tester);
 
       await tester.tap(find.byTooltip('Dismiss'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.textContaining('Add a description'), findsNothing);
 
-      await tester.tap(find.text('Orders'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Home'));
-      await tester.pumpAndSettle();
+      await leaveProfile(tester);
+      await openProfile(tester);
       expect(find.textContaining('Add a description'), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
@@ -650,6 +686,7 @@ void main() {
         storage: storage,
         onRequest: server(hasProfile: true),
       );
+      await openProfile(tester);
       expect(find.textContaining('Add a description'), findsOneWidget);
     });
 
@@ -660,16 +697,21 @@ void main() {
         storage: FakeTokenStorage(token: 'saved'),
         onRequest: server(hasProfile: true, log: log),
       );
+      await openProfile(tester);
 
       await tester.tap(find.textContaining('Add a description'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter a description.'), findsOneWidget);
+      // Save waits for some words.
+      final save = find.ancestor(
+        of: find.text('Save'),
+        matching: find.byType(FilledButton),
+      );
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
       expect(log.where((r) => r.method == 'PATCH'), isEmpty);
 
       await tester.enterText(field('Description'), ' Rice and noodles ');
+      await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 

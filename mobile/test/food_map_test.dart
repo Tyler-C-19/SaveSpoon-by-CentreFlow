@@ -180,16 +180,18 @@ Future<_FakeMap> _pumpMap(
   String query = '',
   SearchFilters filters = SearchFilters.none,
   double width = 411,
+  double height = 900,
   double scale = 1,
+  UserLocationProvider? location,
 }) async {
-  tester.view.physicalSize = Size(width, 900);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final map = _FakeMap();
   await tester.pumpWidget(
     _providers(
       server,
-      UserLocationProvider(source),
+      location ?? UserLocationProvider(source),
       MaterialApp(
         theme: AppTheme.light,
         builder: (context, child) => MediaQuery(
@@ -707,7 +709,9 @@ void main() {
       ]);
     });
 
-    testWidgets('Clear All stays in view with many filters', (tester) async {
+    testWidgets('Clear All ends the chip line with many filters', (
+      tester,
+    ) async {
       for (final width in [320.0, 411.0]) {
         for (final scale in [1.0, 2.0]) {
           await tester.pumpWidget(const SizedBox());
@@ -726,6 +730,8 @@ void main() {
             width: width,
             scale: scale,
           );
+          await tester.ensureVisible(_key('active-filter-clear-all'));
+          await tester.pumpAndSettle();
           final clear = tester.getRect(_key('active-filter-clear-all'));
           expect(
             clear.right,
@@ -753,6 +759,54 @@ void main() {
 
       expect(find.text('Food Near You'), findsOneWidget);
       expect(server.mapRequests.last.query, isEmpty);
+    });
+
+    testWidgets('switching location off takes the position off the open map', (
+      tester,
+    ) async {
+      final location = UserLocationProvider(_allowed());
+      final map = await _pumpMap(
+        tester,
+        _Server(),
+        _allowed(),
+        location: location,
+      );
+      expect(map.view!.here, _here);
+      expect(_key('my-location'), findsOneWidget);
+
+      await location.setEnabled(false);
+      await tester.pumpAndSettle();
+
+      expect(map.view!.here, isNull);
+      expect(_key('my-location'), findsNothing);
+
+      location.refreshIfAllowed();
+      await tester.pumpAndSettle();
+      expect(map.view!.here, isNull, reason: 'a refresh keeps it off');
+    });
+
+    testWidgets('switched off in the app, the note offers to turn it on', (
+      tester,
+    ) async {
+      final location = UserLocationProvider(_allowed());
+      final map = await _pumpMap(
+        tester,
+        _Server(),
+        _allowed(),
+        location: location,
+      );
+      await location.setEnabled(false);
+      await tester.pumpAndSettle();
+
+      expect(find.text(LocationNote.switchedOff), findsOneWidget);
+      expect(find.text(LocationNote.denied), findsNothing);
+
+      await tester.tap(find.text(LocationNote.turnOnLocation));
+      await tester.pumpAndSettle();
+
+      expect(location.enabled, isTrue);
+      expect(map.view!.here, _here);
+      expect(find.text(LocationNote.switchedOff), findsNothing);
     });
 
     testWidgets('without location, zoom buttons still show', (tester) async {
@@ -922,6 +976,65 @@ void main() {
         }
       }
     });
+  });
+
+  group('location note on short phones', () {
+    for (final (access, action, note) in const [
+      (
+        LocationAccess.deniedForever,
+        'Open Settings',
+        LocationNote.deniedForever,
+      ),
+      (LocationAccess.serviceOff, 'Turn On Location', LocationNote.serviceOff),
+      (LocationAccess.unknown, 'Allow Location', LocationNote.denied),
+    ]) {
+      testWidgets('$action shows in full inside the card at every size', (
+        tester,
+      ) async {
+        for (final (width, height) in const [
+          (320.0, 640.0),
+          (360.0, 640.0),
+          (360.0, 780.0),
+          (411.0, 914.0),
+        ]) {
+          for (final scale in const [1.0, 1.3, 1.5, 2.0]) {
+            await tester.pumpWidget(const SizedBox());
+            await _pumpMap(
+              tester,
+              _Server(),
+              FakePositionSource(access: access),
+              width: width,
+              height: height,
+              scale: scale,
+            );
+            final where = '$width x $height, text x$scale';
+            expect(tester.takeException(), isNull, reason: where);
+            final card = tester.getRect(_key('map-card'));
+            final button = tester.getRect(
+              find.ancestor(
+                of: find.text(action),
+                matching: find.byType(TextButton),
+              ),
+            );
+            expect(
+              button.bottom,
+              lessThanOrEqualTo(card.bottom),
+              reason: where,
+            );
+            expect(button.height, greaterThanOrEqualTo(47.5), reason: where);
+            expect(find.text(action).hitTestable(), findsOneWidget);
+            // The button's words never sit over the note's words.
+            expect(
+              tester.getRect(find.text(action)).top,
+              greaterThanOrEqualTo(
+                tester.getRect(find.text(note)).bottom - 0.5,
+              ),
+              reason: where,
+            );
+          }
+        }
+      });
+    }
   });
 
   group('Search', () {
@@ -1134,7 +1247,8 @@ void main() {
       await tester.tap(_key('sort-nearest'));
       await tester.pumpAndSettle();
 
-      expect(find.text(LocationNote.deniedForever), findsOneWidget);
+      expect(find.text(LocationNote.off), findsOneWidget);
+      expect(_key('location-note-turn-on'), findsOneWidget);
       expect(tester.widget<ChoiceChip>(_key('sort-nearest')).selected, isFalse);
       expect(
         tester.widget<FilledButton>(_key('filter-apply')).onPressed,

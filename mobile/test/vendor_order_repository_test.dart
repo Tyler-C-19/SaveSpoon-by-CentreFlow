@@ -279,7 +279,7 @@ void main() {
       'arrivalSavesLeft': 2,
     });
     expect(order.cancelledByStall, isTrue);
-    expect(order.stallReasonLabel, 'Vendor closing early');
+    expect(order.stallReasonLabel, 'Stall closing early');
     expect(order.arriveAround, DateTime.utc(2026, 12, 7, 9, 30).toLocal());
     expect(order.arrivalSavesLeft, 2);
     final moved = order.withArrival(null, 1);

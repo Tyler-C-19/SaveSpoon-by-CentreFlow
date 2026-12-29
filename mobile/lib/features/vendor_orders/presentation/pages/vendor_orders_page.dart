@@ -5,7 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/chip_row.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
 import '../../data/vendor_order_repository.dart';
@@ -14,6 +19,7 @@ import '../../domain/vendor_order.dart';
 import '../widgets/today_summary.dart';
 import 'scan_pickup_page.dart';
 import '../widgets/vendor_cancel_dialog.dart';
+import '../widgets/vendor_layout.dart';
 import '../widgets/vendor_order_card.dart';
 
 // The stall's Orders tab: today's summary, then every order by pickup day.
@@ -227,13 +233,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       if (!mounted) return;
       final first = _summary == null;
       final showing = _showing;
+      final intro = first && showing && summary.hasOrders;
       setState(() {
         _summary = summary;
         _liveSummary.value = summary;
         _animateSummary = animate && showing && !first;
-        _summaryIntro = first && showing;
+        _summaryIntro = intro;
       });
-      if (first && showing) {
+      if (intro) {
         Future<void>.delayed(TodaySummaryCard.change, () {
           if (mounted) setState(() => _summaryIntro = false);
         });
@@ -364,24 +371,54 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     if (orderId != null && mounted) await _openOrder(orderId);
   }
 
-  Future<void> _act(String key, Future<String?> Function() action) async {
+  Future<void> _act(
+    String key,
+    Future<String?> Function() action, {
+    required String what,
+    bool cancel = false,
+  }) async {
     setState(() => _busy.add(key));
     try {
       final message = await action();
       if (!mounted) return;
       if (message != null) _say(message);
     } on ApiException catch (e) {
-      if (mounted) _say(e.message);
+      if (mounted) {
+        _failed(
+          what,
+          e,
+          () => _act(key, action, what: what, cancel: cancel),
+          cancel: cancel,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy.remove(key));
     }
     if (mounted) await _load(silent: true, animate: true);
   }
 
+  // A failed action's strip. At large text its first words are shorter, so
+  // the reason isn't cut short.
+  void _failed(
+    String what,
+    ApiException e,
+    VoidCallback retry, {
+    bool cancel = false,
+  }) {
+    showFailureSnackBar(
+      context,
+      what: LargeText.isLarge(context)
+          ? (cancel ? 'Not cancelled.' : 'Not confirmed.')
+          : what,
+      reason: e.message,
+      onRetry: retry,
+    );
+  }
+
   Future<void> _confirm(OrderGroup group) {
     final now = DateTime.now();
     final target = group.confirmableAt(now).first;
-    return _act(group.key, () async {
+    return _act(group.key, what: "Couldn't confirm the order.", () async {
       final done = await _repository.confirm(
         target.id,
         wholeGroup: group.isGroup,
@@ -416,15 +453,20 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       sameItemOthers: others,
     );
     if (choice == null || !mounted) return;
-    await _act(group.key, () async {
-      final done = await _repository.cancel(
-        open.first.id,
-        reason: choice.reason,
-        wholeGroup: group.isGroup,
-        alsoSameItem: choice.alsoSameItem,
-      );
-      return cancelledMessage(done);
-    });
+    await _act(
+      group.key,
+      what: "Couldn't cancel the order.",
+      cancel: true,
+      () async {
+        final done = await _repository.cancel(
+          open.first.id,
+          reason: choice.reason,
+          wholeGroup: group.isGroup,
+          alsoSameItem: choice.alsoSameItem,
+        );
+        return cancelledMessage(done);
+      },
+    );
   }
 
   // Cancel All: every open order to collect today, after the reason.
@@ -438,6 +480,10 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       paidByCard: summary.paidByCard,
     );
     if (choice == null || !mounted) return;
+    await _cancelAllFor(choice);
+  }
+
+  Future<void> _cancelAllFor(VendorCancelChoice choice) async {
     setState(() => _cancellingAll = true);
     try {
       final done = await _repository.cancelAllToday(
@@ -449,7 +495,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         done.isEmpty ? 'Nothing was left to cancel.' : cancelledMessage(done),
       );
     } on ApiException catch (e) {
-      if (mounted) _say(e.message);
+      if (mounted) {
+        _failed(
+          "Couldn't cancel the orders.",
+          e,
+          () => _cancelAllFor(choice),
+          cancel: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _cancellingAll = false);
     }
@@ -469,7 +522,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
             : '${done.length} orders confirmed.',
       );
     } on ApiException catch (e) {
-      if (mounted) _say(e.message);
+      if (mounted) _failed("Couldn't confirm the orders.", e, _confirmAll);
     } finally {
       if (mounted) setState(() => _confirmingAll = false);
     }
@@ -607,15 +660,19 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         useRootNavigator: true,
         showDragHandle: true,
         isScrollControlled: true,
-        builder: (sheet) => _ItemPickerSheet(load: load),
+        builder: (sheet) =>
+            _ItemPickerSheet(load: load, selectedId: widget.listingId),
       ),
     );
     if (chosen == null || !mounted) return;
+    if (identical(chosen, allItemsChoice)) {
+      if (widget.listingId != null) _clearFilter();
+      return;
+    }
     _afterTap((context) => pick(context, chosen.$1, chosen.$2));
   }
 
-  // The View row. When opened for one item, that item leads the row as a
-  // removable chip; the row then scrolls sideways with faded edges.
+  // The item filter and the tabs on one line that scrolls sideways.
   Widget _tabChips() {
     final loaded = _groups;
     final name =
@@ -624,57 +681,51 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
             ? loaded.first.first.itemName
             : null);
     final clear = widget.onClearFilter;
-    return FadingChipRow(
+    return ChipRow(
       key: const ValueKey('vendor-order-tabs'),
+      padding: EdgeInsets.zero,
       children: [
-        SizedBox(
-          width: 64,
-          child: Text(
-            'View:',
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
         if (widget.listingId == null && widget.onPickItem != null)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: ActionChip(
-              key: const ValueKey('vendor-order-items'),
-              avatar: const Icon(Icons.filter_list, size: 18),
-              label: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('All Items'),
-                  Icon(Icons.arrow_drop_down, size: 18),
-                ],
-              ),
-              onPressed: _pickItem,
+          ActionChip(
+            key: const ValueKey('vendor-order-items'),
+            avatar: const Icon(Icons.filter_list),
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('All Items'),
+                Icon(
+                  Icons.arrow_drop_down,
+                  size: LargeText.buttonIcon(context),
+                ),
+              ],
             ),
+            onPressed: _pickItem,
           ),
         if (widget.listingId != null)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 220),
-              child: InputChip(
-                key: const ValueKey('vendor-order-filter'),
-                avatar: const Icon(Icons.filter_list, size: 18),
-                label: Text(
-                  name ?? 'One item',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                selected: true,
-                showCheckmark: false,
-                deleteButtonTooltipMessage: 'Show all items',
-                onDeleted: clear == null ? null : _clearFilter,
-                onPressed: clear == null ? null : _clearFilter,
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+            ),
+            child: InputChip(
+              key: const ValueKey('vendor-order-filter'),
+              avatar: const Icon(Icons.filter_list),
+              label: Text(
+                name ?? 'One Item',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
+              selected: true,
+              showCheckmark: false,
+              deleteButtonTooltipMessage: 'Show All Items',
+              onDeleted: clear == null ? null : _clearFilter,
+              onPressed: clear == null ? null : _clearFilter,
             ),
           ),
         for (final tab in VendorOrderTab.values)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
+          OpenInView(
+            active: _tab == tab,
             child: ChoiceChip(
+              key: ValueKey('vendor-order-tab-${tab.name}'),
               label: Text(tab.label),
               selected: _tab == tab,
               onSelected: (_) => _showTab(tab),
@@ -684,80 +735,64 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     );
   }
 
-  List<Widget> _body(BuildContext context) {
+  // The message for a tab with no orders.
+  Widget _empty(BuildContext context) {
     final theme = Theme.of(context);
-    final groups = _groups;
-    if (groups == null) {
-      final error = _error;
-      return [
-        const SizedBox(height: 96),
-        Center(
-          child: error == null
-              ? const CircularProgressIndicator()
-              : LoadError(message: error, onRetry: _retry),
-        ),
-      ];
-    }
+    final (title, caption) = VendorOrdersPage.emptyText[_tab]!;
+    return Padding(
+      key: const ValueKey('vendor-orders-empty'),
+      padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Icon(
+            Icons.receipt_long_outlined,
+            size: LargeText.isLarge(context) ? 40 : 56,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            caption,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _body(BuildContext context, List<OrderGroup> groups) {
+    final theme = Theme.of(context);
     final now = DateTime.now();
     _watchNewTags(groups, now);
-    final (title, caption) = VendorOrdersPage.emptyText[_tab]!;
-    final duration = _animateCards && !MediaQuery.disableAnimationsOf(context)
-        ? TodaySummaryCard.change
-        : Duration.zero;
     return [
-      // The first order arriving fades the empty message out, then the list
-      // in, never both at once; the last one leaving does the reverse. The
-      // height glides meanwhile.
-      GlideSize(
-        duration: duration,
-        alignment: Alignment.topCenter,
-        // Each child keeps the duration it was created with, so this one
-        // never changes with what the vendor watched.
-        child: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : TodaySummaryCard.change,
-          switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-          switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topCenter,
-            children: [...previous, ?current],
-          ),
-          child: groups.isEmpty
-              ? Column(
-                  key: const ValueKey('vendor-orders-empty'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 64),
-                    Icon(
-                      Icons.receipt_long_outlined,
-                      size: 56,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      caption,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  key: const ValueKey('vendor-orders-list'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _cards(groups, now),
-                ),
-        ),
+      // The first order arriving opens the list while the empty message
+      // below closes; the last one leaving does the reverse.
+      SizeFadeSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : SizeFadeSwitcher.standard,
+        child: groups.isEmpty
+            ? const SizedBox(
+                key: ValueKey('vendor-orders-no-list'),
+                width: double.infinity,
+              )
+            : Column(
+                key: const ValueKey('vendor-orders-list'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _cards(groups, now),
+              ),
       ),
       if (_loadingMore)
         const Padding(
@@ -774,7 +809,11 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                 color: AppColors.textMuted,
               ),
             ),
-            TextButton(onPressed: _loadMore, child: const Text('Try Again')),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _loadMore,
+              child: const Text('Try Again', textAlign: TextAlign.center),
+            ),
           ],
         ),
     ];
@@ -800,13 +839,18 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     final navBar = MediaQuery.paddingOf(context).bottom;
     final summary = _summary;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final summaryCard = AnimatedOpacity(
-      key: _summaryKey,
-      opacity: summary == null ? 0 : 1,
-      duration: reduceMotion ? Duration.zero : TodaySummaryCard.change,
-      child: summary == null
-          ? const SizedBox(width: double.infinity)
-          : Padding(
+    // The summary opens and fades in once it first loads, rather than
+    // pushing the orders down in one jump. After that the card animates its
+    // own lines, and closes while there is nothing to collect or confirm.
+    final summaryBox = summary == null
+        ? const SizedBox(width: double.infinity)
+        : PresenceTransition(
+            key: _summaryKey,
+            visible: summary.hasOrders,
+            enter: _summaryIntro && !reduceMotion,
+            duration: reduceMotion ? Duration.zero : TodaySummaryCard.change,
+            onGone: () {},
+            child: Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: TodaySummaryCard(
                 summary: summary,
@@ -817,82 +861,137 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                 onShowPrepare: _showPrepare,
               ),
             ),
-    );
-    // The summary fades and grows in once it first loads, rather than
-    // pushing the orders down in one jump. After that the card animates its
-    // own height and nothing here does: two size animations chasing each
-    // other made every change lag, then stop abruptly.
-    final summaryBox = (summary == null || _summaryIntro) && !reduceMotion
-        ? AnimatedSize(
-            duration: TodaySummaryCard.change,
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: summaryCard,
-          )
-        : summaryCard;
+          );
+
+    final groups = _groups;
+    final error = _error;
+    // Nothing loaded: the spinner or the error centres in the room left
+    // above the nav bar. After a failure the tab's caption and today's
+    // summary step aside, so Try Again shows without scrolling.
+    final failed = groups == null && error != null;
+    const side = EdgeInsets.symmetric(horizontal: AppSpacing.md);
+    final duration = reduceMotion ? Duration.zero : SizeFadeSwitcher.standard;
+    final top = [
+      // Scan QR on the title's line: only its icon when the title
+      // needs the room.
+      HeadingWithAction(
+        title: 'All Orders',
+        style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+        label: 'Scan QR',
+        button: OutlinedButton.icon(
+          key: const ValueKey('vendor-scan-qr'),
+          onPressed: _scan,
+          // The theme's buttons are full width; this one fits
+          // its label.
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          ),
+          icon: LargeText.buttonLead(
+            context,
+            const Icon(Icons.qr_code_scanner),
+          ),
+          label: const Text('Scan QR', textAlign: TextAlign.center),
+        ),
+        iconButton: IconButton.outlined(
+          key: const ValueKey('vendor-scan-qr'),
+          tooltip: 'Scan QR',
+          onPressed: _scan,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            foregroundColor: theme.colorScheme.primary,
+          ),
+          icon: const Icon(Icons.qr_code_scanner),
+        ),
+      ),
+      SizeFadeSwitcher(
+        duration: duration,
+        child: failed
+            ? const SizedBox(
+                key: ValueKey('vendor-order-no-subtitle'),
+                width: double.infinity,
+              )
+            : Padding(
+                key: const ValueKey('vendor-order-subtitle'),
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previous, ?current],
+                  ),
+                  child: Text(
+                    VendorOrdersPage.subtitleText[_tab]!,
+                    key: ValueKey('vendor-order-subtitle-${_tab.name}'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      _tabChips(),
+      const SizedBox(height: AppSpacing.sm),
+      if (!failed) summaryBox,
+    ];
 
     return Stack(
       children: [
         RefreshIndicator(
           onRefresh: () => _load(animate: true),
-          child: ListView(
+          child: CustomScrollView(
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              MediaQuery.paddingOf(context).top + AppSpacing.md,
-              AppSpacing.md,
-              navBar + _fade + AppSpacing.md,
-            ),
-            children: [
-              // Scan QR at the title's right.
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'All Orders',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
+            slivers: [
+              SliverPadding(
+                padding: side.copyWith(
+                  top: MediaQuery.paddingOf(context).top + AppSpacing.md,
+                ),
+                sliver: SliverList.list(children: top),
+              ),
+              if (groups == null)
+                // Clear of the nav bar's soft edge too.
+                SliverStateArea(
+                  padding: side.copyWith(bottom: _fade - AppSpacing.md),
+                  child: error == null
+                      ? const CircularProgressIndicator()
+                      : LoadError(
+                          title: "Couldn't load your orders",
+                          message: error,
+                          onRetry: _retry,
+                        ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: side,
+                  sliver: SliverList.list(children: _body(context, groups)),
+                ),
+                // Centred in the room left above the nav bar.
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: side.copyWith(
+                      bottom: navBar + _fade + AppSpacing.md,
+                    ),
+                    child: Center(
+                      child: SizeFadeSwitcher(
+                        duration: duration,
+                        child: groups.isEmpty
+                            ? _empty(context)
+                            : const SizedBox(
+                                key: ValueKey('vendor-orders-not-empty'),
+                                width: double.infinity,
+                              ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  OutlinedButton.icon(
-                    key: const ValueKey('vendor-scan-qr'),
-                    onPressed: _scan,
-                    // The theme's buttons are full width; this one fits
-                    // its label.
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 40),
-                    ),
-                    icon: const Icon(Icons.qr_code_scanner, size: 18),
-                    label: const Text('Scan QR'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              AnimatedSwitcher(
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
                 ),
-                child: Text(
-                  VendorOrdersPage.subtitleText[_tab]!,
-                  key: ValueKey('vendor-order-subtitle-${_tab.name}'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _tabChips(),
-              const SizedBox(height: AppSpacing.sm),
-              summaryBox,
-              ..._body(context),
+              ],
             ],
           ),
         ),
@@ -924,11 +1023,16 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   }
 }
 
+// The picker's "All Items" row.
+const (String, String) allItemsChoice = ('', 'All Items');
+
 // "Show Orders For": the stall's items to filter the Orders tab by.
 class _ItemPickerSheet extends StatefulWidget {
-  const _ItemPickerSheet({required this.load});
+  const _ItemPickerSheet({required this.load, this.selectedId});
 
   final Future<List<(String, String)>> Function() load;
+  // The item shown now, or null for all items.
+  final String? selectedId;
 
   @override
   State<_ItemPickerSheet> createState() => _ItemPickerSheetState();
@@ -969,20 +1073,7 @@ class _ItemPickerSheetState extends State<_ItemPickerSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                0,
-                AppSpacing.md,
-                AppSpacing.sm,
-              ),
-              child: Text(
-                'Show Orders For',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
+            const SheetHeading('Show Orders For'),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
@@ -1005,98 +1096,48 @@ class _ItemPickerSheetState extends State<_ItemPickerSheet> {
               )
             else
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final (id, name) in items)
+                child: ScrollEdgeFade(
+                  maskKey: const ValueKey('vendor-order-item-picker-fade'),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    children: [
                       ListTile(
-                        key: ValueKey('vendor-order-item-option-$id'),
-                        leading: const Icon(Icons.shopping_bag_outlined),
-                        title: Text(name),
-                        onTap: () => Navigator.pop(context, (id, name)),
+                        key: const ValueKey('vendor-order-item-option-all'),
+                        leading: const Icon(Icons.select_all),
+                        title: const Text('All Items'),
+                        trailing: widget.selectedId == null
+                            ? Icon(
+                                Icons.check,
+                                color: theme.colorScheme.primary,
+                              )
+                            : null,
+                        selected: widget.selectedId == null,
+                        onTap: () => Navigator.pop(context, allItemsChoice),
                       ),
-                  ],
+                      for (final (id, name) in items)
+                        ListTile(
+                          key: ValueKey('vendor-order-item-option-$id'),
+                          leading: const Icon(Icons.shopping_bag_outlined),
+                          title: Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: widget.selectedId == id
+                              ? Icon(
+                                  Icons.check,
+                                  color: theme.colorScheme.primary,
+                                )
+                              : null,
+                          selected: widget.selectedId == id,
+                          onTap: () => Navigator.pop(context, (id, name)),
+                        ),
+                    ],
+                  ),
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-// A sideways-scrolling row of chips whose edges fade only while chips are
-// hidden past them, like the Search filter row.
-class FadingChipRow extends StatefulWidget {
-  const FadingChipRow({super.key, required this.children});
-
-  static const double fadeWidth = 24;
-
-  final List<Widget> children;
-
-  @override
-  State<FadingChipRow> createState() => _FadingChipRowState();
-}
-
-class _FadingChipRowState extends State<FadingChipRow> {
-  final ScrollController _scroll = ScrollController();
-  bool _moreBefore = false;
-  bool _moreAfter = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_updateFades);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _updateFades() {
-    if (!_scroll.hasClients || !mounted) return;
-    final position = _scroll.position;
-    final before = position.pixels > 0;
-    final after = position.extentAfter > 0;
-    if (before != _moreBefore || after != _moreAfter) {
-      setState(() {
-        _moreBefore = before;
-        _moreAfter = after;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const fade = FadingChipRow.fadeWidth;
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
-        return false;
-      },
-      child: ShaderMask(
-        key: const ValueKey('fading-chip-row'),
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) => LinearGradient(
-          colors: [
-            _moreBefore ? Colors.transparent : Colors.white,
-            Colors.white,
-            Colors.white,
-            _moreAfter ? Colors.transparent : Colors.white,
-          ],
-          stops: [
-            0,
-            (fade / bounds.width).clamp(0.0, 0.5),
-            (1 - fade / bounds.width).clamp(0.5, 1.0),
-            1,
-          ],
-        ).createShader(bounds),
-        child: SingleChildScrollView(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          child: Row(children: widget.children),
         ),
       ),
     );

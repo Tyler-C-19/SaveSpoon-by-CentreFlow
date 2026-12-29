@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
@@ -62,10 +63,12 @@ Finder _cardText(String title) => find.byWidgetPredicate(
 );
 
 class _CardServer {
-  _CardServer(this.cards, {this.failList = false});
+  _CardServer(this.cards, {this.failList = false, this.listReply});
 
   final List<Map<String, dynamic>> cards;
   bool failList;
+  // Answers the card list with this instead.
+  http.Response? listReply;
   final List<http.Request> requests = [];
 
   ApiClient api() => ApiClient(
@@ -74,6 +77,7 @@ class _CardServer {
       final path = request.url.path;
       if (request.method == 'GET' && path == '/api/payments/cards') {
         if (failList) return jsonResponse({'error': 'Stripe is down'}, 502);
+        if (listReply case final reply?) return reply;
         return jsonResponse({'cards': cards});
       }
       if (request.method == 'POST' && path == '/api/payments/cards/setup') {
@@ -193,7 +197,7 @@ void main() {
         store: MemoryMethodStore('card'),
       );
       expect(find.text('Payment'), findsOneWidget);
-      expect(find.text('Last used'), findsOneWidget);
+      expect(find.text('Last Used'), findsOneWidget);
       expect(find.text('Pay at Pickup'), findsOneWidget);
       expect(find.text('Card Payment'), findsOneWidget);
       expect(find.textContaining('(Card Payment)'), findsOneWidget);
@@ -239,7 +243,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('remove-card-pm_1')));
       await tester.pumpAndSettle();
-      expect(find.text('Remove Visa •••• 4242?'), findsOneWidget);
+      expect(find.text('Remove Visa ••••\u00A04242?'), findsOneWidget);
       await tester.tap(find.text('Keep Card'));
       await tester.pumpAndSettle();
       expect(server.calls, isNot(contains('DELETE /api/payments/cards/pm_1')));
@@ -300,8 +304,28 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('add-card')));
       await tester.pumpAndSettle();
-      expect(find.text('Your card was declined.'), findsOneWidget);
+      expect(
+        find.text("Couldn't add the card. Your card was declined."),
+        findsOneWidget,
+      );
     });
+
+    for (final (name, reply) in [
+      ('an unreadable reply', http.Response('{not json', 200)),
+      ('an empty reply', http.Response('', 200)),
+      ('a 404', jsonResponse({'error': 'Not found.'}, 404)),
+    ]) {
+      testWidgets('$name says the cards could not load, not offline', (
+        tester,
+      ) async {
+        await _pump(tester, server: _CardServer([], listReply: reply));
+        expect(
+          find.text("$cardsLoadFailed $cardsGenericReason"),
+          findsOneWidget,
+        );
+        expect(find.text(cardsOfflineNote), findsNothing);
+      });
+    }
 
     testWidgets('a failed load offers Try Again', (tester) async {
       final server = _CardServer([_card('pm_1')], failList: true);
@@ -372,7 +396,7 @@ void main() {
       await tester.pump();
       await tester.pump(SplashPage.displayTime);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pumpAndSettle();
     }
 
@@ -384,8 +408,28 @@ void main() {
       );
       expect(find.byKey(const ValueKey('payment-summary')), findsOneWidget);
       expect(find.byKey(const ValueKey('payment-settings')), findsNothing);
-      expect(find.text('Last used (Pay at Pickup)'), findsOneWidget);
+      expect(find.text('Last Used (Pay at Pickup)'), findsOneWidget);
       expect(_cardText('Visa •••• 4242'), findsOneWidget);
+      // Each icon sits in the middle of its label and the value under it.
+      final summary = find.byKey(const ValueKey('payment-summary'));
+      for (final (icon, label, value) in [
+        (
+          Icons.payments_outlined,
+          'Default Payment Method',
+          find.text('Last Used (Pay at Pickup)'),
+        ),
+        (Icons.credit_card, 'Saved Cards', _cardText('Visa •••• 4242')),
+      ]) {
+        final mark = find.descendant(of: summary, matching: find.byIcon(icon));
+        final words = find.descendant(of: summary, matching: find.text(label));
+        expect(
+          tester.getCenter(mark).dy,
+          closeTo(
+            (tester.getTopLeft(words).dy + tester.getBottomLeft(value).dy) / 2,
+            0.6,
+          ),
+        );
+      }
 
       await tester.tap(find.byKey(const ValueKey('edit-payment')));
       await tester.pumpAndSettle();
@@ -474,7 +518,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('Visa •••• 4242 +1 more'), findsOneWidget);
-        expect(find.text('Last used (Card Payment)'), findsOneWidget);
+        expect(find.text('Last Used (Card Payment)'), findsOneWidget);
 
         await tester.pumpWidget(sized(const PaymentSettingsPage()));
         await tester.pumpAndSettle();
