@@ -24,6 +24,7 @@ import 'features/notifications/data/notification_repository.dart';
 import 'features/notifications/data/push_platform.dart';
 import 'features/notifications/presentation/providers/notifications_controller.dart';
 import 'features/orders/data/order_repository.dart';
+import 'features/orders/domain/pickup_links.dart';
 import 'features/payments/data/card_payments.dart';
 import 'features/payments/data/card_sheet.dart';
 import 'features/payments/data/payment_repository.dart';
@@ -76,6 +77,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
   final AuthProvider _auth = AuthProvider();
   late final ApiClient _api;
   final ListingChanges _listingChanges = ListingChanges();
+  final PickupLinks _pickupLinks = PickupLinks();
   late final CartProvider _cart;
   late final NotificationRepository _notificationRepository;
   late final NotificationsController _notifications;
@@ -85,6 +87,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
   @override
   void initState() {
     super.initState();
+    _pickupLinks.start();
     final storage = widget.storage ?? SecureTokenStorage();
     _api = ApiClient(
       client: widget.httpClient,
@@ -146,6 +149,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
     _notifications.dispose();
     _cart.dispose();
     _listingChanges.dispose();
+    _pickupLinks.dispose();
     _router.dispose();
     _auth.dispose();
     _api.close();
@@ -169,6 +173,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
         ),
         ChangeNotifierProvider<CartProvider>.value(value: _cart),
         ChangeNotifierProvider<ListingChanges>.value(value: _listingChanges),
+        ChangeNotifierProvider<PickupLinks>.value(value: _pickupLinks),
         ChangeNotifierProvider<FavouritesProvider>(
           create: (_) => FavouritesProvider(FavouritesRepository(_api)),
         ),

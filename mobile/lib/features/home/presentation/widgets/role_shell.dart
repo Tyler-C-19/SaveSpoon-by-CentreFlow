@@ -12,6 +12,7 @@ import '../../../listings/presentation/widgets/icon_scale.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../notifications/presentation/widgets/notification_link_opener.dart';
+import '../../../orders/presentation/widgets/pickup_link_opener.dart';
 import '../../../sales/domain/sales_summary.dart' show firstNameOf;
 import '../../../../core/widgets/page_messages.dart';
 
@@ -95,7 +96,10 @@ class RoleShell extends StatelessWidget {
       ),
       body: ScrollEdgeFade(
         end: false,
-        child: NotificationLinkOpener(role: role, child: shell),
+        child: NotificationLinkOpener(
+          role: role,
+          child: PickupLinkOpener(role: role, child: shell),
+        ),
       ),
       bottomNavigationBar: SafeArea(
         top: false,

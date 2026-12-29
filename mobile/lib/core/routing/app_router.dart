@@ -31,6 +31,7 @@ import '../../features/orders/domain/order.dart';
 import '../../features/orders/presentation/pages/order_confirmation_page.dart';
 import '../../features/orders/presentation/pages/order_route_page.dart';
 import '../../features/orders/presentation/pages/orders_page.dart';
+import '../../features/orders/presentation/widgets/pickup_link_opener.dart';
 import '../../features/profile/domain/food_prefs.dart';
 import '../../features/profile/domain/user_profile.dart';
 import '../../features/profile/presentation/pages/change_password_page.dart';
@@ -210,6 +211,8 @@ Future<String> _addToCart(BuildContext context, String id, int quantity) =>
 
 GoRouter createAppRouter(AuthProvider auth) => GoRouter(
   initialLocation: AppRoutes.splash,
+  // A pickup QR link the app was started from waits in PickupLinks.
+  overridePlatformDefaultLocation: true,
   // "Added to cart" and the like go when a page opens or closes.
   observers: [PageMessageCloser(), ScrimObserver()],
   refreshListenable: auth,
@@ -233,9 +236,11 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
               transitionDuration: Duration.zero,
               transitionsBuilder: (context, animation, secondary, child) =>
                   child,
-              child: const LoginPage(sheetRises: false),
+              child: const PickupLinkOpener(
+                child: LoginPage(sheetRises: false),
+              ),
             )
-          : _fadeInPage(state, const LoginPage()),
+          : _fadeInPage(state, const PickupLinkOpener(child: LoginPage())),
     ),
     GoRoute(
       path: AppRoutes.accountSuspended,
