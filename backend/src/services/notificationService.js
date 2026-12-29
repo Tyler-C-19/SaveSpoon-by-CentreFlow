@@ -7,6 +7,7 @@ const Favourite = require('../models/Favourite');
 const Listing = require('../models/Listing');
 const { LOW_STOCK_LIMIT } = require('../models/listingOptions');
 const pushService = require('./pushService');
+const { isOnSale } = require('./onSale');
 
 const TIME_ZONE = 'Asia/Kuala_Lumpur';
 // The phone reminds this long before pickup opens, and again before it ends.
@@ -188,6 +189,22 @@ async function stallOrdersChanged(vendorIds) {
   }
 }
 
+// A silent push to the phones of every customer who isn't suspended: a listing was removed or came back, so open food
+// screens drop or show it at once. Nothing is shown and nothing is saved.
+async function listingsChanged() {
+  const users = await User.find({ role: 'customer', status: { $ne: 'suspended' }, 'deviceTokens.0': { $exists: true } })
+    .select('+deviceTokens');
+  const tokens = users.flatMap((user) => user.deviceTokens);
+  const dead = await pushService.sendToTokens(tokens, { silent: true, data: { type: 'listings_changed' } });
+  if (dead.length) {
+    await User.updateMany({ _id: { $in: users.map((user) => user._id) } }, { $pull: { deviceTokens: { $in: dead } } });
+  }
+}
+
+function listingsChangedQuietly() {
+  module.exports.inBackground(() => module.exports.listingsChanged());
+}
+
 function firstName(name) {
   return String(name ?? '').trim().split(/\s+/)[0] || 'A customer';
 }
@@ -331,13 +348,16 @@ function customerEntries(orders, entryFor) {
   }));
 }
 
+// Then the customer's phones reload, so an open order page shows Confirmed at once.
 async function orderConfirmed(orders) {
   if (!orders.length) return [];
-  return deliver(customerEntries(orders, (list) => ({
+  const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'order_confirmed',
     title: list.length === 1 ? 'Order confirmed' : `${list.length} orders confirmed`,
     body: `${list[0].stallName} confirmed ${itemsLabel(list)}${pickupLabel(list)}.`,
   })));
+  await resync(orders.map((order) => order.customer));
+  return saved;
 }
 
 // Card orders paid online are refunded when cancelled, so the customer is told how much.
@@ -356,7 +376,21 @@ async function pickupVerified(orders) {
   const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'pickup_verified',
     title: 'Pickup verified',
-    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food!`,
+    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food! Tap to rate the stall.`,
+  })));
+  await resync(orders.map((order) => order.customer));
+  return saved;
+}
+
+// Orders cancelled because SaveSpoon removed their listing, with the reason it was removed.
+async function saveSpoonCancelled(orders, note) {
+  if (!orders.length) return [];
+  const reason = (note ?? '').trim().replace(/[.!]+$/, '');
+  const saved = await deliver(customerEntries(orders, (list) => ({
+    type: 'vendor_cancelled',
+    title: list.length === 1 ? 'Order cancelled by SaveSpoon' : `${list.length} orders cancelled by SaveSpoon`,
+    body: `Your order of ${itemsLabel(list)} from ${list[0].stallName} was cancelled because SaveSpoon removed the listing`
+      + `${reason ? `: ${reason}` : ''}.${refundLine(list)}`,
   })));
   await resync(orders.map((order) => order.customer));
   return saved;
@@ -432,7 +466,7 @@ async function itemChanged(before, after, vendor, now = new Date()) {
 
 // Tells customers who saved the item that it's back on sale or back in stock.
 async function favouriteBack(listing, vendor, kind, now = new Date()) {
-  if (listing.status !== 'active' || listing.quantityAvailable <= 0 || listing.pickupEnd <= now) return [];
+  if (!isOnSale(listing, now)) return [];
   const favourites = await Favourite.find({ listing: listing._id }).select('customer');
   if (!favourites.length) return [];
   const customers = favourites.map((favourite) => favourite.customer);
@@ -449,7 +483,8 @@ async function favouriteBack(listing, vendor, kind, now = new Date()) {
       user: customer,
       type: 'favourite_back',
       title: `${listing.title} is back`,
-      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup until ${timeLabel(listing.pickupEnd)}.`,
+      body: `Back ${kind === 'relisted' ? 'on sale' : 'in stock'} at ${vendor.stallName}, pickup `
+        + `${dayKey(listing.pickupStart) === dayKey(now) ? '' : 'tomorrow '}until ${timeLabel(listing.pickupEnd)}.`,
       listingId: String(listing._id),
     }));
   return deliver(entries);
@@ -514,6 +549,9 @@ module.exports = {
   deliver,
   resync,
   stallOrdersChanged,
+  listingsChanged,
+  listingsChangedQuietly,
+  saveSpoonCancelled,
   orderPlaced,
   orderCancelled,
   orderConfirmed,

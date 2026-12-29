@@ -11,7 +11,7 @@ const Listing = require('../src/models/Listing');
 const Order = require('../src/models/Order');
 const { signToken } = require('../src/services/tokenService');
 const { listingEditError } = require('../src/validators/listingValidators');
-const { call } = require('./testServer');
+const { call, malaysiaAt, tomorrowAt } = require('./testServer');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
 const inHours = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000);
@@ -29,8 +29,8 @@ const makeListing = (overrides = {}) => new Listing({
   discountedPrice: 4.5,
   quantityAvailable: 5,
   soldCount: 3,
-  pickupStart: inHours(-1),
-  pickupEnd: inHours(2),
+  pickupStart: tomorrowAt(17),
+  pickupEnd: tomorrowAt(19),
   location: { type: 'Point', coordinates: [103.6385, 1.559] },
   ...overrides,
 });
@@ -166,7 +166,7 @@ test('the pickup window is locked while the listing has active orders', async ()
   const listing = makeListing();
   const { token, count } = ownListing(listing, { activeOrders: 2 });
   const update = mock.method(Listing, 'findOneAndUpdate', async () => listing);
-  const res = await patch(listing, token, editOf(listing, { pickupEnd: inHours(3).toISOString() }));
+  const res = await patch(listing, token, editOf(listing, { pickupEnd: tomorrowAt(20).toISOString() }));
   assert.equal(res.status, 409);
   assert.equal(res.body.code, 'PICKUP_LOCKED');
   assert.equal(update.mock.callCount(), 0);
@@ -187,7 +187,7 @@ test('a free listing can move its pickup window', async () => {
   const listing = makeListing();
   const { token } = ownListing(listing);
   const update = mock.method(Listing, 'findOneAndUpdate', async () => listing);
-  const end = inHours(5);
+  const end = tomorrowAt(21);
   const res = await patch(listing, token, editOf(listing, { pickupEnd: end.toISOString() }));
   assert.equal(res.status, 200);
   assert.equal(update.mock.calls[0].arguments[1].$set.pickupEnd.getTime(), end.getTime());
@@ -218,8 +218,11 @@ test('edit rules follow the create rules, with stock from 0', () => {
   assert.equal(listingEditError({ ...body, quantityAvailable: 0 }), null);
   assert.match(listingEditError({ ...body, quantityAvailable: 1000 }), /0 to 999/);
   assert.match(listingEditError({ ...body, expectedQuantity: undefined }), /Reload/);
-  assert.match(listingEditError({ ...body, title: 'x' }), /2 to 80/);
-  assert.equal(listingEditError({ ...body, pickupEnd: inHours(25).toISOString() }), 'Pickup must end within 24 hours.');
+  assert.match(listingEditError({ ...body, title: 'x' }), /2 to 50/);
+  assert.equal(
+    listingEditError({ ...body, pickupStart: malaysiaAt(2, 17).toISOString(), pickupEnd: malaysiaAt(2, 19).toISOString() }),
+    'Pickup must be today or tomorrow.'
+  );
 });
 
 test('the vendor listing page gets the number of active orders', async () => {

@@ -2,13 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/utils/text_breaks.dart';
+import 'package:savespoon/core/widgets/scroll_edge_fade.dart';
 import 'package:savespoon/features/auth/data/auth_repository.dart';
+import 'package:savespoon/features/map/data/position_source.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/notifications/data/notification_repository.dart';
@@ -24,6 +29,9 @@ import 'package:savespoon/features/profile/presentation/pages/edit_details_page.
 import 'package:savespoon/features/profile/presentation/pages/edit_picture_page.dart';
 import 'package:savespoon/features/profile/presentation/widgets/picture_framer.dart';
 import 'package:savespoon/features/profile/presentation/widgets/delete_account_flow.dart';
+import 'package:savespoon/features/profile/domain/food_prefs.dart';
+import 'package:savespoon/features/auth/presentation/widgets/terms_links.dart';
+import 'package:savespoon/features/profile/presentation/pages/food_prefs_page.dart';
 import 'package:savespoon/features/profile/presentation/widgets/location_change_dialog.dart';
 import 'package:savespoon/features/profile/presentation/widgets/profile_avatar.dart';
 import 'package:savespoon/features/seller_profile/data/location_service.dart';
@@ -56,6 +64,32 @@ Future<void> tapButton(WidgetTester tester, String label) async {
 
 Finder field(String label) => find.widgetWithText(TextFormField, label);
 
+// Delete Account sits at the bottom of Edit Account Details.
+Future<void> openDeleteAccount(WidgetTester tester) async {
+  await openEditDetails(tester);
+  await tapButton(tester, 'Delete Account');
+}
+
+// Scrolls My Profile down to the Account Details pencil if needed, then taps it.
+Future<void> openEditDetails(WidgetTester tester) async {
+  final edit = find.byTooltip('Edit account details');
+  await tester.scrollUntilVisible(
+    edit,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byType(ListView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  // Up to the top, clear of the floating nav bar.
+  await tester.ensureVisible(edit);
+  await tester.pumpAndSettle();
+  await tester.tap(edit);
+  await tester.pumpAndSettle();
+}
+
 const vendorJson = {
   'stallName': 'Warung Test',
   'phone': '012-3456789',
@@ -86,6 +120,10 @@ class FakeServer {
   final bool isGoogleLinked;
   bool photoUploads = true;
   bool profileDown = false;
+  bool foodPrefsDown = false;
+  // Saving details is refused for too many tries.
+  bool saveLimited = false;
+  Map<String, dynamic> foodPrefs = {'halalOnly': false, 'avoid': <String>[]};
   // When set, reading the profile waits for it, to see the page while it loads.
   Completer<void>? profileGate;
   String? lockedUntil;
@@ -106,10 +144,15 @@ class FakeServer {
     'lockedUntil': ?lockedUntil,
     ...photo,
     if (role == 'vendor') 'vendor': vendorJson,
+    'foodPrefs': foodPrefs,
   };
+
+  // Changes wait for this while it is set, like a slow server.
+  Completer<void>? holdChanges;
 
   Future<http.Response> handle(http.Request request) async {
     requests.add(request);
+    if (request.method != 'GET') await holdChanges?.future;
     final path = request.url.path;
     final isJson = request.headers['content-type']?.contains('json') ?? false;
     final body = isJson && request.body.isNotEmpty
@@ -118,12 +161,22 @@ class FakeServer {
 
     if (path == '/api/auth/me') return jsonResponse({'user': user});
     if (path == '/api/users/me/summary') return jsonResponse(summary);
+    if (path == '/api/users/me/food-preferences' && request.method == 'PUT') {
+      if (foodPrefsDown) {
+        return jsonResponse({'error': "Couldn't save. Try again."}, 500);
+      }
+      foodPrefs = {...body as Map<String, dynamic>};
+      return jsonResponse({'foodPrefs': foodPrefs});
+    }
     if (path == '/api/users/me' && request.method == 'GET') {
       if (profileDown) return http.Response('<html>Unavailable</html>', 503);
       await profileGate?.future;
       return jsonResponse({'user': profile});
     }
     if (path == '/api/users/me' && request.method == 'PATCH') {
+      if (saveLimited) {
+        return jsonResponse({'error': 'Too many tries. Try again later.'}, 429);
+      }
       user = {...user, ...body as Map<String, dynamic>};
       return jsonResponse({'user': profile});
     }
@@ -215,22 +268,31 @@ extension<T> on T {
 
 Future<FakeTokenStorage> openProfile(
   WidgetTester tester,
-  FakeServer server,
-) async {
+  FakeServer server, {
+  PositionSource? positionSource,
+}) async {
   final storage = FakeTokenStorage(
     token: 'saved',
     userJson: jsonEncode(server.user),
   );
-  await startApp(tester, storage: storage, onRequest: server.handle);
-  await tester.tap(find.text('Profile'));
+  await startApp(
+    tester,
+    storage: storage,
+    onRequest: server.handle,
+    positionSource: positionSource,
+  );
+  await tester.tap(find.byType(ProfileChip));
   await tester.pumpAndSettle();
   return storage;
 }
 
 // Discard is red, like other actions that throw work away.
 void expectDiscardIsRed(WidgetTester tester) {
-  final discard = tester.widget<TextButton>(
-    find.widgetWithText(TextButton, 'Discard'),
+  final discard = tester.widget<ButtonStyleButton>(
+    find.ancestor(
+      of: find.text('Discard'),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    ),
   );
   expect(
     discard.style?.foregroundColor?.resolve({}),
@@ -370,13 +432,16 @@ void main() {
 
       expect(find.text('Test Person'), findsWidgets);
       expect(find.text('Customer'), findsOneWidget);
-      expect(find.text('person@example.com'), findsOneWidget);
+      expect(find.text(breakableEmail('person@example.com')), findsOneWidget);
       expect(find.text('012-3456789'), findsOneWidget);
       expect(find.text('Change Password'), findsOneWidget);
-      expect(find.text('Profile'), findsWidgets);
+      // A page of its own with a back arrow, like Notifications.
+      expect(find.widgetWithText(AppBar, 'My Profile'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
       expect(find.text('Log Out'), findsOneWidget);
-      expect(find.text('Delete Account'), findsOneWidget);
-      expect(find.text('Vendor Details'), findsNothing);
+      // Delete Account moved to Edit Account Details.
+      expect(find.text('Delete Account'), findsNothing);
+      expect(find.text('Stall Details'), findsNothing);
     });
 
     testWidgets('a Google-only account shows it has no password', (
@@ -396,8 +461,8 @@ void main() {
       await openProfile(tester, FakeServer(role: 'vendor'));
 
       expect(find.text('Vendor'), findsOneWidget);
-      expect(find.text('Vendor Details'), findsOneWidget);
-      expect(find.text('Vendor name'), findsOneWidget);
+      expect(find.text('Stall Details'), findsOneWidget);
+      expect(find.text('Stall name'), findsOneWidget);
       expect(find.text('Warung Test'), findsOneWidget);
       expect(find.text('Cafeteria A, UTM Skudai'), findsOneWidget);
       expect(find.text('Rice and noodles'), findsOneWidget);
@@ -412,7 +477,7 @@ void main() {
         userJson: jsonEncode(server.user),
       );
       await startApp(tester, storage: storage, onRequest: server.handle);
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
@@ -442,7 +507,7 @@ void main() {
         userJson: jsonEncode(server.user),
       );
       await startApp(tester, storage: storage, onRequest: server.handle);
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(VerificationCardPlaceholder), findsNothing);
@@ -453,6 +518,13 @@ void main() {
     testWidgets('Log out returns to login', (tester) async {
       final storage = await openProfile(tester, FakeServer());
       await tapButton(tester, 'Log Out');
+      // Asks first; Cancel keeps the session.
+      expect(find.text('Log Out?'), findsOneWidget);
+      await tapButton(tester, 'Cancel');
+      expect(storage.token, isNotNull);
+      await tapButton(tester, 'Log Out');
+      await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
+      await tester.pumpAndSettle();
       expect(find.byType(LoginPage), findsOneWidget);
       expect(storage.token, isNull);
     });
@@ -497,10 +569,10 @@ void main() {
       await tapButton(tester, 'Save Changes');
       expect(find.text('Account details updated.'), findsOneWidget);
 
-      // Another tab, then back.
-      await tester.tap(find.text('Home'));
+      // Back to the tabs, then open it again.
+      await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pumpAndSettle();
       expect(find.text('Account details updated.'), findsNothing);
 
@@ -562,7 +634,7 @@ void main() {
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('Discard changes?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       expectDiscardIsRed(tester);
       await tapButton(tester, 'Keep Editing');
       expect(find.text('Edit Account Details'), findsOneWidget);
@@ -775,7 +847,7 @@ void main() {
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('Discard changes?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       expectDiscardIsRed(tester);
       await tapButton(tester, 'Discard');
       expect(find.text('open'), findsOneWidget);
@@ -839,7 +911,7 @@ void main() {
       await tester.enterText(find.byType(TextField).last, '123456');
       await tapButton(tester, 'Verify');
 
-      expect(find.text('new@example.com'), findsOneWidget);
+      expect(find.text(breakableEmail('new@example.com')), findsOneWidget);
       expect(
         find.text(
           'Account details updated. Your email is now new@example.com.',
@@ -864,7 +936,7 @@ void main() {
       );
 
       await tapButton(tester, 'Keep Current Email');
-      expect(find.text('person@example.com'), findsOneWidget);
+      expect(find.text(breakableEmail('person@example.com')), findsOneWidget);
       expect(field('Current password'), findsNothing);
       expect(find.text('Save Changes'), findsOneWidget);
     });
@@ -885,7 +957,7 @@ void main() {
 
       expect(server.last('DELETE', '/api/users/me/email'), isNotNull);
       expect(field('Email'), findsOneWidget);
-      expect(find.text('person@example.com'), findsOneWidget);
+      expect(find.text(breakableEmail('person@example.com')), findsOneWidget);
     });
 
     testWidgets('the code step stays in the email box with the fields locked', (
@@ -963,10 +1035,35 @@ void main() {
         await tester.tap(find.byTooltip('Edit account details'));
         await tester.pumpAndSettle();
 
-        final email = tester.widget<TextFormField>(field('Email'));
-        expect(email.enabled, isFalse);
-        expect(email.initialValue, 'person@example.com');
+        // Shown as text, not a field, and wraps after "@" or a dot instead
+        // of being cut off.
+        final readOnly = find.byKey(const ValueKey('email-read-only'));
+        expect(readOnly, findsOneWidget);
+        expect(field('Email'), findsNothing);
+        final shown = tester
+            .widgetList<Text>(
+              find.descendant(of: readOnly, matching: find.byType(Text)),
+            )
+            .map((text) => text.data?.replaceAll('\u200B', ''));
+        expect(shown, contains('person@example.com'));
         expect(find.text(EditDetailsPage.emailOfflineNote), findsOneWidget);
+        // Says what failed and why, with Try Again.
+        final failed = find.byKey(const ValueKey('edit-details-load-error'));
+        expect(failed, findsOneWidget);
+        expect(
+          find.descendant(
+            of: failed,
+            matching: find.textContaining("Couldn't load your saved details"),
+          ),
+          findsOneWidget,
+        );
+        server.profileDown = false;
+        await tester.tap(
+          find.descendant(of: failed, matching: find.text('Try Again')),
+        );
+        await tester.pumpAndSettle();
+        expect(failed, findsNothing);
+        expect(tester.widget<TextFormField>(field('Email')).enabled, isTrue);
         expect(
           tester.widget<TextFormField>(field('Full name')).enabled,
           isTrue,
@@ -982,10 +1079,22 @@ void main() {
       final storage = await openProfile(tester, FakeServer());
 
       await tapButton(tester, 'Change Password');
+      expect(
+        find.text('Changing it logs you out on your other devices.'),
+        findsOneWidget,
+      );
+      // The page fades under its title bar, like the header.
+      expect(
+        find.ancestor(
+          of: field('Current password'),
+          matching: find.byType(ScrollEdgeFade),
+        ),
+        findsOneWidget,
+      );
       await tester.enterText(field('Current password'), 'wrongpass1');
       await tester.enterText(field('New password'), 'newpass456');
-      await tester.enterText(field('Retype password'), 'newpass456');
-      await tapButton(tester, 'Confirm');
+      await tester.enterText(field('Confirm password'), 'newpass456');
+      await tapButton(tester, 'Change Password');
 
       expect(find.text('Your current password is incorrect.'), findsOneWidget);
       expect(storage.token, 'saved');
@@ -999,8 +1108,8 @@ void main() {
       await tapButton(tester, 'Change Password');
       await tester.enterText(field('Current password'), 'oldpass123');
       await tester.enterText(field('New password'), 'newpass456');
-      await tester.enterText(field('Retype password'), 'newpass456');
-      await tapButton(tester, 'Confirm');
+      await tester.enterText(field('Confirm password'), 'newpass456');
+      await tapButton(tester, 'Change Password');
 
       expect(storage.token, 'new-token');
       expect(
@@ -1020,8 +1129,8 @@ void main() {
       await tapButton(tester, 'Change Password');
       await tester.enterText(field('Current password'), 'oldpass123');
       await tester.enterText(field('New password'), 'oldpass123');
-      await tester.enterText(field('Retype password'), 'different1');
-      await tapButton(tester, 'Confirm');
+      await tester.enterText(field('Confirm password'), 'different1');
+      await tapButton(tester, 'Change Password');
 
       expect(
         find.text('Choose a password different from your current one.'),
@@ -1054,7 +1163,7 @@ void main() {
         );
         await pumpAlone(tester, server, page);
 
-        expect(find.text('Vendor Details'), findsOneWidget);
+        expect(find.text('Stall Details'), findsOneWidget);
         await tester.tap(find.text('map'));
         await tester.pumpAndSettle();
         await tapButton(tester, 'Save Changes');
@@ -1073,7 +1182,7 @@ void main() {
           'coordinates': [103.64, 1.56],
         });
         expect(sent.containsKey('placeId'), isFalse);
-        expect(find.text('Vendor Details'), findsNothing);
+        expect(find.text('Stall Details'), findsNothing);
       },
     );
 
@@ -1142,7 +1251,7 @@ void main() {
       // Nothing changed yet: back leaves straight away.
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('Vendor Details'), findsNothing);
+      expect(find.text('Stall Details'), findsNothing);
 
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
@@ -1150,15 +1259,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('Discard changes?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       expectDiscardIsRed(tester);
       await tapButton(tester, 'Keep Editing');
-      expect(find.text('Vendor Details'), findsOneWidget);
+      expect(find.text('Stall Details'), findsOneWidget);
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tapButton(tester, 'Discard');
-      expect(find.text('Vendor Details'), findsNothing);
+      expect(find.text('Stall Details'), findsNothing);
       expect(result.value, isNull);
       expect(server.last('PUT', '/api/vendors/me'), isNull);
     });
@@ -1174,9 +1283,9 @@ void main() {
           confirmLocationChange: confirmLocationChange,
         ),
       );
-      await tester.showKeyboard(field('Vendor name'));
+      await tester.showKeyboard(field('Stall name'));
       expect(tester.testTextInput.isVisible, isTrue);
-      await tester.tap(find.text('Use my current location'));
+      await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
       expect(tester.testTextInput.isVisible, isFalse);
       expect(find.text('Pin placed. Tap the map to move it.'), findsOneWidget);
@@ -1197,7 +1306,7 @@ void main() {
           ),
         );
 
-        await tester.enterText(field('Vendor name'), 'Warung Baru');
+        await tester.enterText(field('Stall name'), 'Warung Baru');
         await tapButton(tester, 'Save Changes');
 
         expect(server.last('GET', '/api/users/me/summary'), isNull);
@@ -1220,10 +1329,12 @@ void main() {
         };
       await openProfile(tester, server);
 
-      await tapButton(tester, 'Delete Account');
+      await openDeleteAccount(tester);
 
-      expect(find.text("You can't delete your account yet"), findsOneWidget);
-      expect(find.textContaining('2 active orders'), findsOneWidget);
+      expect(find.text("You Can't Delete Your Account Yet"), findsOneWidget);
+      // A customer is told only about their orders, never listings.
+      expect(find.textContaining('2 orders still to collect'), findsOneWidget);
+      expect(find.textContaining('listing'), findsNothing);
       expect(server.last('DELETE', '/api/users/me'), isNull);
     });
 
@@ -1238,9 +1349,9 @@ void main() {
           };
         final storage = await openProfile(tester, server);
 
-        await tapButton(tester, 'Delete Account');
+        await openDeleteAccount(tester);
         expect(find.text('Your 4 listings'), findsOneWidget);
-        expect(find.text('Your vendor details'), findsOneWidget);
+        expect(find.text('Your stall details'), findsOneWidget);
         expect(find.text('Your cart'), findsNothing);
         expect(
           find.textContaining('permanent', findRichText: true),
@@ -1248,7 +1359,15 @@ void main() {
         );
         await tapButton(tester, 'Continue');
 
-        expect(find.text('Are you sure?'), findsOneWidget);
+        expect(find.text('Are You Sure?'), findsOneWidget);
+        final mark = find.byKey(const ValueKey('delete-account-mark'));
+        if (mark.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(find.text('Are You Sure?')).dy -
+                tester.getBottomLeft(mark).dy,
+            closeTo(24, 0.5),
+          );
+        }
         await tapButton(tester, 'Yes, Delete Permanently');
 
         await tester.enterText(field('Password'), 'wrongpass1');
@@ -1275,7 +1394,7 @@ void main() {
       final server = FakeServer(hasPassword: false, isGoogleLinked: true);
       await openProfile(tester, server);
 
-      await tapButton(tester, 'Delete Account');
+      await openDeleteAccount(tester);
       await tapButton(tester, 'Continue');
       await tapButton(tester, 'Yes, Delete Permanently');
       await tester.enterText(field('Type DELETE'), 'delete');
@@ -1299,7 +1418,7 @@ void main() {
       final server = FakeServer();
       await openProfile(tester, server);
 
-      await tapButton(tester, 'Delete Account');
+      await openDeleteAccount(tester);
       await tapButton(tester, 'Continue');
       await tapButton(tester, 'Keep My Account');
 
@@ -1310,7 +1429,7 @@ void main() {
     testWidgets('too many wrong tries shows the wait', (tester) async {
       final storage = await openProfile(tester, FakeServer());
 
-      await tapButton(tester, 'Delete Account');
+      await openDeleteAccount(tester);
       await tapButton(tester, 'Continue');
       await tapButton(tester, 'Yes, Delete Permanently');
       await tester.enterText(field('Password'), 'lockedout1');
@@ -1346,9 +1465,9 @@ void main() {
       final server = FakeServer()..lockedUntil = inMinutes(3);
       await openProfile(tester, server);
 
-      await tapButton(tester, 'Delete Account');
+      await openDeleteAccount(tester);
 
-      expect(find.text('Too many wrong tries'), findsOneWidget);
+      expect(find.text('Too Many Wrong Tries'), findsOneWidget);
       expect(find.textContaining('Account deletion is locked'), findsOneWidget);
       expect(server.last('GET', '/api/users/me/summary'), isNull);
     });
@@ -1499,5 +1618,531 @@ void main() {
     platform.taps.add(verified);
     await pumpEventQueue();
     expect(controller.takePendingLink()?.type, NotificationType.verification);
+  });
+
+  group('food preferences', () {
+    Finder value(String key) => find.descendant(
+      of: find.byKey(ValueKey('food-prefs-$key-value')),
+      matching: find.byType(Text),
+    );
+
+    Future<void> openPage(WidgetTester tester) async {
+      final edit = find.byTooltip('Edit food preferences');
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+    }
+
+    Finder saveButton() => find.descendant(
+      of: find.byKey(const ValueKey('food-prefs-save')),
+      matching: find.byType(FilledButton),
+    );
+
+    testWidgets('a customer sees their preferences, empty at first', (
+      tester,
+    ) async {
+      await openProfile(tester, FakeServer());
+
+      expect(find.text('Food Preferences'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+      expect(tester.widget<Text>(value('avoid').last).data, 'None');
+      expect(find.text(foodPrefsNote), findsNothing);
+    });
+
+    testWidgets('a vendor has no food preferences', (tester) async {
+      await openProfile(tester, FakeServer(role: 'vendor'));
+      expect(find.text('Food Preferences'), findsNothing);
+    });
+
+    testWidgets('saved preferences show in list order', (tester) async {
+      final server = FakeServer()
+        ..foodPrefs = {
+          'halalOnly': true,
+          'avoid': ['peanut', 'egg', 'unknown'],
+        };
+      await openProfile(tester, server);
+
+      expect(tester.widget<Text>(value('halal').last).data, 'Yes');
+      expect(tester.widget<Text>(value('avoid').last).data, 'Egg, Peanut');
+    });
+
+    testWidgets('the pencil opens its own page, which saves the choices', (
+      tester,
+    ) async {
+      final server = FakeServer();
+      await openProfile(tester, server);
+      await openPage(tester);
+
+      expect(find.byType(FoodPrefsPage), findsOneWidget);
+      expect(tester.widget<FilledButton>(saveButton()).onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.tap(find.byKey(const ValueKey('food-prefs-avoid-peanut')));
+      await tester.tap(find.byKey(const ValueKey('food-prefs-avoid-egg')));
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      final sent = server.last('PUT', '/api/users/me/food-preferences')!;
+      expect(jsonDecode(sent.body), {
+        'halalOnly': true,
+        'avoid': ['egg', 'peanut'],
+      });
+      expect(find.byType(FoodPrefsPage), findsNothing);
+      expect(find.text(FoodPrefsPage.doneMessage), findsOneWidget);
+      expect(tester.widget<Text>(value('halal').last).data, 'Yes');
+      expect(tester.widget<Text>(value('avoid').last).data, 'Egg, Peanut');
+    });
+
+    testWidgets('only the changed words animate, never the label or icon', (
+      tester,
+    ) async {
+      await openProfile(tester, FakeServer());
+      await openPage(tester);
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.pump();
+      await tester.tap(saveButton());
+
+      Finder moving(Finder of) =>
+          find.ancestor(of: of, matching: find.byType(SizeTransition));
+      var folded = false;
+      for (var i = 0; i < 40 && !folded; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.byType(FoodPrefsPage).evaluate().isNotEmpty) continue;
+        folded = moving(find.text('Yes')).evaluate().isNotEmpty;
+        if (folded) {
+          expect(moving(find.text('Halal only')), findsNothing);
+          expect(moving(find.byIcon(Icons.restaurant_outlined)), findsNothing);
+        }
+      }
+      expect(folded, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('No'), findsNothing);
+    });
+
+    testWidgets('the page says who sees them and links the Privacy Policy', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      final original = openWebPage;
+      openWebPage = (uri) async {
+        opened.add(uri);
+        return false;
+      };
+      addTearDown(() => openWebPage = original);
+      await openProfile(tester, FakeServer());
+      await openPage(tester);
+
+      expect(find.text(foodPrefsNote), findsOneWidget);
+      final link = find.byKey(const ValueKey('food-prefs-privacy'));
+      expect(
+        find.descendant(
+          of: link,
+          matching: find.text('Read Our Privacy Policy'),
+        ),
+        findsOneWidget,
+      );
+      // A full-size tap area, and the words no bigger than the note's.
+      expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+      // The words sit close under the note.
+      expect(
+        tester.getTopLeft(find.text('Read Our Privacy Policy')).dy -
+            tester.getBottomLeft(find.text(foodPrefsNote)).dy,
+        closeTo(8, 0.5),
+      );
+      // They line up with the note.
+      final words = tester.getRect(find.text('Read Our Privacy Policy'));
+      expect(
+        words.left,
+        closeTo(tester.getTopLeft(find.text(foodPrefsNote)).dx, 0.5),
+      );
+      // Pressed, the words lighten and nothing shows behind them.
+      final label = find.text('Read Our Privacy Policy');
+      double opacity() => tester
+          .widget<Opacity>(
+            find.ancestor(of: label, matching: find.byType(Opacity)).first,
+          )
+          .opacity;
+      expect(opacity(), 1);
+      final press = await tester.startGesture(tester.getCenter(label));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacity(), 0.55);
+      await press.cancel();
+      await tester.pumpAndSettle();
+      // Read out on its own, without the notes above it.
+      final handle = tester.ensureSemantics();
+      final spoken = tester.getSemantics(link);
+      expect(spoken.label, 'Read Our Privacy Policy');
+      expect(spoken.rect.height, greaterThanOrEqualTo(48));
+      handle.dispose();
+      // The room below the words opens the link too.
+      await tester.tapAt(
+        tester.getRect(link).bottomCenter - const Offset(0, 2),
+      );
+      await tester.pump();
+      expect(opened, [privacyUri]);
+      expect(find.text(websiteFailed), findsOneWidget);
+    });
+
+    testWidgets('a failed save keeps the page open with the error', (
+      tester,
+    ) async {
+      final server = FakeServer()..foodPrefsDown = true;
+      await openProfile(tester, server);
+      await openPage(tester);
+
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FoodPrefsPage), findsOneWidget);
+      expect(find.text("Couldn't save. Try again."), findsOneWidget);
+      expect(
+        tester
+            .widget<Switch>(find.byKey(const ValueKey('food-prefs-halal')))
+            .value,
+        isTrue,
+      );
+    });
+
+    testWidgets('opened without preferences, the page loads them first', (
+      tester,
+    ) async {
+      final server = FakeServer()
+        ..foodPrefs = {
+          'halalOnly': false,
+          'avoid': ['milk'],
+        };
+      await pumpAlone(tester, server, const FoodPrefsPage());
+
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('food-prefs-avoid-milk')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.widget<FilledButton>(saveButton()).onPressed, isNull);
+    });
+
+    test('preferences from the server keep only known allergens', () {
+      final prefs = FoodPrefs.fromJson({
+        'halalOnly': true,
+        'avoid': ['sesame', 'milk', 'pizza', 3],
+      });
+      expect(prefs.avoid, ['milk', 'sesame']);
+      expect(prefs.avoidLabel, 'Milk, Sesame');
+      expect(FoodPrefs.fromJson(null), FoodPrefs.none);
+      expect(FoodPrefs.none.isEmpty, isTrue);
+    });
+  });
+
+  group('delete account lives on Edit Account Details', () {
+    for (final role in ['customer', 'vendor']) {
+      testWidgets('for a $role: not on My Profile, at the bottom of Edit', (
+        tester,
+      ) async {
+        await openProfile(tester, FakeServer(role: role));
+        expect(find.text('Delete Account'), findsNothing);
+
+        await tester.tap(find.byTooltip('Edit account details'));
+        await tester.pumpAndSettle();
+        final button = find.byKey(
+          const ValueKey('edit-details-delete-account'),
+        );
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        expect(button, findsOneWidget);
+        // Below the Save button, red outlined like the other delete actions.
+        expect(
+          tester.getTopLeft(button).dy,
+          greaterThan(tester.getTopLeft(find.text('Save Changes')).dy),
+        );
+        final style = tester.widget<OutlinedButton>(button).style;
+        expect(
+          style?.foregroundColor?.resolve({}),
+          Theme.of(tester.element(button)).colorScheme.error,
+        );
+      });
+    }
+
+    testWidgets('a blocked deletion still says why, in a note box', (
+      tester,
+    ) async {
+      final server = FakeServer()
+        ..summary = {
+          'listingCount': 0,
+          'activeListingCount': 0,
+          'activeOrderCount': 1,
+        };
+      await openProfile(tester, server);
+      await openDeleteAccount(tester);
+
+      expect(find.text("You Can't Delete Your Account Yet"), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('delete-account-blocked')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('Location on My Profile', () {
+    testWidgets('a customer sees Location Off and Turn On asks', (
+      tester,
+    ) async {
+      final location = FakePositionSource(afterRequest: LocationAccess.allowed);
+      await openProfile(tester, FakeServer(), positionSource: location);
+
+      final row = find.byKey(const ValueKey('profile-location'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text('Off')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('profile-location-turn-on')));
+      await tester.pumpAndSettle();
+
+      expect(location.requests, 1);
+      expect(find.byKey(const ValueKey('profile-location-on')), findsOneWidget);
+    });
+
+    testWidgets('denied for good, the button opens Settings', (tester) async {
+      final location = FakePositionSource(access: LocationAccess.deniedForever);
+      await openProfile(tester, FakeServer(), positionSource: location);
+
+      final button = find.byKey(const ValueKey('profile-location-turn-on'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: button, matching: find.text('Open Settings')),
+        findsOneWidget,
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(location.appSettingsOpened, 1);
+      expect(location.requests, 0);
+    });
+
+    testWidgets('a vendor has no Location row', (tester) async {
+      await openProfile(tester, FakeServer(role: 'vendor'));
+      expect(find.byKey(const ValueKey('profile-location')), findsNothing);
+    });
+  });
+
+  group('account pages fade, load and fit', () {
+    testWidgets('a save refused for too many tries says so', (tester) async {
+      final server = FakeServer()..saveLimited = true;
+      await openProfile(tester, server);
+      await openEditDetails(tester);
+      await tester.enterText(field('Full name'), 'Customer One Updated');
+      await tapButton(tester, 'Save Changes');
+      expect(find.text('Too many tries. Try again later.'), findsOneWidget);
+      expect(find.byType(EditDetailsPage), findsOneWidget);
+    });
+
+    testWidgets('My Profile fades at its edges and shows Loading… for food '
+        'preferences until they load', (tester) async {
+      final server = FakeServer()
+        ..foodPrefs = {
+          'halalOnly': true,
+          'avoid': ['gluten'],
+        };
+      final storage = FakeTokenStorage(
+        token: 'saved',
+        userJson: jsonEncode(server.user),
+      );
+      await startApp(tester, storage: storage, onRequest: server.handle);
+      server.profileGate = Completer<void>();
+      await tester.tap(find.byType(ProfileChip));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(
+        find.ancestor(
+          of: find.byType(ListView).first,
+          matching: find.byType(ScrollEdgeFade),
+        ),
+        findsWidgets,
+      );
+      final halal = find.byKey(const ValueKey('food-prefs-halal-value'));
+      await tester.ensureVisible(halal);
+      await tester.pump();
+      expect(
+        find.descendant(of: halal, matching: find.text('Loading…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: halal, matching: find.text('No')),
+        findsNothing,
+      );
+
+      server.profileGate!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: halal, matching: find.text('Yes')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets("food preferences that didn't load say so", (tester) async {
+      final server = FakeServer()..profileDown = true;
+      final storage = FakeTokenStorage(
+        token: 'saved',
+        userJson: jsonEncode(server.user),
+      );
+      await startApp(tester, storage: storage, onRequest: server.handle);
+      await tester.tap(find.byType(ProfileChip));
+      await tester.pumpAndSettle();
+      for (final key in ['halal', 'avoid']) {
+        final row = find.byKey(ValueKey('food-prefs-$key-value'));
+        await tester.ensureVisible(row);
+        expect(
+          find.descendant(of: row, matching: find.text("Couldn't load")),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Loading…'), findsNothing);
+    });
+
+    for (final (width, scale) in const [
+      (320.0, 1.0),
+      (360.0, 1.5),
+      (360.0, 2.0),
+      (411.0, 2.0),
+    ]) {
+      void setSize(WidgetTester tester) {
+        tester.view.physicalSize = Size(width, 640);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+
+      testWidgets('Edit Account Details with the server down shows the page '
+          'error and its Try Again at $width x$scale', (tester) async {
+        final server = FakeServer();
+        await openProfile(tester, server);
+        setSize(tester);
+        await tester.pumpAndSettle();
+        server.profileDown = true;
+        await openEditDetails(tester);
+        expect(tester.takeException(), isNull);
+
+        final failed = find.byKey(const ValueKey('edit-details-load-error'));
+        expect(failed, findsOneWidget);
+        final retry = find.descendant(
+          of: failed,
+          matching: find.byType(FilledButton),
+        );
+        expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
+        expect(find.text("Couldn't load your saved details"), findsOneWidget);
+        expect(find.text(EditDetailsPage.emailOfflineNote), findsOneWidget);
+        expect(
+          find.ancestor(
+            of: find.byType(SingleChildScrollView).first,
+            matching: find.byType(ScrollEdgeFade),
+          ),
+          findsWidgets,
+        );
+
+        server.profileDown = false;
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(failed, findsNothing);
+      });
+
+      testWidgets('Edit Profile Picture fits with every button reachable at '
+          '$width x$scale', (tester) async {
+        final server = FakeServer();
+        await pumpAlone(
+          tester,
+          server,
+          EditPicturePage(
+            profile: UserProfile.fromJson(server.profile),
+            photoPicker: FakePhotoPicker(
+              const PickedPhoto(bytes: [1, 2, 3], filename: 'me.jpg'),
+            ),
+            sizer: fakeSize,
+          ),
+        );
+        setSize(tester);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final label in ['Choose from Gallery', 'Take a Photo', 'Undo']) {
+          final button = find.text(label);
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(button).bottom, lessThanOrEqualTo(640));
+          expect(button.hitTestable(), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+
+        // With a picture to frame, the framer shares the room too.
+        await tester.ensureVisible(find.text('Choose from Gallery'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Choose from Gallery'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PictureFramer), findsOneWidget);
+        // The crop area keeps a usable size, with its zoom slider.
+        expect(
+          tester.getSize(find.byType(PictureFramer)).height,
+          greaterThanOrEqualTo(180),
+        );
+        expect(find.byType(Slider), findsOneWidget);
+        final confirm = find.text('Confirm');
+        await tester.ensureVisible(confirm);
+        await tester.pumpAndSettle();
+        expect(confirm.hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('a chosen allergen shows a tick, and the Privacy Policy '
+          'link is a full-size tap at $width x$scale', (tester) async {
+        final server = FakeServer()
+          ..foodPrefs = {
+            'halalOnly': false,
+            'avoid': ['milk'],
+          };
+        await pumpAlone(tester, server, const FoodPrefsPage());
+        setSize(tester);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final scrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey('food-prefs-page')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final milk = find.byKey(const ValueKey('food-prefs-avoid-milk'));
+        await tester.scrollUntilVisible(milk, 100, scrollable: scrollable);
+        expect(
+          find.descendant(
+            of: milk,
+            matching: find.byKey(const ValueKey('allergen-tick')),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('allergen-tick')), findsOneWidget);
+        final link = find.byKey(const ValueKey('food-prefs-privacy'));
+        await tester.scrollUntilVisible(link, 100, scrollable: scrollable);
+        expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+        final note = tester.renderObject<RenderParagraph>(
+          find.text(foodPrefsNote),
+        );
+        final words = tester.renderObject<RenderParagraph>(
+          find.text('Read Our Privacy Policy'),
+        );
+        // Scaled once, like the note: not twice its size.
+        expect(
+          words.textScaler.scale(14),
+          closeTo(note.textScaler.scale(14), 0.01),
+        );
+      });
+    }
   });
 }

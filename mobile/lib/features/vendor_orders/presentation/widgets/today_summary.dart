@@ -2,7 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../domain/order_group.dart';
+import 'vendor_layout.dart';
 
 // Today at a glance: three figures in a
 // row (orders, money to collect, orders waiting to confirm), what to prepare
@@ -193,44 +197,38 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
       ),
       child: Column(
         key: ValueKey(_fresh),
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // Spread across one line when they fit; at large text they wrap
+          // rather than shrink, so the money is never drawn small.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
             children: [
-              Expanded(
-                flex: 3,
-                child: _Figure(
-                  key: const ValueKey('today-orders'),
-                  value: summaryCount(today),
-                  label: 'Orders today',
-                  duration: duration,
-                ),
+              _Figure(
+                key: const ValueKey('today-orders'),
+                value: summaryCount(today),
+                label: 'Orders today',
+                duration: duration,
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 4,
-                child: _Figure(
-                  key: const ValueKey('today-value'),
-                  value: summaryMoney(summary.value),
-                  label: 'To collect',
-                  duration: duration,
-                  // Card orders are already paid.
-                  info: toCollectInfo,
-                ),
+              _Figure(
+                key: const ValueKey('today-value'),
+                value: summaryMoney(summary.value),
+                label: 'To collect',
+                duration: duration,
+                // Card orders are already paid.
+                info: toCollectInfo,
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 3,
-                child: _Figure(
-                  key: const ValueKey('today-pending'),
-                  value: summaryCount(pending),
-                  label: 'To confirm',
-                  duration: duration,
-                  // Amber while orders wait, like the Pending chip's hue;
-                  // green at 0.
-                  color: pending > 0 ? AppColors.endingSoon : null,
-                ),
+              _Figure(
+                key: const ValueKey('today-pending'),
+                value: summaryCount(pending),
+                label: 'To confirm',
+                duration: duration,
+                // Amber while orders wait, like the Pending chip's hue;
+                // green at 0.
+                color: pending > 0 ? AppColors.endingSoon : null,
               ),
             ],
           ),
@@ -249,12 +247,13 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
                         context,
                         ValueNotifier(widget.summary),
                       ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         LayoutBuilder(
@@ -272,15 +271,10 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
                             style: itemsStyle,
                           ),
                         ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'To prepare',
-                            maxLines: 1,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppColors.textMuted,
-                            ),
+                        Text(
+                          'To prepare',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textMuted,
                           ),
                         ),
                       ],
@@ -290,7 +284,7 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
                   // line never changes.
                   Icon(
                     Icons.chevron_right,
-                    size: 20,
+                    size: LargeText.icon(context, 20),
                     color: items.isEmpty
                         ? Colors.transparent
                         : AppColors.textMuted,
@@ -299,97 +293,132 @@ class _TodaySummaryCardState extends State<TodaySummaryCard> {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          // Cancel All and Confirm All, a matched pair on the right like the
-          // order cards' buttons. Both are always there, greyed out when
-          // there is nothing to do, so the card never changes size.
-          SizedBox(
-            height: _actionLine,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: IntrinsicWidth(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          key: const ValueKey('cancel-all-today'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colors.error,
-                            side: BorderSide(
-                              color: today == 0 || widget.busy
-                                  ? colors.onSurface.withValues(alpha: 0.12)
-                                  : colors.error.withValues(alpha: 0.6),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm + AppSpacing.xs,
-                            ),
-                            textStyle: _buttonText(theme),
-                          ),
-                          onPressed: widget.busy || today == 0
-                              ? null
-                              : widget.onCancelAll,
-                          child: Text(
-                            today == 0 ? 'Cancel All' : 'Cancel All ($today)',
-                            maxLines: 1,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: FilledButton.tonal(
-                          key: const ValueKey('confirm-all-pending'),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm + AppSpacing.xs,
-                            ),
-                            textStyle: _buttonText(theme),
-                          ),
-                          onPressed: widget.busy || pending == 0
-                              ? null
-                              : widget.onConfirmAll,
-                          child: widget.busy
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Text(
-                                  pending == 0
-                                      ? 'Confirm All'
-                                      : 'Confirm All ($pending)',
-                                  maxLines: 1,
-                                ),
-                        ),
-                      ),
-                    ],
+          // Cancel All and Confirm All on the right, 48 dp tall to tap. With
+          // nothing to cancel or confirm the line closes up.
+          SizeFadeSwitcher(
+            duration: duration,
+            child: today == 0 && pending == 0
+                ? const SizedBox(
+                    key: ValueKey('today-no-actions'),
+                    width: double.infinity,
+                  )
+                : Padding(
+                    key: const ValueKey('today-actions'),
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: _actions(context, today: today, pending: pending),
                   ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
     );
   }
 
-  static TextStyle? _buttonText(ThemeData theme) =>
-      theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700);
+  // Bigger on small screens, where the slim buttons are hard to tap.
+  static TextStyle? _buttonText(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final style = LargeText.isSmallScreen(context)
+        ? theme.labelLarge
+        : theme.labelMedium;
+    return style?.copyWith(fontWeight: FontWeight.w700);
+  }
+
+  // Taller on small screens and when each has its own row.
+  static double _actionHeight(BuildContext context, {required bool stacked}) =>
+      stacked || LargeText.isSmallScreen(context) ? 44 : orderActionHeight;
+
+  // Cancel All and Confirm All at the right. When they
+  // don't both fit on one line, each fills its own row, Confirm All on top.
+  Widget _actions(
+    BuildContext context, {
+    required int today,
+    required int pending,
+  }) {
+    final cancelText = today == 0 ? 'Cancel All' : 'Cancel All ($today)';
+    final confirmText = pending == 0 ? 'Confirm All' : 'Confirm All ($pending)';
+    const padding = EdgeInsets.symmetric(horizontal: AppSpacing.md);
+    Widget cancel({required bool stacked}) => OutlinedButton(
+      key: const ValueKey('cancel-all-today'),
+      style: AppButtonStyles.danger(context)
+          .merge(
+            OutlinedButton.styleFrom(
+              minimumSize: Size(48, _actionHeight(context, stacked: stacked)),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: padding,
+              textStyle: _buttonText(context),
+            ),
+          )
+          .copyWith(side: dangerSide(context)),
+      onPressed: widget.busy || today == 0 ? null : widget.onCancelAll,
+      child: Text(cancelText, textAlign: TextAlign.center),
+    );
+    Widget confirm({required bool stacked}) => FilledButton.tonal(
+      key: const ValueKey('confirm-all-pending'),
+      style: FilledButton.styleFrom(
+        minimumSize: Size(48, _actionHeight(context, stacked: stacked)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        padding: padding,
+        textStyle: _buttonText(context),
+      ),
+      onPressed: widget.busy || pending == 0 ? null : widget.onConfirmAll,
+      child: widget.busy
+          ? SizedBox.square(
+              dimension: LargeText.buttonIcon(context, 16),
+              child: const CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(confirmText, textAlign: TextAlign.center),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final style = _buttonText(context);
+        final needed =
+            textWidthOf(context, cancelText, style) +
+            textWidthOf(context, confirmText, style) +
+            padding.horizontal * 2 +
+            AppSpacing.sm +
+            4;
+        if (needed <= box.maxWidth && !LargeText.isLarge(context)) {
+          return Row(
+            key: const ValueKey('today-actions-row'),
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              cancel(stacked: false),
+              const SizedBox(width: AppSpacing.sm),
+              confirm(stacked: false),
+            ],
+          );
+        }
+        return Column(
+          key: const ValueKey('today-actions-stacked'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            confirm(stacked: true),
+            const SizedBox(height: AppSpacing.xs),
+            cancel(stacked: true),
+          ],
+        );
+      },
+    );
+  }
 }
 
-// The height of the Cancel All and Confirm All line: one small button's tap
-// area, the same with or without orders.
-const double _actionLine = 40;
+// The danger outline, greyed while the button can't be used.
+WidgetStateProperty<BorderSide> dangerSide(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  return WidgetStateProperty.resolveWith(
+    (states) => BorderSide(
+      color: states.contains(WidgetState.disabled)
+          ? colors.onSurface.withValues(alpha: 0.12)
+          : colors.error,
+    ),
+  );
+}
+
+// The drawn height of the small order buttons; each still has a 48 dp tap
+// area around it.
+const double orderActionHeight = 32;
 
 // One of the three figures: a big number that rolls when it changes, with a
-// small label under it. Both stay on one line, shrinking a little to fit.
+// small label under it.
 // Green, except To confirm's number while orders wait: it turns amber to
 // draw attention, with no pill. The label stays grey like the others.
 class _Figure extends StatelessWidget {
@@ -415,63 +444,53 @@ class _Figure extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: RollingText(
-            value,
-            duration: duration,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: color ?? theme.colorScheme.primary,
-            ),
+        RollingText(
+          value,
+          duration: duration,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: color ?? theme.colorScheme.primary,
           ),
         ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: info == null
-              ? Text(
-                  label,
-                  maxLines: 1,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
-                )
-              : Tooltip(
-                  key: const ValueKey('to-collect-info'),
-                  message: info,
-                  triggerMode: TooltipTriggerMode.tap,
-                  showDuration: const Duration(seconds: 4),
-                  // A small bubble by the (i), not a strip across the screen.
-                  constraints: const BoxConstraints(
-                    maxWidth: toCollectInfoWidth,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs + 2,
-                  ),
-                  textAlign: TextAlign.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
+        info == null
+            ? Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              )
+            : Tooltip(
+                key: const ValueKey('to-collect-info'),
+                message: info,
+                triggerMode: TooltipTriggerMode.tap,
+                showDuration: const Duration(seconds: 4),
+                // A small bubble by the (i), not a strip across the screen.
+                constraints: const BoxConstraints(maxWidth: toCollectInfoWidth),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs + 2,
+                ),
+                textAlign: TextAlign.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
                         label,
-                        maxLines: 1,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: AppColors.textMuted,
                         ),
                       ),
-                      const SizedBox(width: 2),
-                      const Icon(
-                        Icons.info_outline,
-                        size: 13,
-                        color: AppColors.textMuted,
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.info_outline,
+                      size: LargeText.icon(context, 13),
+                      color: AppColors.textMuted,
+                    ),
+                  ],
                 ),
-        ),
+              ),
       ],
     );
   }
@@ -526,28 +545,23 @@ class _ToPrepareList extends StatelessWidget {
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.7,
           ),
-          child: ListView(
-            key: const ValueKey('to-prepare-sheet'),
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              0,
-              AppSpacing.md,
-              AppSpacing.md,
-            ),
-            children: [
-              Text(
-                'To Prepare Today',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+          child: ScrollEdgeFade(
+            maskKey: const ValueKey('to-prepare-fade'),
+            child: ListView(
+              key: const ValueKey('to-prepare-sheet'),
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.md,
               ),
-              const SizedBox(height: AppSpacing.sm),
-              GlideSize(
-                duration: duration,
-                curve: Curves.easeInOutCubic,
-                alignment: Alignment.topLeft,
-                child: AnimatedSwitcher(
+              children: [
+                const SheetHeading(
+                  'To Prepare Today',
+                  padding: EdgeInsets.only(bottom: AppSpacing.sm),
+                ),
+                SizeFadeSwitcher(
                   duration: duration,
                   child: items.isEmpty
                       ? Text(
@@ -562,9 +576,9 @@ class _ToPrepareList extends StatelessWidget {
                           width: double.infinity,
                         ),
                 ),
-              ),
-              _PrepareRows(items: items, duration: duration),
-            ],
+                _PrepareRows(items: items, duration: duration),
+              ],
+            ),
           ),
         ),
       ),
@@ -760,39 +774,22 @@ class _PrepareRow extends StatelessWidget {
                 // When it's wanted, always under the name, so every item
                 // reads the same way. A change fades across while the row's
                 // height glides.
-                GlideSize(
+                SizeFadeSwitcher(
                   duration: duration,
-                  curve: Curves.easeInOutCubic,
-                  alignment: Alignment.topLeft,
-                  child: AnimatedSwitcher(
-                    duration: duration,
-                    switchInCurve: TodaySummaryCard.fade,
-                    switchOutCurve: const Interval(
-                      0.3,
-                      1,
-                      curve: Curves.easeIn,
-                    ),
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.topLeft,
-                      children: [...previous, ?current],
-                    ),
-                    child: item.times.isEmpty
-                        ? const SizedBox(
-                            key: ValueKey('no-times'),
-                            width: double.infinity,
-                          )
-                        : Padding(
-                            key: ValueKey('times:$times'),
-                            padding: const EdgeInsets.only(top: 2),
-                            child: _WantedTimes(
-                              key: ValueKey(
-                                'to-prepare-times-${item.itemName}',
-                              ),
-                              times: item.times,
-                              single: item.times.length == 1,
-                            ),
+                  child: item.times.isEmpty
+                      ? const SizedBox(
+                          key: ValueKey('no-times'),
+                          width: double.infinity,
+                        )
+                      : Padding(
+                          key: ValueKey('times:$times'),
+                          padding: const EdgeInsets.only(top: 2),
+                          child: _WantedTimes(
+                            key: ValueKey('to-prepare-times-${item.itemName}'),
+                            times: item.times,
+                            single: item.times.length == 1,
                           ),
-                  ),
+                        ),
                 ),
               ],
             ),
@@ -821,14 +818,14 @@ class _WantedTimes extends StatelessWidget {
     );
     final localizations = MaterialLocalizations.of(context);
     String clock(DateTime at) =>
-        localizations.formatTimeOfDay(TimeOfDay.fromDateTime(at));
+        keepTogether(localizations.formatTimeOfDay(TimeOfDay.fromDateTime(at)));
     InlineSpan walking() => WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: Padding(
         padding: const EdgeInsets.only(right: 2),
         child: Icon(
           Icons.directions_walk,
-          size: 14,
+          size: LargeText.icon(context, 14),
           color: theme.colorScheme.primary,
           semanticLabel: 'arriving',
         ),
@@ -851,45 +848,38 @@ class _WantedTimes extends StatelessWidget {
   }
 }
 
-// AnimatedSize, except that a zero duration (the phone's "remove animations"
-// setting, or a change the vendor didn't watch) changes size at once. A
-// zero-length AnimatedSize finishes in the middle of layout, which Flutter
-// rejects with a "mutated in its own performLayout" error.
-class GlideSize extends StatefulWidget {
-  const GlideSize({
+// Swaps [child] (matched by key): the old content closes and fades while the
+// new one opens and fades in, so the content animates its own height and the
+// parent just follows. [duration] is zero when the phone asks for no motion.
+class SizeFadeSwitcher extends StatelessWidget {
+  const SizeFadeSwitcher({
     super.key,
     required this.duration,
     required this.child,
-    this.curve = Curves.easeInOutCubic,
-    this.alignment = Alignment.center,
   });
 
+  static const Duration standard = Duration(milliseconds: 300);
+
   final Duration duration;
-  final Curve curve;
-  final AlignmentGeometry alignment;
   final Widget child;
 
   @override
-  State<GlideSize> createState() => _GlideSizeState();
-}
-
-class _GlideSizeState extends State<GlideSize> {
-  // Keeps the child's state (an AnimatedSwitcher's old content, say) when
-  // the size animation is switched on or off.
-  final GlobalKey _child = GlobalKey();
-
-  @override
-  Widget build(BuildContext context) {
-    final child = KeyedSubtree(key: _child, child: widget.child);
-    return widget.duration == Duration.zero
-        ? child
-        : AnimatedSize(
-            duration: widget.duration,
-            curve: widget.curve,
-            alignment: widget.alignment,
-            child: child,
-          );
-  }
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: duration,
+    switchInCurve: Curves.easeInOutCubic,
+    switchOutCurve: Curves.easeInOutCubic,
+    layoutBuilder: (current, previous) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [...previous, ?current],
+    ),
+    transitionBuilder: (child, animation) => SizeTransition(
+      sizeFactor: animation,
+      alignment: AlignmentDirectional.topStart,
+      child: FadeTransition(opacity: animation, child: child),
+    ),
+    child: child,
+  );
 }
 
 // A line of text that rolls when it changes: the old text slides up and
@@ -914,9 +904,13 @@ class RollingText extends StatelessWidget {
       duration: duration,
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
+      // TalkBack reads only the new text, not the one leaving.
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.centerLeft,
-        children: [...previous, ?current],
+        children: [
+          for (final old in previous) ExcludeSemantics(child: old),
+          ?current,
+        ],
       ),
       transitionBuilder: (child, animation) {
         // The new text comes up from below; the old one (playing this in

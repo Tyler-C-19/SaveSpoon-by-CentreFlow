@@ -20,5 +20,7 @@ router.delete('/me/email', users.cancelEmailChange);
 router.put('/me/photo', photoUpload, photos.setPhoto);
 router.patch('/me/photo', photos.reframePhoto);
 router.delete('/me/photo', photos.removePhoto);
+router.get('/me/food-preferences', requireRole('customer'), users.getFoodPrefs);
+router.put('/me/food-preferences', requireRole('customer'), users.updateFoodPrefs);
 
 module.exports = router;

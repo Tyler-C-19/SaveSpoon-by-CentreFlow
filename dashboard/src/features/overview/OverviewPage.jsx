@@ -7,6 +7,7 @@ import RefreshIcon from '../../core/components/RefreshIcon'
 import LoadError from '../../core/components/LoadError'
 import useCountUp from '../../core/components/useCountUp'
 import useReloadWhenOnline from '../server/useReloadWhenOnline'
+import ExportDialog, { ExportButton } from '../export/ExportDialog'
 import AdminTasksCard from '../tasks/AdminTasksCard'
 import AiSummaryCard from './AiSummaryCard'
 import CancellationBars from './CancellationBars'
@@ -108,6 +109,7 @@ export default function OverviewPage() {
   const range = isRange(params.get('range')) ? params.get('range') : DEFAULT_RANGE
   const [{ data, error, offline, loading }, setState] = useState({ data: null, error: '', offline: false, loading: true })
   const [reloadKey, setReloadKey] = useState(0)
+  const [exporting, setExporting] = useState(false)
 
   const load = useCallback(() => {
     setState((current) => ({ ...current, loading: true }))
@@ -148,11 +150,14 @@ export default function OverviewPage() {
         </div>
         <div className="page-actions">
           <RangeSwitch value={range} onChange={changeRange} />
+          <ExportButton onClick={() => setExporting(true)} />
           <button type="button" className="icon-btn" onClick={load} disabled={loading} aria-label="Refresh figures">
             <RefreshIcon busy={loading} />
           </button>
         </div>
       </header>
+
+      {exporting && <ExportDialog page="overview" initial={{ range }} onClose={() => setExporting(false)} />}
 
       {!data && loading && <OverviewSkeleton />}
 

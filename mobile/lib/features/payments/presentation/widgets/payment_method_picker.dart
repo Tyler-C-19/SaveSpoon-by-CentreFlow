@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../domain/payment.dart';
 import 'info_bubble.dart';
 
@@ -22,11 +23,14 @@ class PaymentMethodPicker extends StatelessWidget {
     required this.selected,
     required this.card,
     required this.onChanged,
+    this.showTitle = true,
   });
 
   final PaymentMethod selected;
   final CardChoice card;
   final ValueChanged<PaymentMethod> onChanged;
+  // Off inside a sheet, whose own heading names it.
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -36,13 +40,15 @@ class PaymentMethodPicker extends StatelessWidget {
       key: const ValueKey('payment-method-picker'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Payment Method',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
+        if (showTitle) ...[
+          Text(
+            'Payment Method',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         _Option(
           key: const ValueKey('pay-at-pickup-option'),
           icon: Icons.payments_outlined,
@@ -98,8 +104,8 @@ class _Option extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
           child: Row(
             children: [
               Icon(
@@ -108,13 +114,13 @@ class _Option extends StatelessWidget {
                     : selected
                     ? Icons.radio_button_checked
                     : Icons.radio_button_off,
-                size: 20,
+                size: LargeText.icon(context, 20),
                 color: color,
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
+              SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
+              Icon(icon, size: LargeText.icon(context, 18), color: color),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+              Expanded(
                 child: Text(
                   label,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -134,11 +140,11 @@ class _Option extends StatelessWidget {
     }
     return Row(
       children: [
-        Flexible(child: Opacity(opacity: 0.6, child: row)),
+        Expanded(child: Opacity(opacity: 0.6, child: row)),
         InfoBubble(
           key: const ValueKey('card-note'),
           message: reason,
-          iconSize: 18,
+          iconSize: LargeText.icon(context, 18),
         ),
       ],
     );

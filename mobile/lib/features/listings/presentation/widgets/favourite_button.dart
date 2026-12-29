@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../providers/favourites_provider.dart';
-import 'icon_scale.dart';
+import '../../../../core/utils/large_text.dart';
 
 const String favouriteFailed =
     "Couldn't update your Favourites. Please try again.";
@@ -59,7 +59,8 @@ class FavouriteButton extends StatelessWidget {
 }
 
 // A small round icon button for cards and rows. It takes its own taps, and a
-// long-press only shows its name, so the card underneath doesn't open.
+// long-press only shows its name, so the card underneath doesn't open. The
+// icon keeps its small look, but the area that takes a tap is at least 48 dp.
 class ListingIconButton extends StatelessWidget {
   const ListingIconButton({
     super.key,
@@ -72,6 +73,7 @@ class ListingIconButton extends StatelessWidget {
   });
 
   static const double compactSize = 32;
+  static const double minTapSize = 48;
 
   final IconData icon;
   final Color color;
@@ -81,23 +83,37 @@ class ListingIconButton extends StatelessWidget {
   // Grows with the text, but never past this, such as in a top bar.
   final double maxSize;
 
+  // How much room one button takes at the current text size.
+  static double boxSize(
+    BuildContext context, {
+    double size = compactSize,
+    double maxSize = double.infinity,
+  }) {
+    final visual = math.min(size * LargeText.iconScale(context), maxSize);
+    return math.min(math.max(visual, minTapSize), math.max(visual, maxSize));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dimension = math.min(size * iconScale(context), maxSize);
+    final visual = math.min(size * LargeText.iconScale(context), maxSize);
+    final box = boxSize(context, size: size, maxSize: maxSize);
     return Semantics(
       button: true,
       label: label,
+      excludeSemantics: true,
       child: Tooltip(
         message: label,
-        child: InkResponse(
-          onTap: onPressed,
-          radius: dimension / 2 + 4,
-          child: SizedBox.square(
-            dimension: dimension,
-            child: Icon(
-              icon,
-              size: dimension * 0.62,
-              color: onPressed == null ? AppColors.textMuted : color,
+        child: SizedBox.square(
+          dimension: box,
+          child: InkResponse(
+            onTap: onPressed,
+            radius: visual / 2 + 4,
+            child: Center(
+              child: Icon(
+                icon,
+                size: visual * 0.62,
+                color: onPressed == null ? AppColors.textMuted : color,
+              ),
             ),
           ),
         ),

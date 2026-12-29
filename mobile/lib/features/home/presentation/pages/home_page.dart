@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../listings/presentation/pages/customer_home_page.dart';
+import '../../../sales/domain/sales_summary.dart';
 import 'vendor_home_page.dart';
 
 class HomePage extends StatelessWidget {
@@ -28,7 +29,7 @@ class HomePage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Welcome back, ${auth.user?.name ?? ''}',
+                      'Welcome back, ${firstNameOf(auth.user?.name ?? '')}',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),

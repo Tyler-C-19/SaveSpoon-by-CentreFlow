@@ -94,6 +94,8 @@ test('the stall page shows public stall details and framed photos only', async (
     placeId: 'place-2',
     photos: [{ url: 'https://cdn/full.jpg', thumbUrl: 'https://cdn/thumb.jpg' }],
     verified: true,
+    ratingAverage: null,
+    ratingCount: 0,
   });
   const text = JSON.stringify(res.body);
   // Only the badge's yes or no: no status, reason, deciding admin or dates.

@@ -5,16 +5,21 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../../core/widgets/app_button.dart';
-import '../../../listings/domain/listing.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../../core/widgets/info_box.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
+import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../widgets/arrival_time_sheet.dart';
 import '../widgets/cancel_order_dialog.dart';
-import '../widgets/order_card.dart' show OrderNote, cancelUntilLabel;
+import '../widgets/order_card.dart' show LineIcon, OrderNote, cancelUntilLabel;
+import '../widgets/order_text.dart';
 import 'order_cancelled_page.dart';
 import '../../../payments/presentation/pages/payment_processing_page.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
@@ -101,8 +106,12 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _savingArrivalFor = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't save your arrival time.",
+        reason: e.message,
+        onRetry: () => _setArrival(stall, orders),
+      );
     }
   }
 
@@ -130,11 +139,13 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
     if (oldWidget.orders != widget.orders) _orders = widget.orders;
   }
 
-  // Schedules the new order's pickup reminders once the tick has finished.
+  // Once the tick has finished: asks for notifications if this phone never
+  // has, then schedules the new order's pickup reminders.
   void _scheduleReminders(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
     _controller.removeStatusListener(_scheduleReminders);
-    context.read<NotificationsController?>()?.syncReminders();
+    final notifications = context.read<NotificationsController?>();
+    notifications?.askOnce().whenComplete(notifications.syncReminders);
   }
 
   @override
@@ -179,8 +190,12 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _cancelling = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't cancel.",
+        reason: e.message,
+        onRetry: _cancel,
+      );
     }
   }
 
@@ -199,10 +214,15 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
     ]..sort();
     final cancelUntil = deadlines.isEmpty ? null : deadlines.first;
     final stalls = _byStall();
+    // A stall is only asked about when its time can still be set (or one is
+    // already set), so the question always has a way to answer it.
     final arrivalStalls = [
       for (final (stall, stallOrders) in stalls)
         if (stallOrders.where((order) => order.canSetArrivalAt(now))
-            case final open when open.isNotEmpty)
+            case final open
+            when open.isNotEmpty &&
+                (open.first.arrivalSavesLeft > 0 ||
+                    open.first.arriveAround != null))
           ArrivalStall(
             name: stall,
             arriveAround: open.first.arriveAround,
@@ -237,10 +257,10 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
           padding: const EdgeInsets.only(top: 2),
           child: Text(
             stalls.length > 1
-                ? "Waiting for the vendors to confirm. We'll let you know "
-                      'when they do.'
-                : "Waiting for the vendor to confirm. We'll let you know "
-                      'when they do.',
+                ? "Waiting for the stalls to confirm. We'll let you know "
+                      'when they\u00a0do.'
+                : "Waiting for the stall to confirm. We'll let you know "
+                      'when they\u00a0do.',
             key: const ValueKey('order-placed-waiting'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -269,7 +289,7 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
                 child: Text('Total', style: theme.textTheme.titleMedium),
               ),
               Text(
-                moneyLabel(total),
+                formatMoney(total),
                 style: theme.textTheme.titleMedium?.copyWith(
                   color: colors.primary,
                   fontWeight: FontWeight.w800,
@@ -283,8 +303,12 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
           padding: const EdgeInsets.only(top: AppSpacing.xs),
           child: Row(
             children: [
-              Icon(Icons.payments_outlined, size: 18, color: colors.primary),
-              const SizedBox(width: AppSpacing.xs),
+              Icon(
+                Icons.payments_outlined,
+                size: LargeText.icon(context, 18),
+                color: colors.primary,
+              ),
+              SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
               Expanded(
                 child: Text(
                   'Payment Method',
@@ -312,8 +336,10 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
         if (cancelUntil != null) ...[
           const SizedBox(height: AppSpacing.lg),
           OrderNote(
-            'You can cancel ${several ? 'these orders' : 'this order'} '
-            'until ${cancelUntilLabel(context, cancelUntil, now)}.',
+            keepTimes(
+              'You can cancel ${several ? 'these orders' : 'this order'} '
+              'until ${cancelUntilLabel(context, cancelUntil, now)}.',
+            ),
             key: const ValueKey('order-placed-cancel-note'),
           ),
         ],
@@ -383,12 +409,12 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
                       const SizedBox(height: AppSpacing.sm),
                       OutlinedButton(
                         key: const ValueKey('order-placed-cancel'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: colors.error,
-                          side: BorderSide(color: colors.error),
-                        ),
+                        style: AppButtonStyles.danger(context),
                         onPressed: _cancelling ? null : _cancel,
-                        child: Text(several ? 'Cancel Orders' : 'Cancel Order'),
+                        child: Text(
+                          several ? 'Cancel Orders' : 'Cancel Order',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ],
                   ],
@@ -438,62 +464,73 @@ class ArrivalPromptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: AppColors.textMuted,
     );
     final single = !named && stalls.length == 1;
     final unset = stalls.where((stall) => stall.arriveAround == null).length;
+    final underWords = single || LargeText.isLarge(context);
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm + AppSpacing.xs),
-      decoration: BoxDecoration(
-        color: AppColors.primaryPale,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      child: Row(
+    return InfoBox(
+      bottomPadding: stalls.last.canChange
+          ? _bottomPadding(context, theme, underWords: underWords)
+          : InfoBox.padding,
+      tone: InfoTone.success,
+      icon: Icons.directions_walk,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.directions_walk, size: 22, color: colors.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'When will you arrive?',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                if (single)
-                  _SingleStall(stall: stalls.single, muted: muted)
-                else ...[
-                  if (unset > 0)
-                    Text(
-                      unset == 1 && stalls.length > 1
-                          ? 'Without a time, that vendor may not have your '
-                                'food ready when you arrive.'
-                          : 'Without a time, the vendors may not have your '
-                                'food ready when you arrive.',
-                      key: const ValueKey('order-placed-arrival-text'),
-                      style: muted,
-                    ),
-                  for (final stall in stalls)
-                    _StallLine(
-                      key: ValueKey('order-placed-arrival-${stall.name}'),
-                      stall: stall,
-                      muted: muted,
-                    ),
-                ],
-              ],
+          Text(
+            'When will you arrive?',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
             ),
           ),
+          const SizedBox(height: 2),
+          if (single)
+            _SingleStall(stall: stalls.single, muted: muted)
+          else ...[
+            if (unset > 0)
+              Text(
+                unset == 1 && stalls.length > 1
+                    ? 'Without a time, that stall may not have your '
+                          'food ready when you arrive.'
+                    : 'Without a time, the stalls may not have your '
+                          'food ready when you arrive.',
+                key: const ValueKey('order-placed-arrival-text'),
+                style: muted,
+              ),
+            for (final stall in stalls)
+              _StallLine(
+                key: ValueKey('order-placed-arrival-${stall.name}'),
+                stall: stall,
+                muted: muted,
+              ),
+          ],
         ],
       ),
     );
   }
+}
+
+// Leaves the same room under the last words as at the box's sides, counting
+// the spare room inside the button's tap area: the button is under the words,
+// or beside a stall's name and time.
+double _bottomPadding(
+  BuildContext context,
+  ThemeData theme, {
+  required bool underWords,
+}) {
+  final scaler = MediaQuery.textScalerOf(context);
+  double line(TextStyle? style, [double? height]) =>
+      scaler.scale((style?.fontSize ?? 14) * (height ?? style?.height ?? 1.43));
+  // The button's label has the font's own line height.
+  final words = underWords
+      ? line(theme.textTheme.labelLarge, 1.2)
+      : line(theme.textTheme.bodyMedium) + line(theme.textTheme.bodySmall);
+  final spare = (48 - words) / 2;
+  return (InfoBox.padding - spare.clamp(0, InfoBox.padding)).toDouble();
 }
 
 class _SingleStall extends StatelessWidget {
@@ -511,9 +548,11 @@ class _SingleStall extends StatelessWidget {
       children: [
         Text(
           time == null
-              ? 'Without a time, the vendor may not have your food '
+              ? 'Without a time, the stall may not have your food '
                     'ready when you arrive.'
-              : "You'll arrive around ${arrivalTimeLabel(context, time)}.",
+              : keepTimes(
+                  "You'll arrive around ${arrivalTimeLabel(context, time)}.",
+                ),
           key: const ValueKey('order-placed-arrival-text'),
           style: muted,
         ),
@@ -542,44 +581,49 @@ class _StallLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final time = stall.arriveAround;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          stall.name,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Text(
+          time == null
+              ? 'Not set yet'
+              : 'Around ${arrivalTimeLabel(context, time)}',
+          key: const ValueKey('order-placed-arrival-time'),
+          style: time == null
+              ? muted
+              : theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+        ),
+      ],
+    );
+    final button = stall.canChange
+        ? _SetButton(stall: stall, label: time == null ? 'Set Time' : 'Change')
+        : null;
+    // At large text the button goes under the stall's name and time.
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: LargeText.isLarge(context)
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              children: [words, ?button],
+            )
+          : Row(
               children: [
-                Text(
-                  stall.name,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  time == null
-                      ? 'Not set yet'
-                      : 'Around ${arrivalTimeLabel(context, time)}',
-                  key: const ValueKey('order-placed-arrival-time'),
-                  style: time == null
-                      ? muted
-                      : theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                ),
+                Expanded(child: words),
+                if (button != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  button,
+                ],
               ],
             ),
-          ),
-          if (stall.canChange) ...[
-            const SizedBox(width: AppSpacing.xs),
-            _SetButton(
-              stall: stall,
-              label: time == null ? 'Set Time' : 'Change',
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -594,8 +638,9 @@ class _SetButton extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
     key: const ValueKey('order-placed-arrival-set'),
     style: TextButton.styleFrom(
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      minimumSize: const Size(48, 48),
+      tapTargetSize: MaterialTapTargetSize.padded,
     ),
     onPressed: stall.busy ? null : stall.onSet,
     child: stall.busy
@@ -654,18 +699,25 @@ class _TickPainter extends CustomPainter {
 }
 
 class OrderSummaryCard extends StatelessWidget {
-  const OrderSummaryCard({super.key, required this.order});
+  const OrderSummaryCard({
+    super.key,
+    required this.order,
+    this.widePhoto = false,
+  });
 
   final Order order;
+  // At large text the photo fills the card's width, over the words.
+  final bool widePhoto;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final address = order.pickupAddress;
+    final compact = LargeText.isCompact(context);
     final name = Text(
       '${order.quantity} x ${order.itemName}',
-      maxLines: 3,
+      maxLines: compact ? 4 : 3,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleMedium,
     );
@@ -673,7 +725,18 @@ class OrderSummaryCard extends StatelessWidget {
       color: colors.primary,
       fontWeight: FontWeight.w800,
     );
-    final price = moneyLabel(order.totalPrice);
+    final price = formatMoney(order.totalPrice);
+    final lines = [
+      _Line(icon: Icons.storefront_outlined, text: order.stallName),
+      if (address != null)
+        _Line(icon: Icons.location_on_outlined, text: address, maxLines: 2),
+      _Line(
+        icon: Icons.schedule,
+        text: keepTimes(
+          pickupRangeLabel(context, order.pickupStart, order.pickupEnd),
+        ),
+      ),
+    ];
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -683,100 +746,138 @@ class OrderSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: colors.outlineVariant),
       ),
-      // The photo is at least square and as tall as the text beside it.
-      // The price sits beside the name, or under it when that would leave
-      // the name less than half the text width.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final textWidth =
-              constraints.maxWidth - FoodThumbnail.fillSize - AppSpacing.sm;
-          final priceWidth = (TextPainter(
-            text: TextSpan(text: price, style: priceStyle),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          )..layout()).width;
-          final sideBySide =
-              textWidth - priceWidth - AppSpacing.sm >= textWidth / 2;
-          return IntrinsicHeight(
-            child: Row(
+      // On a narrow screen or at large text: a small photo beside the name,
+      // then the price and the lines under both at the full width, so the
+      // price never breaks. Otherwise the photo is at least square and as
+      // tall as the text beside it, with the price beside the name, or under
+      // it when that would leave the name less than half the text width.
+      child: compact
+          ? Column(
+              key: const ValueKey('order-summary-compact'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                FoodThumbnail.fill(
-                  key: const ValueKey('order-photo'),
-                  category: order.category,
-                  imageUrl: order.imageThumbUrl,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Column(
+                if (widePhoto && LargeText.isLarge(context)) ...[
+                  SizedBox(
+                    height: 140,
+                    child: ClipRRect(
+                      key: const ValueKey('order-photo'),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: ListingImage(
+                        url: order.imageThumbUrl,
+                        category: order.category,
+                        iconSize: 40,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  name,
+                ] else
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (sideBySide)
-                        Row(
-                          key: const ValueKey('order-price-beside'),
+                      FoodThumbnail(
+                        key: const ValueKey('order-photo'),
+                        category: order.category,
+                        imageUrl: order.imageThumbUrl,
+                        size: 56,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(child: name),
+                    ],
+                  ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  price,
+                  key: const ValueKey('order-price-below'),
+                  style: priceStyle,
+                ),
+                ...lines,
+              ],
+            )
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final textWidth =
+                    constraints.maxWidth -
+                    FoodThumbnail.fillSize -
+                    AppSpacing.sm;
+                final priceWidth = (TextPainter(
+                  text: TextSpan(text: price, style: priceStyle),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout()).width;
+                final sideBySide =
+                    textWidth - priceWidth - AppSpacing.sm >= textWidth / 2;
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FoodThumbnail.fill(
+                        key: const ValueKey('order-photo'),
+                        category: order.category,
+                        imageUrl: order.imageThumbUrl,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(child: name),
-                            const SizedBox(width: AppSpacing.sm),
-                            Text(price, style: priceStyle),
+                            if (sideBySide)
+                              Row(
+                                key: const ValueKey('order-price-beside'),
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: name),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Text(price, style: priceStyle),
+                                ],
+                              )
+                            else ...[
+                              name,
+                              Text(
+                                price,
+                                key: const ValueKey('order-price-below'),
+                                style: priceStyle,
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.xs),
+                            ...lines,
                           ],
-                        )
-                      else ...[
-                        name,
-                        Text(
-                          price,
-                          key: const ValueKey('order-price-below'),
-                          style: priceStyle,
-                        ),
-                      ],
-                      const SizedBox(height: AppSpacing.xs),
-                      _Line(
-                        icon: Icons.storefront_outlined,
-                        text: order.stallName,
-                      ),
-                      if (address != null)
-                        _Line(icon: Icons.location_on_outlined, text: address),
-                      _Line(
-                        icon: Icons.schedule,
-                        text: pickupRangeLabel(
-                          context,
-                          order.pickupStart,
-                          order.pickupEnd,
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 }
 
 class _Line extends StatelessWidget {
-  const _Line({required this.icon, required this.text});
+  const _Line({required this.icon, required this.text, this.maxLines});
 
   final IconData icon;
   final String text;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.textMuted);
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: AppColors.textMuted),
-          const SizedBox(width: AppSpacing.xs),
+          LineIcon(icon, base: 16, color: AppColors.textMuted, style: style),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Expanded(
             child: Text(
               text,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textMuted),
+              maxLines: maxLines,
+              overflow: maxLines == null ? null : TextOverflow.ellipsis,
+              style: style,
             ),
           ),
         ],

@@ -161,10 +161,10 @@ void main() {
         .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
         .selected;
 
-    // Show comes first, with All chosen; Sort by sits underneath.
+    // Show comes first, with All chosen; Sort By sits underneath.
     expect(
-      tester.getTopLeft(find.text('Show:')).dy,
-      lessThan(tester.getTopLeft(find.text('Sort by:')).dy),
+      tester.getTopLeft(find.text('Show')).dy,
+      lessThan(tester.getTopLeft(find.text('Sort By')).dy),
     );
     expect(find.byType(VerticalDivider), findsNothing);
     expect(chosen('All'), isTrue);
@@ -194,8 +194,8 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'Unlisted'));
     await tester.pumpAndSettle();
     expect(find.text('Nothing is unlisted right now.'), findsOneWidget);
-    expect(find.text('Show:'), findsOneWidget);
-    expect(find.text('Sort by:'), findsOneWidget);
+    expect(find.text('Show'), findsOneWidget);
+    expect(find.text('Sort By'), findsOneWidget);
   });
 
   testWidgets('sort chips reorder the Listings tab', (tester) async {
@@ -203,7 +203,7 @@ void main() {
     double left(String title) => tester.getTopLeft(find.text(title)).dx;
     double top(String title) => tester.getTopLeft(find.text(title)).dy;
 
-    expect(find.text('Sort by:'), findsOneWidget);
+    expect(find.text('Sort By'), findsOneWidget);
     expect(find.text('Newest'), findsOneWidget);
     expect(left('Item a'), lessThan(left('Item b')));
 

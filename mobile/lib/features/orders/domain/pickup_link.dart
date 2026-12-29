@@ -1,8 +1,7 @@
-// The pickup QR holds a link, so a phone camera opens savespoon.com/p/<code>,
-// which says what the code is for. Only the code is stored on the
+// The pickup QR holds a link, so a phone camera opens the order in SaveSpoon,
+// or savespoon.com/p/<code>, which says what the code is for, without it. Only the code is stored on the
 // order: changing this one line changes every QR shown from then on.
-// Android App Links for this link are planned for later
-// (docs/pickup-links.md).
+// Android opens it in the app through App Links (docs/pickup-links.md).
 const pickupLinkBase = 'https://savespoon.com/p/';
 
 const pickupCodeLength = 6;

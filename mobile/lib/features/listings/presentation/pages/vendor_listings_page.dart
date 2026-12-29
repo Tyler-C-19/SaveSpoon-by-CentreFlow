@@ -5,12 +5,20 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/chip_row.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../providers/listing_changes.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
 import '../widgets/add_listing_button.dart';
 import '../widgets/listing_card.dart';
+import '../widgets/listing_card_rows.dart';
+import '../../../vendor_orders/presentation/widgets/vendor_layout.dart';
+import 'relist_page.dart';
 
 enum ListingSort { newest, lowStock, pricing, popularity }
 
@@ -79,9 +87,7 @@ class VendorListingsPage extends StatefulWidget {
 }
 
 class _VendorListingsPageState extends State<VendorListingsPage>
-    with AutoRefresh {
-  static const double _cardHeight = 250;
-
+    with AutoRefresh, ReloadOnListingChanges {
   List<Listing>? _listings;
   String? _error;
   ListingSort _sort = ListingSort.newest;
@@ -114,25 +120,30 @@ class _VendorListingsPageState extends State<VendorListingsPage>
         });
       }
     } on ApiException catch (e) {
-      if (!mounted) return;
-      if (_listings == null) {
-        setState(() => _error = e.message);
-      } else if (!silent) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
+      _failed(e.message, silent: silent);
+    } catch (_) {
+      _failed(ServerMessages.unreadable, silent: silent);
     }
   }
 
-  Widget _scrollable(Widget child) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: Center(child: child),
-      ),
-    ),
-  );
+  void _failed(String message, {required bool silent}) {
+    if (!mounted) return;
+    if (_listings == null) {
+      setState(() => _error = message);
+    } else if (!silent) {
+      showFailureSnackBar(
+        context,
+        what: "Couldn't load your listings.",
+        reason: message,
+        onRetry: _load,
+      );
+    }
+  }
+
+  // Centred in the room left under the heading, above the nav bar, with a
+  // Try Again button that stays in view.
+  Widget _scrollable(Widget child) =>
+      SliverStateArea(padding: EdgeInsets.zero, child: child);
 
   Future<void> _addListing() async {
     final mine = _listings ?? const <Listing>[];
@@ -160,9 +171,7 @@ class _VendorListingsPageState extends State<VendorListingsPage>
   void _relisted(Listing listing) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text('${listing.title} is back on sale.')),
-      );
+      ..showSnackBar(SnackBar(content: Text(relistedMessage(listing))));
     _relistedIds.add(listing.id);
     _load(silent: true);
   }
@@ -192,48 +201,66 @@ class _VendorListingsPageState extends State<VendorListingsPage>
     if (!TickerMode.valuesOf(context).enabled) _relistedIds.clear();
   }
 
-  // One labelled, sideways-scrolling row of single-choice chips.
+  // One labelled group of single-choice chips on one line that scrolls
+  // sideways. The label sits at the left, or above the chips when it would
+  // take too much of the row.
   Widget _chipRow<T>(
     String label,
     List<(String, T)> options,
     T selected,
     ValueChanged<T> onChanged,
-  ) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
+  ) {
+    final style = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(color: AppColors.textMuted);
+    final heading = Text(label, style: style);
+    final chips = ChipRow(
+      key: ValueKey('listing-chips-$label'),
+      padding: EdgeInsets.zero,
       children: [
-        SizedBox(
-          width: 64,
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
         for (final (text, value) in options)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: ChoiceChip(
-              label: Text(text),
-              selected: selected == value,
-              onSelected: (_) => setState(() => onChanged(value)),
-            ),
+          ChoiceChip(
+            label: Text(text),
+            selected: selected == value,
+            onSelected: (_) => setState(() => onChanged(value)),
           ),
       ],
-    ),
-  );
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelWidth = [
+          for (final text in _chipLabels) textWidthOf(context, text, style),
+        ].reduce((a, b) => a > b ? a : b);
+        if (LargeText.isLarge(context) ||
+            labelWidth > constraints.maxWidth * 0.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [heading, chips],
+          );
+        }
+        return Row(
+          children: [
+            SizedBox(width: labelWidth + AppSpacing.sm, child: heading),
+            Expanded(child: chips),
+          ],
+        );
+      },
+    );
+  }
+
+  static const List<String> _chipLabels = ['Show', 'Sort By'];
 
   Widget _chips() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _chipRow<bool?>(
-        'Show:',
+        _chipLabels[0],
         const [('All', null), ('Listed', true), ('Unlisted', false)],
         _listedOnly,
         (value) => _listedOnly = value,
       ),
+      const SizedBox(height: AppSpacing.xs),
       _chipRow<ListingSort>(
-        'Sort by:',
+        _chipLabels[1],
         [for (final sort in ListingSort.values) (sort.label, sort)],
         _sort,
         (value) => _sort = value,
@@ -241,32 +268,26 @@ class _VendorListingsPageState extends State<VendorListingsPage>
     ],
   );
 
-  Widget _body(BuildContext context) {
+  Widget _bodySliver(BuildContext context) {
     if (_error != null) {
-      return _scrollable(LoadError(message: _error!, onRetry: _load));
+      return _scrollable(
+        LoadError(
+          title: "Couldn't load your listings",
+          message: _error!,
+          onRetry: _load,
+        ),
+      );
     }
     final loaded = _listings;
     if (loaded == null) {
-      return const Center(child: CircularProgressIndicator());
+      return _scrollable(const CircularProgressIndicator());
     }
     if (loaded.isEmpty) {
       return _scrollable(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.fastfood_outlined,
-              size: 56,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'No listings yet',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            const Text('Add your surplus food so customers can find it.'),
-          ],
+        const StateMessage(
+          icon: Icons.fastfood_outlined,
+          title: 'No listings yet',
+          message: 'Add your surplus food so customers can find it.',
         ),
       );
     }
@@ -287,61 +308,73 @@ class _VendorListingsPageState extends State<VendorListingsPage>
         ),
       );
     }
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
+    return SliverPadding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisExtent: _cardHeight,
-        mainAxisSpacing: AppSpacing.sm,
-        crossAxisSpacing: AppSpacing.sm,
-      ),
-      itemCount: listings.length,
-      itemBuilder: (context, index) => ListingCard(
-        listing: listings[index],
-        onTap: () => _openListing(listings[index]),
-        relisted: _relistedIds.contains(listings[index].id),
-        onRelist: () => _relistListing(listings[index]),
+      sliver: ListingCardRows(
+        listings: listings,
+        showBadges: false,
+        cardBuilder: (listing) => ListingCard(
+          key: ValueKey(listing.id),
+          listing: listing,
+          onTap: () => _openListing(listing),
+          relisted: _relistedIds.contains(listing.id),
+          onRelist: () => _relistListing(listing),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final headingStyle = Theme.of(context).textTheme.headlineSmall
+        ?.copyWith(fontWeight: FontWeight.w800);
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.lg,
-          AppSpacing.md,
-          0,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'All Listings',
-                    style: Theme.of(context).textTheme.headlineMedium,
+      child: ScrollEdgeFade(
+        // The tab shell fades the top.
+        start: false,
+        child: RefreshIndicator(
+          onRefresh: () => _load(silent: true),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // One line: the button drops to its icon when the
+                      // title needs the room.
+                      HeadingWithAction(
+                        title: 'All Listings',
+                        style: headingStyle,
+                        label: AddListingButton.label,
+                        button: AddListingButton(onPressed: _addListing),
+                        iconButton: AddListingButton(
+                          onPressed: _addListing,
+                          iconOnly: true,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      if (_listings?.isNotEmpty ?? false) ...[
+                        _chips(),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
+                    ],
                   ),
                 ),
-                AddListingButton(onPressed: _addListing),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            if (_listings?.isNotEmpty ?? false) ...[
-              _chips(),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => _load(silent: true),
-                child: _body(context),
               ),
-            ),
-          ],
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                sliver: _bodySliver(context),
+              ),
+            ],
+          ),
         ),
       ),
     );

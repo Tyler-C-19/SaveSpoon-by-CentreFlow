@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../data/profile_repository.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
+import 'dialog_body.dart';
 
 // Warns that a new pickup location also applies to every listing.
 Future<bool> confirmLocationChange(BuildContext context) async {
@@ -11,8 +15,11 @@ Future<bool> confirmLocationChange(BuildContext context) async {
     count = (await context.read<ProfileRepository>().summary()).listingCount;
   } on ApiException catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't check your listings.",
+        reason: e.message,
+      );
     }
     return false;
   }
@@ -22,21 +29,26 @@ Future<bool> confirmLocationChange(BuildContext context) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Change pickup location?'),
-      content: Text(
-        'This changes the pickup location on all $count of your '
-        'listing${count == 1 ? '' : 's'}.',
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: const DialogTitle('Change Pickup Location?'),
+      content: DialogBody(
+        child: Text(
+          'This changes the pickup location on all $count of your '
+          'listing${count == 1 ? '' : 's'}.',
+        ),
       ),
-      actions: [
-        TextButton(
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: const Text('Cancel', textAlign: TextAlign.center),
         ),
-        TextButton(
+        primary: FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Change Location'),
+          child: const Text('Change Location', textAlign: TextAlign.center),
         ),
-      ],
+      ),
     ),
   );
   return confirmed ?? false;

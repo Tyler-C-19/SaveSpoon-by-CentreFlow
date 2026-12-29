@@ -8,12 +8,14 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/widgets/scroll_edge_fade.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/data/recent_searches.dart';
 import 'package:savespoon/features/listings/data/saved_filters.dart';
 import 'package:savespoon/features/listings/presentation/pages/search_page.dart';
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
+import 'package:savespoon/features/orders/presentation/widgets/list_change.dart';
 import 'package:savespoon/features/listings/presentation/widgets/category_picker.dart';
 import 'package:savespoon/features/listings/presentation/widgets/search_result_row.dart';
 
@@ -78,6 +80,7 @@ class _Server {
   Completer<void>? hold;
   bool hasMore = false;
   final List<Uri> searches = [];
+  final List<Uri> maps = [];
 
   Future<http.Response> handle(http.Request request) async {
     if (request.url.path.endsWith('/running-out')) {
@@ -85,6 +88,10 @@ class _Server {
     }
     if (request.url.path.endsWith('/vendor')) {
       return jsonResponse({'error': 'Not used here'}, 404);
+    }
+    if (request.url.path == '/api/listings/map') {
+      maps.add(request.url);
+      return jsonResponse({'stalls': []});
     }
     searches.add(request.url);
     await hold?.future;
@@ -162,8 +169,11 @@ void main() {
     await _pump(tester, server, store: _MemoryStore(['nasi']));
 
     expect(find.text('Search for Surplus Food'), findsOneWidget);
-    expect(find.text('Find meals by item, vendor or category'), findsOneWidget);
-    expect(find.text('Search by food or vendor'), findsOneWidget);
+    expect(
+      find.text('Find meals by item or stall, or say what you want'),
+      findsOneWidget,
+    );
+    expect(find.text('Search by food or stall'), findsOneWidget);
     expect(find.text('Browse by Category'), findsOneWidget);
     expect(find.text('Recent Searches'), findsOneWidget);
     expect(
@@ -186,9 +196,16 @@ void main() {
 
     final list = find.ancestor(
       of: find.byKey(const ValueKey('category-Rice')),
-      matching: find.byType(ListView),
+      matching: find.byType(SingleChildScrollView),
     );
-    expect(tester.widget<ListView>(list).scrollDirection, Axis.horizontal);
+    expect(
+      tester.widget<SingleChildScrollView>(list.first).scrollDirection,
+      Axis.horizontal,
+    );
+    expect(
+      find.ancestor(of: list.first, matching: find.byType(ScrollEdgeFade)),
+      findsOneWidget,
+    );
     final circle = tester.widget<Container>(
       find
           .ancestor(
@@ -222,10 +239,45 @@ void main() {
     });
     expect(find.byType(SearchResultRow), findsOneWidget);
     expect(find.byKey(const ValueKey('active-filter-category-Rice')), findsOne);
-    expect(find.text('Newest'), findsOneWidget);
+    expect(find.text('For You'), findsOneWidget);
     expect(_box, findsOneWidget);
     expect(store.saved, isEmpty);
   });
+
+  for (final (width, scale) in const [
+    (320.0, 1.0),
+    (360.0, 0.9),
+    (360.0, 1.0),
+    (384.0, 1.0),
+    (411.0, 1.3),
+    (360.0, 1.5),
+  ]) {
+    testWidgets('the search box keeps the keyboard as typing starts and the '
+        'box empties at $width x$scale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, _Server(), size: Size(width, 900));
+      final editable = find.descendant(
+        of: _box,
+        matching: find.byType(EditableText),
+      );
+      await tester.tap(_box);
+      await tester.pump();
+      final before = tester.state<EditableTextState>(editable);
+      expect(before.widget.focusNode.hasFocus, isTrue);
+
+      await tester.enterText(_box, 'n');
+      await tester.pump();
+      expect(tester.state<EditableTextState>(editable), same(before));
+      expect(before.widget.focusNode.hasFocus, isTrue);
+
+      await tester.enterText(_box, '');
+      await tester.pump();
+      expect(tester.state<EditableTextState>(editable), same(before));
+      expect(before.widget.focusNode.hasFocus, isTrue);
+      await tester.pumpAndSettle();
+    });
+  }
 
   testWidgets('typing searches after the pause and shows rows', (tester) async {
     final server = _Server(results: [_listing(title: 'Nasi Lemak')]);
@@ -340,7 +392,8 @@ void main() {
     );
   });
 
-  testWidgets('every row is the same size on a narrow phone', (tester) async {
+  testWidgets('rows grow to fit long names and pickup lines on a narrow '
+      'phone', (tester) async {
     await _pump(
       tester,
       _Server(
@@ -363,7 +416,20 @@ void main() {
       for (final id in ['a', 'b', 'c'])
         tester.getSize(find.byKey(ValueKey('search-result-$id'))),
     ];
-    expect(sizes.toSet().length, 1, reason: '$sizes');
+    // The photo fills the row's height beside the words.
+    for (final id in ['a', 'b', 'c']) {
+      final photo = tester.getSize(
+        find
+            .descendant(
+              of: find.byKey(ValueKey('search-result-$id')),
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      final row = tester.getSize(find.byKey(ValueKey('search-result-$id')));
+      expect(row.height - photo.height, lessThan(20));
+    }
+    expect(sizes[1].height, greaterThan(sizes[0].height));
     expect(tester.takeException(), isNull);
   });
 
@@ -517,7 +583,7 @@ void main() {
     await _type(tester, 'zzz');
 
     expect(find.text("No results for 'zzz'"), findsOneWidget);
-    expect(find.text('Other Vendors You Might Like'), findsNothing);
+    expect(find.text('Other Stalls You Might Like'), findsNothing);
   });
 
   testWidgets('closed or sold-out results are never shown', (tester) async {
@@ -544,8 +610,10 @@ void main() {
     await _type(tester, 'nasi');
     expect(find.text('Server is down'), findsOneWidget);
 
+    expect(find.text("Couldn't search right now"), findsOneWidget);
+
     server.fail = false;
-    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Try Again'));
     await tester.pumpAndSettle();
 
     expect(find.text('Server is down'), findsNothing);
@@ -562,12 +630,12 @@ void main() {
     );
     await _type(tester, 'pak din');
 
-    expect(find.text('Other Vendors You Might Like'), findsOneWidget);
+    expect(find.text('Other Stalls You Might Like'), findsOneWidget);
     expect(find.text('Nasi Goreng Kampung'), findsOneWidget);
     expect(find.byType(SearchResultRow), findsNWidgets(2));
     expect(
       tester.getTopLeft(find.text('Nasi Campur Set')).dy,
-      lessThan(tester.getTopLeft(find.text('Other Vendors You Might Like')).dy),
+      lessThan(tester.getTopLeft(find.text('Other Stalls You Might Like')).dy),
     );
   });
 
@@ -607,6 +675,101 @@ void main() {
     expect(find.text('Just added'), findsOneWidget);
   });
 
+  testWidgets('a result gone on return folds away before it is removed', (
+    tester,
+  ) async {
+    final server = _Server(
+      results: [
+        _listing(id: 'abc', title: 'Removed'),
+        _listing(id: 'def', title: 'Staying'),
+      ],
+    );
+    final router = await _pump(tester, server);
+    await _type(tester, 'mee');
+
+    await tester.tap(find.byKey(const ValueKey('search-result-abc')));
+    await tester.pumpAndSettle();
+    server.results = [_listing(id: 'def', title: 'Staying')];
+    router.pop();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Removed'), findsOneWidget);
+    final folding = tester.widget<ListChange>(
+      find.ancestor(
+        of: find.text('Removed'),
+        matching: find.byType(ListChange),
+      ),
+    );
+    expect(folding.leaving, isTrue);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Removed'), findsNothing);
+    expect(find.text('Staying'), findsOneWidget);
+  });
+
+  testWidgets('a listing change folds a gone result away and grows a new one', (
+    tester,
+  ) async {
+    final server = _Server(
+      results: [
+        _listing(id: 'abc', title: 'Removed'),
+        _listing(id: 'def', title: 'Staying'),
+      ],
+    );
+    await _pump(tester, server);
+    await _type(tester, 'mee');
+
+    server.results = [
+      _listing(id: 'def', title: 'Staying'),
+      _listing(id: 'ghi', title: 'Restored'),
+    ];
+    tester
+        .element(find.byType(SearchPage))
+        .read<ListingChanges>()
+        .markChanged();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Removed'), findsOneWidget);
+    expect(find.text('Restored'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Removed'), findsNothing);
+    expect(find.text('Restored'), findsOneWidget);
+  });
+
+  testWidgets('the only result folding away eases the message in, and it '
+      'folds away again when the result comes back', (tester) async {
+    final server = _Server(
+      results: [_listing(id: 'abc', title: 'Mee Rebus')],
+    );
+    await _pump(tester, server);
+    await _type(tester, 'mee');
+    final changes = tester
+        .element(find.byType(SearchPage))
+        .read<ListingChanges>();
+
+    server.results = [];
+    changes.markChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('Mee Rebus'), findsNothing);
+    expect(find.text("No results for 'mee'"), findsOneWidget);
+
+    server.results = [_listing(id: 'abc', title: 'Mee Rebus')];
+    changes.markChanged();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Mee Rebus'), findsOneWidget);
+    expect(find.text("No results for 'mee'"), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text("No results for 'mee'"), findsNothing);
+    expect(find.text('Mee Rebus'), findsOneWidget);
+  });
+
   testWidgets('pull to refresh searches again', (tester) async {
     final server = _Server(results: [_listing(title: 'Before')]);
     await _pump(tester, server);
@@ -640,11 +803,15 @@ void main() {
     expect(find.text('Page two item'), findsOneWidget);
   });
 
-  testWidgets('the box stops at 50 characters', (tester) async {
-    await _pump(tester, _Server());
-    await tester.enterText(_box, 'a' * 60);
+  testWidgets('the box stops at 100 characters and searches the first 50', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    await _type(tester, 'a' * 120);
 
-    expect(tester.widget<TextField>(_box).controller!.text.length, 50);
+    expect(tester.widget<TextField>(_box).controller!.text.length, 100);
+    expect(server.searches.last.queryParameters['q'], 'a' * 50);
   });
 
   test('recent searches keep the newest 6 without repeats', () {

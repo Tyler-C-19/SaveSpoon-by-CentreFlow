@@ -10,7 +10,7 @@ test('search samples are valid listings spread across all three stalls', () => {
   const stalls = ids.map((id) => ({ _id: id, location: { type: 'Point', coordinates: [103.6, 1.5] } }));
   const samples = sampleSearchListings(stalls);
 
-  assert.equal(samples.length, 9);
+  assert.equal(samples.length, 13);
   assert.deepEqual([...new Set(samples.map((item) => item.vendor))], ids);
   for (const sample of samples) {
     const listing = new Listing({ ...sample, pickupStart: new Date(), pickupEnd: new Date(Date.now() + 3600000) });

@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../listings/presentation/widgets/icon_text_field.dart';
 import '../../data/vendor_repository.dart';
 import '../../domain/geo_point.dart';
 import '../../domain/vendor_validators.dart';
@@ -129,10 +129,14 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppTextField(
+        // A long address wraps onto more lines rather than hide its end.
+        IconTextField(
           label: 'Pickup address',
           icon: Icons.place_outlined,
           controller: widget.controller,
+          keyboardType: TextInputType.streetAddress,
+          minLines: 1,
+          maxLines: 3,
           validator: VendorValidators.address,
         ),
         if (_suggestions.isNotEmpty) ...[

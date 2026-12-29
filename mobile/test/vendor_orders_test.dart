@@ -13,6 +13,7 @@ import 'package:savespoon/features/notifications/data/notification_repository.da
 import 'package:savespoon/features/notifications/data/push_platform.dart';
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
+import 'package:savespoon/features/vendor_orders/data/vendor_order_repository.dart';
 import 'package:savespoon/features/vendor_orders/domain/order_group.dart';
 import 'package:savespoon/features/vendor_orders/domain/vendor_order.dart';
 import 'package:savespoon/features/vendor_orders/presentation/pages/vendor_orders_page.dart';
@@ -59,11 +60,16 @@ class _Server {
   // What a cancel returns; one cancelled order unless a test says otherwise.
   List<Map<String, dynamic>>? cancelled;
   bool fail;
+  // Confirm All can't reach the server, as when the phone is offline.
+  bool offline = false;
   final List<http.Request> requests = [];
 
   http.Response respond(http.Request request) {
     requests.add(request);
     final path = request.url.path;
+    if (offline && path.endsWith('/confirm-all')) {
+      throw http.ClientException('offline');
+    }
     if (fail && path == '/api/orders/vendor') {
       return jsonResponse({'error': 'Server is busy.'}, 500);
     }
@@ -247,7 +253,7 @@ void main() {
     );
     expect(inCard('Quantity: 2'), findsOneWidget);
     expect(inCard('Pending'), findsOneWidget);
-    expect(inCard('RM 9.00'), findsOneWidget);
+    expect(inCard('RM\u00A09.00'), findsOneWidget);
     expect(inCard('Confirm'), findsOneWidget);
     expect(inCard('Cancel'), findsOneWidget);
     expect(
@@ -262,7 +268,8 @@ void main() {
     final cardBox = tester.getRect(card);
     for (final key in ['vendor-order-confirm', 'vendor-order-cancel']) {
       final button = tester.getRect(find.byKey(ValueKey(key)));
-      expect(button.height, lessThanOrEqualTo(40), reason: key);
+      // Drawn small, with a 48 dp tap area around it.
+      expect(button.height, 48, reason: key);
       expect(button.width, lessThan(cardBox.width / 2), reason: key);
     }
     expect(
@@ -548,7 +555,7 @@ void main() {
     );
     expect(inCard('1 x Mee Goreng'), findsOneWidget);
     expect(inCard('1 x Roti Jala'), findsOneWidget);
-    expect(inCard('RM 5.50'), findsOneWidget);
+    expect(inCard('RM\u00A05.50'), findsOneWidget);
     expect(inCard('Confirm All (2)'), findsOneWidget);
     expect(inCard('Cancel All'), findsOneWidget);
 
@@ -580,7 +587,7 @@ void main() {
 
     await tester.tap(find.text('Cancel All'));
     await tester.pumpAndSettle();
-    expect(find.text('Cancel these orders?'), findsOneWidget);
+    expect(find.text('Cancel These Orders?'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('vendor-cancel-reason')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stall Closing Early').last);
@@ -699,7 +706,7 @@ void main() {
   });
 
   testWidgets(
-    'Keep Orders and Cancel 3 Orders share one line, even at 320 px',
+    'Keep Orders and Cancel 3 Orders: each its own full-width row, centred',
     (tester) async {
       final checkout = groupJson([
         vendorOrderJson(id: 'a1', item: 'Mee Goreng', quantity: 1, total: 3.5),
@@ -722,15 +729,34 @@ void main() {
       );
       expect(find.text('Keep Orders'), findsOneWidget);
       expect(find.text('Cancel 3 Orders'), findsOneWidget);
-      expect(keep.center.dy, closeTo(cancel.center.dy, 1));
-      expect(keep.right, lessThanOrEqualTo(cancel.left));
-      // Always the same size, with text the same size.
-      expect(keep.width, closeTo(cancel.width, 0.5));
-      expect(keep.height, closeTo(cancel.height, 0.5));
-      expect(
-        tester.getSize(find.text('Keep Orders')).height,
-        closeTo(tester.getSize(find.text('Cancel 3 Orders')).height, 0.5),
+      // Cancel on top, Keep under it, each filling the dialog's width with
+      // its label centred.
+      expect(keep.top, greaterThanOrEqualTo(cancel.bottom - 0.5));
+      expect((keep.left - cancel.left).abs(), lessThan(1));
+      expect((keep.width - cancel.width).abs(), lessThan(1));
+      final dialog = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Material),
+            )
+            .first,
       );
+      expect(keep.width, greaterThan(dialog.width * 0.7));
+      for (final label in ['Keep Orders', 'Cancel 3 Orders']) {
+        final text = tester.getRect(find.text(label));
+        final button = label == 'Keep Orders' ? keep : cancel;
+        expect((text.center.dx - button.center.dx).abs(), lessThan(1));
+      }
+      final cancelButton = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('vendor-cancel-confirm')),
+      );
+      expect(
+        cancelButton.style?.backgroundColor?.resolve({}),
+        Theme.of(tester.element(find.byType(AlertDialog))).colorScheme.error,
+      );
+      expect(keep.height, greaterThanOrEqualTo(48));
+      expect(cancel.height, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     },
   );
@@ -816,9 +842,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Show Orders For'), findsOneWidget);
     expect(find.text('Kuih Box'), findsOneWidget);
+    // An "All Items" row first, ticked while every item is shown.
+    final all = find.byKey(const ValueKey('vendor-order-item-option-all'));
+    expect(all, findsOneWidget);
+    expect(
+      find.descendant(of: all, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Nasi Lemak').last);
     await tester.pumpAndSettle();
     expect(picked, [('l1', 'Nasi Lemak')]);
+  });
+
+  testWidgets('Confirm All offline says so and offers Try Again', (
+    tester,
+  ) async {
+    final server = _Server(groups: [_single()])..offline = true;
+    await _open(tester, server);
+    await tester.tap(find.text('Confirm All (1)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("You're offline"), findsOneWidget);
+    final retry = find.byTooltip('Try Again');
+    expect(retry, findsOneWidget);
+
+    server.offline = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('1 order confirmed.'), findsOneWidget);
   });
 
   testWidgets('confirming one order tells the stall and reloads', (
@@ -847,10 +897,10 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('vendor-order-cancel')));
       await tester.pumpAndSettle();
-      expect(find.text('Cancel this order?'), findsOneWidget);
+      expect(find.text('Cancel This Order?'), findsOneWidget);
       expect(find.textContaining('Aisyah is told the reason.'), findsOneWidget);
       final confirmButton = find.byKey(const ValueKey('vendor-cancel-confirm'));
-      expect(tester.widget<TextButton>(confirmButton).onPressed, isNull);
+      expect(tester.widget<FilledButton>(confirmButton).onPressed, isNull);
       expect(
         find.byKey(const ValueKey('vendor-cancel-same-item')),
         findsNothing,
@@ -899,7 +949,7 @@ void main() {
   });
 
   testWidgets(
-    'Confirm All confirms everything waiting, then stays, greyed out',
+    'Confirm All confirms everything waiting, then its line closes up',
     (tester) async {
       final server = _Server(groups: [_single()]);
       await _open(tester, server);
@@ -910,11 +960,9 @@ void main() {
       expect(server.posts, ['/api/orders/vendor/confirm-all']);
       expect(find.text('1 order confirmed.'), findsOneWidget);
       expect(find.text('Nothing yet'), findsOneWidget);
-      // The button keeps its place, so the card never changes size.
-      final button = find.byKey(const ValueKey('confirm-all-pending'));
-      expect(button, findsOneWidget);
-      expect(tester.widget<FilledButton>(button).onPressed, isNull);
-      expect(find.text('Confirm All'), findsOneWidget);
+      // With nothing left to cancel or confirm, the buttons go.
+      expect(find.byKey(const ValueKey('confirm-all-pending')), findsNothing);
+      expect(find.byKey(const ValueKey('cancel-all-today')), findsNothing);
     },
   );
 
@@ -1045,7 +1093,7 @@ void main() {
       (r) => r.url.path.endsWith('/summary'),
     );
     expect(summary.url.queryParameters['listing'], 'l1');
-    await tester.tap(find.byTooltip('Show all items'));
+    await tester.tap(find.byTooltip('Show All Items'));
     // The page switches once the tap has finished, so no red error screen.
     await tester.pump();
     expect(cleared, 1);
@@ -1063,8 +1111,13 @@ void main() {
   ) async {
     final server = _Server(fail: true);
     await _open(tester, server);
+    expect(find.text("Couldn't load your orders"), findsOneWidget);
     expect(find.text('Server is busy.'), findsOneWidget);
     expect(find.text('Try Again'), findsOneWidget);
+    expect(
+      tester.getSize(find.widgetWithText(FilledButton, 'Try Again')).height,
+      greaterThanOrEqualTo(48),
+    );
 
     server
       ..fail = false
@@ -1143,7 +1196,7 @@ void main() {
         .opacity
         .value;
 
-    testWidgets('the empty message fades out before the first order fades in', (
+    testWidgets('the empty message closes up as the first order opens', (
       tester,
     ) async {
       final (server, pushes) = await watching(tester, []);
@@ -1152,24 +1205,23 @@ void main() {
       server.groups = [_single()];
       pushes.add(const PushMessage(data: {'type': 'new_order'}));
       await settleReload(tester);
-      await tester.pump(TodaySummaryCard.change * 0.3);
+      await tester.pump(SizeFadeSwitcher.standard * 0.5);
       final card = find.byKey(const ValueKey('vendor-order-o1'));
       final list = find.byKey(const ValueKey('vendor-orders-list'));
       final empty = find.text('No upcoming orders');
-      double listOpacity() => tester
-          .widget<FadeTransition>(
+      double sizeOf(Finder finder) => tester
+          .widget<SizeTransition>(
             find
-                .ancestor(of: list, matching: find.byType(FadeTransition))
+                .ancestor(of: finder, matching: find.byType(SizeTransition))
                 .first,
           )
-          .opacity
+          .sizeFactor
           .value;
       expect(card, findsOneWidget);
+      // Each animates its own height: one closing, one opening.
+      expect(sizeOf(empty), inExclusiveRange(0, 1));
+      expect(sizeOf(list), inExclusiveRange(0, 1));
       expect(opacityOf(tester, empty), inExclusiveRange(0, 1));
-      expect(listOpacity(), 0, reason: 'not over the fading message');
-      await tester.pump(TodaySummaryCard.change * 0.4);
-      expect(opacityOf(tester, empty), 0);
-      expect(listOpacity(), greaterThan(0));
       await tester.pumpAndSettle();
       expect(find.text('No upcoming orders'), findsNothing);
       expect(opacityOf(tester, card), 1);
@@ -1409,10 +1461,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // The summary has one fixed layout, so it never grows, shrinks or moves
-  // the orders, from no orders to many and back. Only the numbers roll.
+  // While there are orders the summary keeps one layout, so it never grows,
+  // shrinks or moves the orders. Only the numbers roll. With none left, the
+  // Cancel All / Confirm All line closes up.
   testWidgets('the summary keeps one size whatever it says', (tester) async {
-    var summary = const TodaySummary(toCollect: 0, value: 0, pending: 0);
+    var summary = const TodaySummary(toCollect: 1, value: 1, pending: 1);
     late StateSetter update;
     await tester.pumpWidget(
       MaterialApp(
@@ -1437,7 +1490,7 @@ void main() {
     final card = find.byKey(const ValueKey('today-summary'));
     final size = tester.getSize(card);
     expect(find.text('Nothing yet'), findsOneWidget);
-    expect(find.text('Confirm All'), findsOneWidget);
+    expect(find.text('Confirm All (1)'), findsOneWidget);
 
     for (final next in const [
       TodaySummary(
@@ -1458,7 +1511,6 @@ void main() {
         ],
       ),
       TodaySummary(toCollect: 3, value: 12, pending: 0),
-      TodaySummary(toCollect: 0, value: 0, pending: 0),
     ]) {
       update(() => summary = next);
       // Never a different size, not even mid-change.
@@ -1469,6 +1521,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(card), size);
     }
+    update(
+      () => summary = const TodaySummary(toCollect: 0, value: 0, pending: 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cancel-all-today')), findsNothing);
+    expect(tester.getSize(card).height, lessThan(size.height));
     expect(tester.takeException(), isNull);
   });
 
@@ -1616,11 +1674,11 @@ void main() {
     expect(find.text('Cancel All (2)'), findsOneWidget);
     await tester.tap(find.text('Cancel All (2)'));
     await tester.pumpAndSettle();
-    expect(find.text("Cancel all 2 of today's orders?"), findsOneWidget);
+    expect(find.text("Cancel All 2 of Today's Orders?"), findsOneWidget);
     expect(find.text('3 x Nasi Lemak'), findsOneWidget);
     expect(find.textContaining('Every customer is told'), findsOneWidget);
     final confirm = find.byKey(const ValueKey('vendor-cancel-confirm'));
-    expect(tester.widget<TextButton>(confirm).onPressed, isNull);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
 
     // Keeping them sends nothing.
     await tester.tap(find.byKey(const ValueKey('vendor-cancel-keep')));
@@ -1642,14 +1700,10 @@ void main() {
     );
     expect(jsonDecode(all.body), {'reason': 'closing_early'});
     expect(find.text('2 orders of Nasi Lemak cancelled.'), findsOneWidget);
-    // Nothing left today: both buttons stay, greyed out.
+    // Nothing left today: the buttons go.
     for (final key in ['cancel-all-today', 'confirm-all-pending']) {
-      final button = tester.widget<ButtonStyleButton>(
-        find.byKey(ValueKey(key)),
-      );
-      expect(button.onPressed, isNull, reason: key);
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
     }
-    expect(find.text('Cancel All'), findsOneWidget);
   });
 
   testWidgets('Cancel All on one item sends that item', (tester) async {
@@ -1854,9 +1908,9 @@ void main() {
         )
         .textSpan!
         .toPlainText(includePlaceholders: false);
-    expect(times('Kuih Lapis'), 'from 12:30 PM');
-    expect(times('Teh Tarik'), 'at 1:30 PM');
-    expect(times('Mee Goreng'), '1 from 12:00 PM · 1 at 1:30 PM');
+    expect(times('Kuih Lapis'), 'from 12:30\u00A0PM');
+    expect(times('Teh Tarik'), 'at 1:30\u00A0PM');
+    expect(times('Mee Goreng'), '1 from 12:00\u00A0PM · 1 at 1:30\u00A0PM');
     // A walking icon marks each arrival time, and only those.
     Finder walk(String item) => find.descendant(
       of: find.byKey(ValueKey('to-prepare-times-$item')),
@@ -2298,16 +2352,13 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.text('Kuih Lapis'), findsOneWidget);
-    expect(find.text('from 12:30 PM'), findsOneWidget);
+    expect(find.text('from 12:30\u00A0PM'), findsOneWidget);
   });
 
   // After cancelling one item on a bundle's Order Details and going back,
-  // the card must fade rather than switch in one frame. Coming back from a
-  // page on top also counts as the tab coming back into view, and that
-  // reload (which shows changes at once) must not win over the animated
-  // one. Coming back from the tab's own Order Details reloads once, animated,
-  // since the vendor watches the card change.
-  testWidgets('back from Order Details, a cancelled item fades the bundle', (
+  // the card is already in its new layout: the tab reloaded quietly while
+  // the details were open, and coming back doesn't reload over it.
+  testWidgets('back from Order Details, the card is already up to date', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1800);
@@ -2329,11 +2380,12 @@ void main() {
                   builder: (context) => Scaffold(
                     body: TextButton(
                       // The vendor cancels the Teh Tarik on Order Details.
-                      onPressed: () {
+                      onPressed: () async {
                         server.groups = [leftAlone()];
-                        Navigator.of(context).pop();
+                        await VendorOrderRepository(api)
+                            .cancel('o2', reason: VendorCancelReason.soldOut);
                       },
-                      child: const Text('cancel one and go back'),
+                      child: const Text('cancel one'),
                     ),
                   ),
                 ),
@@ -2347,22 +2399,35 @@ void main() {
     final card = find.byKey(const ValueKey('vendor-order-c1'));
     await tester.tap(_title('Nasi Lemak & 1 more'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('cancel one and go back'));
+    await tester.tap(find.text('cancel one'));
+    await tester.pumpAndSettle();
+    final listLoads = server.requests
+        .where((request) => request.url.path == '/api/orders/vendor')
+        .length;
 
-    var crossing = false;
-    for (var i = 0; i < 90 && !crossing; i++) {
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 16));
       if (card.evaluate().isEmpty) continue;
       final titles = find.descendant(
         of: card,
         matching: find.byKey(const ValueKey('vendor-order-title')),
       );
-      if (titles.evaluate().length == 2) crossing = true;
+      expect(titles, findsOneWidget, reason: 'no cross-fade on return');
+      expect(
+        find.descendant(of: card, matching: find.text('Nasi Lemak')),
+        findsOneWidget,
+      );
     }
-    expect(crossing, isTrue, reason: 'the two layouts cross-fade');
     await tester.pumpAndSettle();
-    expect(find.text('Nasi Lemak'), findsOneWidget);
     expect(_title('Nasi Lemak & 1 more'), findsNothing);
+    expect(
+      server.requests
+          .where((request) => request.url.path == '/api/orders/vendor')
+          .length,
+      listLoads,
+      reason: 'the quiet reload is kept',
+    );
     expect(tester.takeException(), isNull);
   });
 }

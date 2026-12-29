@@ -40,7 +40,7 @@ void main() {
     expect(find.byKey(const ValueKey('order-cancelled-mark')), findsOneWidget);
     expect(find.text('Order Cancelled'), findsOneWidget);
     expect(
-      find.text('No payment was taken, as this order was pay at pickup.'),
+      find.text('No payment was taken, as you chose Pay at Pickup.'),
       findsOneWidget,
     );
     expect(find.text('2 x Nasi Lemak'), findsOneWidget);
@@ -62,7 +62,7 @@ void main() {
 
     expect(find.text('Orders Cancelled'), findsOneWidget);
     expect(
-      find.textContaining('these orders were pay at pickup'),
+      find.textContaining('as you chose Pay at Pickup'),
       findsOneWidget,
     );
     expect(find.text('2 x Nasi Lemak'), findsOneWidget);

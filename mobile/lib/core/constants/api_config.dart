@@ -12,8 +12,7 @@ abstract final class ApiConfig {
 
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue:
-        '787774110113-di4nmv9tmpplmdt87efoqamk23515vab.apps.googleusercontent.com',
+    defaultValue: '787774110113-di4nmv9tmpplmdt87efoqamk23515vab.apps.googleusercontent.com',
   );
 
   // The free hosted server can take up to a minute to start after sleeping.
@@ -21,7 +20,7 @@ abstract final class ApiConfig {
 
   static const Duration slowAfter = Duration(seconds: 6);
 
-  static const Duration longWaitAfter = Duration(seconds: 15);
+  static const Duration longWaitAfter = Duration(seconds: 8);
 
   // Render sleeps after 15 minutes without a request.
   static const Duration idleAfter = Duration(minutes: 14);

@@ -83,7 +83,11 @@ void main() {
       api.get('/api/x'),
       throwsA(
         isA<ApiException>()
-            .having((e) => e.message, 'message', 'Cannot reach the server.')
+            .having(
+              (e) => e.message,
+              'message',
+              "You're offline or the server can't be reached.",
+            )
             .having((e) => e.statusCode, 'statusCode', isNull),
       ),
     );
@@ -104,10 +108,10 @@ void main() {
     );
   });
 
-  test('waits up to 75 seconds; waking after 6, slow after 15', () {
+  test('waits up to 75 seconds; waking after 6, slow after 8', () {
     expect(ApiConfig.requestTimeout, const Duration(seconds: 75));
     expect(ApiConfig.slowAfter, const Duration(seconds: 6));
-    expect(ApiConfig.longWaitAfter, const Duration(seconds: 15));
+    expect(ApiConfig.longWaitAfter, const Duration(seconds: 8));
     expect(ApiConfig.idleAfter, const Duration(minutes: 14));
     final api = ApiClient(
       client: MockClient((_) async => http.Response('{}', 200)),
@@ -308,9 +312,40 @@ void main() {
   test('server-down messages are listed for the plug icon', () {
     expect(ServerMessages.all, {
       'The server took too long to respond.',
-      'Cannot reach the server.',
+      "You're offline or the server can't be reached.",
       'The server is unavailable right now. Try again in a minute.',
+      "The server's reply couldn't be read. Try again in a moment.",
     });
+  });
+
+  test(
+    'an empty or unreadable reply to a GET is an error, not a crash',
+    () async {
+      for (final body in ['', '{"listings": [']) {
+        final api = ApiClient(
+          baseUrl: 'http://test',
+          client: MockClient((_) async => http.Response(body, 200)),
+        );
+        await expectLater(
+          api.get('/api/listings'),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.message,
+              'message',
+              ServerMessages.unreadable,
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('an empty reply to a POST or DELETE is still fine', () async {
+    final api = ApiClient(
+      baseUrl: 'http://test',
+      client: MockClient((_) async => http.Response('', 200)),
+    );
+    expect(await api.delete('/api/notifications'), isNull);
   });
 
   group('after a timeout', () {
@@ -354,6 +389,26 @@ void main() {
       answers.last.complete(http.Response('{}', 200));
       await second;
     });
+
+    test(
+      'a reply to a request sent before the timeout keeps it hidden',
+      () async {
+        final first = api.get('/api/a');
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        final older = api.get('/api/b');
+        await expectLater(first, throwsA(isA<ApiException>()));
+
+        final newer = api.get('/api/c');
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        answers[1].complete(http.Response('{}', 200));
+        await older;
+        expect(api.serverWait.value, ServerWait.none);
+
+        answers.last.complete(http.Response('{}', 200));
+        await newer;
+        expect(api.serverWait.value, ServerWait.none);
+      },
+    );
 
     test('new slow requests show no banner until the server answers', () async {
       await expectLater(api.get('/api/a'), throwsA(isA<ApiException>()));

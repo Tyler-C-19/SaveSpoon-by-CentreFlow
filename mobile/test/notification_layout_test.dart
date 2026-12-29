@@ -11,6 +11,7 @@ import 'package:savespoon/features/notifications/domain/app_notification.dart';
 import 'package:savespoon/features/notifications/presentation/pages/notification_settings_page.dart';
 import 'package:savespoon/features/notifications/presentation/pages/notifications_page.dart';
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
+import 'package:savespoon/features/notifications/presentation/widgets/account_notice_sheet.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_bell.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_settings_section.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
@@ -42,7 +43,7 @@ class _OffPush extends NoPush {
 }
 
 const _widths = [320.0, 360.0, 411.0];
-const _sizes = [1.0, 1.3, 2.0];
+const _sizes = [1.0, 1.3, 1.5, 2.0];
 
 const _longTitle = 'Item Details Changed For Your Order Today';
 const _longBody =
@@ -118,6 +119,35 @@ NotificationsController _controllerWith(PushPlatform push) {
 }
 
 void main() {
+  for (final (body, gavel) in [
+    ('Reason: Repeated no-shows. You can place orders until then.', true),
+    ('You can place orders on SaveSpoon again.', false),
+  ]) {
+    testWidgets('an account notice ${gavel ? 'with' : 'without'} a reason '
+        '${gavel ? 'has' : 'has no'} warning icon', (tester) async {
+      await _pumpAt(
+        tester,
+        Scaffold(
+          body: AccountNoticeSheet(
+            notice: AppNotification(
+              id: 'n1',
+              type: NotificationType.accountNotice,
+              title: 'Your account',
+              body: body,
+              createdAt: DateTime(2026, 11, 20, 12),
+            ),
+          ),
+        ),
+        width: 360,
+        scale: 1,
+      );
+      expect(
+        find.byIcon(Icons.gavel_rounded),
+        gavel ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   for (final width in _widths) {
     for (final scale in _sizes) {
       final size = 'width $width, text x$scale';
@@ -182,7 +212,7 @@ void main() {
             controller: controller,
           );
           expect(tester.takeException(), isNull, reason: 'page, $size');
-          expect(find.text('Save Changes'), findsNothing);
+          expect(find.text('Save Changes'), findsOneWidget);
           controller.dispose();
 
           final on = _controllerWith(const NoPush());
@@ -212,6 +242,34 @@ void main() {
           );
           expect(tester.takeException(), isNull, reason: 'switches, $size');
           expect(find.text('Save Changes'), findsOneWidget);
+          // Beside its words only when they keep a useful width; otherwise
+          // under them, so they never run a word or two to a line.
+          final places = <bool>{};
+          for (final item in notificationSwitchesFor(role)) {
+            final label = tester.getRect(find.text(item.label));
+            final caption = tester.getRect(find.text(item.caption));
+            expect(
+              (tester.getCenter(find.byIcon(item.icon).first).dy -
+                      label.top -
+                      20 * scale)
+                  .abs(),
+              lessThan(2 * scale),
+              reason:
+                  'the icon is beside the two lines of ${item.label}, $size',
+            );
+            final toggle = tester.getRect(
+              find.byKey(ValueKey('notification-switch-${item.key}')),
+            );
+            final under = toggle.top >= caption.bottom - 0.5;
+            places.add(under);
+            expect(
+              under || toggle.left - label.left >= 149,
+              isTrue,
+              reason: '${item.label}, $size',
+            );
+          }
+          // All beside or all under, never a mix.
+          expect(places, hasLength(1), reason: size);
           on.dispose();
         });
       }

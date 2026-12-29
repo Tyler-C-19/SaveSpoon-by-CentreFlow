@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
 const Vendor = require('../models/Vendor');
 const orderService = require('../services/orderService');
+const ratingService = require('../services/ratingService');
 const vendorOrderService = require('../services/vendorOrderService');
 const notifications = require('../services/notificationService');
+const { isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 const {
   isQuantity,
   isRequestId,
@@ -23,6 +25,7 @@ const {
 const PLACE_FAILED = "We couldn't place your order. Please try again.";
 
 async function createOrder(req, res) {
+  if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('place new orders'));
   const { listingId, quantity, requestId, paymentMethod } = req.body ?? {};
   if (!isQuantity(quantity)) return res.status(400).json({ error: QUANTITY_ERROR });
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });
@@ -83,12 +86,19 @@ async function getOrder(req, res) {
   return res.json({ order: await orderService.withCancelInfo(order, req.user._id) });
 }
 
+async function getBundle(req, res) {
+  const bundle = await orderService.findOwnBundle(req.user._id, req.params.id);
+  if (!bundle) return res.status(404).json({ error: ORDER_NOT_FOUND });
+  return res.json({ bundle });
+}
+
 const CANCEL_FAILED = "We couldn't cancel your order. Please try again.";
 
 async function cancelOrder(req, res) {
-  const { reason, wholeCheckout } = req.body ?? {};
+  const { reason, wholeCheckout, wholeBundle } = req.body ?? {};
   if (!isCancelReason(reason)) return res.status(400).json({ error: CANCEL_REASON_ERROR });
   if (!isOptionalFlag(wholeCheckout)) return res.status(400).json({ error: WHOLE_CHECKOUT_ERROR });
+  if (!isOptionalFlag(wholeBundle)) return res.status(400).json({ error: 'wholeBundle must be true or false.' });
 
   let result;
   try {
@@ -97,6 +107,7 @@ async function cancelOrder(req, res) {
       orderId: req.params.id,
       reason,
       wholeCheckout: wholeCheckout === true,
+      wholeBundle: wholeBundle === true,
     });
   } catch (err) {
     console.error('Cancelling an order failed:', err.message);
@@ -135,6 +146,23 @@ async function setArrival(req, res) {
   }
   if (result.problem) return sendProblem(res, result.problem);
   return res.json({ order: result.order, arrivalSavesLeft: result.arrivalSavesLeft, alsoSet: result.alsoSet ?? [] });
+}
+
+const RATING_FAILED = "We couldn't save your rating. Please try again.";
+
+async function rateOrder(req, res) {
+  const { stars } = req.body ?? {};
+  if (!ratingService.isStars(stars)) return res.status(400).json({ error: ratingService.STARS_ERROR });
+
+  let result;
+  try {
+    result = await ratingService.rateOrder({ customer: req.user._id, orderId: req.params.id, stars });
+  } catch (err) {
+    console.error('Saving a rating failed:', err.message);
+    return res.status(500).json({ error: RATING_FAILED });
+  }
+  if (result.problem) return sendProblem(res, result.problem);
+  return res.json(result);
 }
 
 const NO_STALL = 'Set up your stall to see its orders.';
@@ -289,9 +317,11 @@ module.exports = {
   createOrder,
   listOrders,
   getOrder,
+  getBundle,
   getOrderAgain,
   cancelOrder,
   setArrival,
+  rateOrder,
   listVendorOrders,
   getVendorSummary,
   getVendorOrder,

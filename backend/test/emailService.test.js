@@ -104,3 +104,18 @@ test('uses Gmail, not Resend, when RESEND_API_KEY is not set', async () => {
   assert.equal(message.from, 'SaveSpoon <team@example.com>');
   assert.equal(message.to, 'student@example.com');
 });
+
+test('the suspension email gives the reason and how to ask for another look, with names escaped', () => {
+  const email = emailService.buildAccountSuspendedEmail('<b>Ana</b>', 'Repeated no-shows', 'support@savespoon.com');
+  assert.equal(email.subject, 'Your SaveSpoon account has been suspended');
+  assert.match(email.text, /Reason: Repeated no-shows/);
+  assert.match(email.text, /email support@savespoon\.com/);
+  assert.doesNotMatch(email.text, /reset your password/);
+  assert.match(email.html, /&lt;b&gt;Ana&lt;\/b&gt;/);
+});
+
+test('the restored email says the account can sign in again', () => {
+  const email = emailService.buildAccountRestoredEmail('Ana');
+  assert.equal(email.subject, 'Your SaveSpoon account is active again');
+  assert.match(email.text, /sign in to the app again/);
+});

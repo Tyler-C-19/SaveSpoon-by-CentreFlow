@@ -20,6 +20,9 @@ const { sampleReports } = require('./sampleReports');
 const { sampleListings, STALL_NAMES } = require('./sampleListings');
 const { sampleOrders, sampleCart, SEED_REQUEST_PREFIX } = require('./sampleOrders');
 const { sampleSearchListings, sampleRefreshOps } = require('./sampleSearchListings');
+const { campusStallRecords, campusListings } = require('./campusStalls');
+const { planSampleRatings } = require('./sampleRatings');
+const { refreshStallRating } = require('../src/services/ratingService');
 const { applySeedImages, applySeedStallPhotos } = require('./sampleImages');
 const { SAMPLE_ACCOUNTS, missingAccounts, missingStalls } = require('./sampleAccounts');
 const photoService = require('../src/services/photoService');
@@ -33,6 +36,8 @@ const FAVOURITES_FLAG = '--favourites';
 const NOTIFICATIONS_FLAG = '--notifications';
 const REPORTS_FLAG = '--reports';
 const REMOVE_REPORTS_FLAG = '--remove-reports';
+const RATINGS_FLAG = '--ratings';
+const DRY_RUN_FLAG = '--dry-run';
 const CUSTOMER_EMAILS = ['customer1@savespoon.test', 'customer2@savespoon.test'];
 const VENDOR_EMAILS = ['vendor1@savespoon.test', 'vendor2@savespoon.test', 'vendor3@savespoon.test'];
 
@@ -122,9 +127,27 @@ async function seedListingsOnly() {
   console.log(`Seeded: ${listings.length} listings, 4 orders, ${records.length} sales records, 1 cart.`);
 }
 
+// Adds the campus stalls if they are missing (keeping any later changes), then restocks their items.
+async function seedCampusStalls() {
+  const after = { upsert: true, returnDocument: 'after' };
+  const listings = [];
+  for (const { user, stall, items } of campusStallRecords()) {
+    const account = await User.findOneAndUpdate({ email: user.email }, { $setOnInsert: user }, after);
+    const vendor = await Vendor.findOneAndUpdate(
+      { user: account._id },
+      { $setOnInsert: { ...stall, user: account._id, verificationChangedAt: new Date() } },
+      after
+    );
+    listings.push(...campusListings(vendor, items));
+  }
+  const result = await Listing.bulkWrite(sampleRefreshOps(listings));
+  console.log(`Campus stalls: ${result.upsertedCount} items added, ${result.matchedCount} refreshed.`);
+}
+
 async function seedSearchSamples() {
   await mongoose.connect(process.env.MONGODB_URI);
-  await Listing.init();
+  await Promise.all([User.init(), Vendor.init(), Listing.init()]);
+  await seedCampusStalls();
 
   const found = await Vendor.find({ stallName: { $in: STALL_NAMES } });
   const stalls = STALL_NAMES.map((name) => found.find((vendor) => vendor.stallName === name));
@@ -240,6 +263,70 @@ async function removeSampleReports() {
   console.log(`Removed ${deletedCount} reports sent by the seeded accounts. Other data unchanged.`);
 }
 
+// The collected visits of every stall (a checkout from one stall, or an order on its own), leaving
+// out the first seeded customer's, so the main test account's orders are never rated for it.
+async function collectedVisits() {
+  const tester = await User.findOne({ email: CUSTOMER_EMAILS[0] }, '_id');
+  const rows = await Order.aggregate([
+    { $match: { status: 'completed', ...(tester ? { customer: { $ne: tester._id } } : {}) } },
+    {
+      $group: {
+        _id: {
+          vendor: '$vendor',
+          key: {
+            $cond: [
+              { $ifNull: ['$checkoutId', false] },
+              { $concat: [{ $toString: '$customer' }, ':', '$checkoutId'] },
+              { $concat: ['order:', { $toString: '$_id' }] },
+            ],
+          },
+        },
+        orderIds: { $push: '$_id' },
+        rated: { $max: '$rating' },
+        at: { $max: { $ifNull: ['$completedAt', '$pickupEnd'] } },
+      },
+    },
+  ]);
+  const vendors = await Vendor.find({ _id: { $in: [...new Set(rows.map((row) => String(row._id.vendor)))] } }, 'stallName');
+  return vendors.map((vendor) => ({
+    vendorId: vendor._id,
+    stallName: vendor.stallName,
+    visits: rows
+      .filter((row) => String(row._id.vendor) === String(vendor._id))
+      .map((row) => ({ key: row._id.key, orderIds: row.orderIds, rated: Boolean(row.rated), at: row.at })),
+  }));
+}
+
+// Gives each stall a few sample star ratings on its collected orders, then works out every
+// rated stall's average again. Only unrated orders change; nothing is deleted.
+async function seedRatingsOnly() {
+  await mongoose.connect(process.env.MONGODB_URI);
+  const stalls = await collectedVisits();
+  const plan = planSampleRatings(stalls);
+  const byStall = new Map();
+  for (const item of plan) byStall.set(String(item.vendorId), [...(byStall.get(String(item.vendorId)) ?? []), item]);
+  for (const stall of stalls) {
+    const items = byStall.get(String(stall.vendorId)) ?? [];
+    if (items.length) console.log(`${stall.stallName}: ${items.length} ratings (${items.map((item) => item.stars).join(' ')})`);
+  }
+  if (process.argv.includes(DRY_RUN_FLAG)) {
+    console.log(`Dry run: ${plan.length} sample ratings would be added. Nothing changed.`);
+    return;
+  }
+  if (!plan.length) {
+    console.log('Every stall already has its sample ratings, so nothing changed.');
+    return;
+  }
+  await Order.bulkWrite(plan.map(({ orderIds, stars, ratedAt }) => ({
+    updateMany: {
+      filter: { _id: { $in: orderIds }, status: 'completed', rating: { $exists: false } },
+      update: { $set: { rating: stars, ratedAt } },
+    },
+  })));
+  for (const vendorId of byStall.keys()) await refreshStallRating(new mongoose.Types.ObjectId(vendorId));
+  console.log(`Seeded: ${plan.length} sample ratings across ${byStall.size} stalls. Other data unchanged.`);
+}
+
 // Re-creates only the sample accounts that are gone, and any sample vendor's
 // stall that is gone, with that stall's sample listings.
 async function restoreAccounts() {
@@ -283,6 +370,10 @@ async function restoreAccounts() {
 async function seed() {
   if (process.argv.includes(RESTORE_ACCOUNTS_FLAG)) {
     await restoreAccounts();
+    return;
+  }
+  if (process.argv.includes(RATINGS_FLAG)) {
+    await seedRatingsOnly();
     return;
   }
   if (process.argv.includes(FAVOURITES_FLAG)) {

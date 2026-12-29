@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../../core/api/client'
 import { useAuth } from '../../core/auth/authContext'
 import RefreshIcon from '../../core/components/RefreshIcon'
+import { Swap } from '../vendors/VendorList'
 import { useServerWakeState } from './serverWakeContext'
 import { databaseText, formatClock, formatDuration } from './statusFormat'
 
@@ -83,20 +84,23 @@ export default function ServerStatusPanel() {
         </button>
       </div>
 
-      {error && <p className="message-error">{error}</p>}
+      {error && <p className="message-error fade-in">{error}</p>}
 
-      {status ? (
-        <dl className="status-list">
-          {rows.map(([label, value]) => (
-            <div key={label} className="status-row">
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        !error && <p className="caption">Checking the server…</p>
-      )}
+      {/* The figures replace "Checking" by fading in while the panel grows to fit them. */}
+      <Swap swapKey={status ? 'figures' : 'checking'}>
+        {status ? (
+          <dl className="status-list">
+            {rows.map(([label, value]) => (
+              <div key={label} className="status-row">
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          !error && <p className="caption">Checking the server…</p>
+        )}
+      </Swap>
     </div>
   )
 }

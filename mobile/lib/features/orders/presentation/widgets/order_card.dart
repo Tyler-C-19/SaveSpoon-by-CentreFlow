@@ -1,11 +1,19 @@
+import 'photo_flow.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../listings/domain/listing.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/money_format.dart';
+import '../../../../core/widgets/info_box.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../domain/order.dart';
+import 'fold_switcher.dart';
 import 'order_status_chip.dart';
+import 'order_text.dart';
+import 'stall_rating_box.dart';
 import '../../../payments/presentation/widgets/card_brand_mark.dart';
 
 const String payAtPickupLabel = 'Pay at Pickup';
@@ -20,7 +28,9 @@ String orderPlacedLabel(
   final time = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(placed));
   final day = dateBucketLabel(placed, now ?? DateTime.now());
   final named = const {'Today', 'Yesterday', 'Tomorrow'}.contains(day);
-  return '${named ? day : localizations.formatShortMonthDay(placed)}, $time';
+  return keepTimes(
+    '${named ? day : localizations.formatShortMonthDay(placed)}, $time',
+  );
 }
 
 // "5:30 PM" when it's today, else "tomorrow, 5:30 PM" or the date.
@@ -30,8 +40,10 @@ String cancelUntilLabel(BuildContext context, DateTime until, DateTime now) {
       until.month == now.month &&
       until.day == now.day;
   return sameDay
-      ? MaterialLocalizations.of(context)
-            .formatTimeOfDay(TimeOfDay.fromDateTime(until))
+      ? keepTimes(
+          MaterialLocalizations.of(context)
+              .formatTimeOfDay(TimeOfDay.fromDateTime(until)),
+        )
       : orderPlacedLabel(
           context,
           until,
@@ -39,35 +51,148 @@ String cancelUntilLabel(BuildContext context, DateTime until, DateTime now) {
         ).replaceFirst('Tomorrow', 'tomorrow');
 }
 
-// A small muted note with an info icon, as used across the app.
+// A short note in the app's tinted info box.
 class OrderNote extends StatelessWidget {
   const OrderNote(this.text, {super.key});
 
   final String text;
 
   @override
+  Widget build(BuildContext context) => InfoBox.text(text);
+}
+
+// An icon grown with the text and centred on the first line of text in
+// [style], for icons that sit before wrapping text.
+class LineIcon extends StatelessWidget {
+  const LineIcon(
+    this.icon, {
+    super.key,
+    required this.base,
+    this.color,
+    this.style,
+  });
+
+  final IconData icon;
+  final double base;
+  final Color? color;
+  final TextStyle? style;
+
+  @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.info_outline, size: 16, color: AppColors.textMuted),
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(
-          child: Text(
-            text,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: AppColors.textMuted),
+    final size = LargeText.icon(context, base);
+    final line = (TextPainter(
+      text: TextSpan(
+        text: 'A',
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout()).height;
+    return SizedBox(
+      width: size,
+      height: line > size ? line : size,
+      child: Center(
+        child: Icon(icon, size: size, color: color),
+      ),
+    );
+  }
+}
+
+// A card's photo with its words: normally the title and status beside the
+// photo and the other lines under both; above the words at full width
+// (capped in height) on a narrow screen or at large text.
+class OrderCardTop extends StatelessWidget {
+  const OrderCardTop({
+    super.key,
+    required this.category,
+    required this.imageUrl,
+    required this.available,
+    required this.ribbon,
+    required this.lines,
+  });
+
+  // The tallest a card photo gets when it sits above the words.
+  static const double maxPhotoHeight = 180;
+
+  final String? category;
+  final String? imageUrl;
+  final bool available;
+  final Widget ribbon;
+  // The lines of words beside or under the photo, given how wide the
+  // status chip may be. Beside the photo, only the first line (the title
+  // and status) sits next to it; the rest go under it at the full width.
+  final List<Widget> Function(double chipMaxWidth) lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final vertical = LargeText.isCompact(context);
+    // Measured outside IntrinsicHeight, which can't hold a LayoutBuilder.
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (vertical) {
+          final height = (box.maxWidth * 9 / 16).clamp(0.0, maxPhotoHeight);
+          return Column(
+            key: const ValueKey('order-card-vertical'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: ListingImage(
+                        url: imageUrl,
+                        category: category,
+                        greyed: !available,
+                        iconSize: 48,
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: AppSpacing.xs,
+                      child: ribbon,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: lines(box.maxWidth * 0.45),
+              ),
+            ],
+          );
+        }
+        return PhotoFlow(
+          key: const ValueKey('order-card-flow'),
+          photo: Stack(
+            children: [
+              FoodThumbnail(
+                category: category,
+                imageUrl: imageUrl,
+                available: available,
+                size: FoodThumbnail.fillSize,
+              ),
+              Positioned(top: 0, left: 0, right: AppSpacing.xs, child: ribbon),
+            ],
           ),
-        ),
-      ],
+          beside: 1,
+          lines: lines(orderChipMaxWidth(box.maxWidth)),
+        );
+      },
     );
   }
 }
 
 // Just the time, for a card under a header that already names its day.
-String orderPlacedTimeLabel(BuildContext context, DateTime placed) =>
-    MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(placed));
+String orderPlacedTimeLabel(BuildContext context, DateTime placed) => keepTimes(
+  MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(placed)),
+);
 
 // A long item name stops at this many lines with an ellipsis.
 const int orderTitleMaxLines = 3;
@@ -98,6 +223,7 @@ class OrderCard extends StatelessWidget {
     this.showPlacedDate = false,
     this.onShowQr,
     this.qrNote,
+    this.onRate,
   });
 
   final Order order;
@@ -108,6 +234,8 @@ class OrderCard extends StatelessWidget {
   final VoidCallback? onShowQr;
   // Says which other cards share this card's QR, e.g. "Same QR as Teh Tarik".
   final String? qrNote;
+  // Opens the stars for a collected order.
+  final VoidCallback? onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +243,14 @@ class OrderCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final placed = order.createdAt;
     final failed = order.paymentFailed;
+    final showsRating =
+        onRate != null &&
+        order.status == 'completed' &&
+        showsStallRating(
+          rating: order.rating,
+          rateUntil: order.rateUntil,
+          now: now,
+        );
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -130,134 +266,139 @@ class OrderCard extends StatelessWidget {
           onTap: onInfo,
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.sm),
-            // Measured outside IntrinsicHeight, which can't hold a
-            // LayoutBuilder.
-            child: LayoutBuilder(
-              builder: (context, box) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // The photo is at least square and as tall as the text.
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        FoodThumbnail.fill(
-                          category: order.category,
-                          imageUrl: order.imageThumbUrl,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // A cancelled order's photo is greyed, like a sold out
+                // listing. Until rated, a ribbon on the photo asks for the
+                // stars; it fades away once they're given.
+                OrderCardTop(
+                  category: order.category,
+                  imageUrl: order.imageThumbUrl,
+                  available: order.status != 'cancelled',
+                  ribbon: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : FoldSwitcher.duration,
+                    child: showsRating && order.rating == null
+                        ? RateRibbon(
+                            key: const ValueKey('card-rate'),
+                            onTap: onRate!,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  lines: (chipMaxWidth) => [
+                    OrderTitleRow(
+                      animateChange: true,
+                      stage: order.stageAt(now),
+                      chipMaxWidth: chipMaxWidth,
+                      title: Text(
+                        order.itemName,
+                        key: const ValueKey('order-card-title'),
+                        maxLines: orderTitleMaxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    OrderLine(
+                      icon: Icons.storefront_outlined,
+                      text: order.stallName,
+                    ),
+                    OrderLine(
+                      icon: Icons.shopping_bag_outlined,
+                      text: 'Quantity: ${order.quantity}',
+                    ),
+                    // A failed payment has no pickup; its line says
+                    // what happened with the card.
+                    if (failed)
+                      OrderLine(
+                        key: const ValueKey('order-payment-failure'),
+                        icon: Icons.credit_card_off_outlined,
+                        text: order.paymentFailureText,
+                        color: colors.error,
+                      )
+                    else
+                      OrderLine(
+                        icon: Icons.schedule,
+                        text: keepTimes(
+                          pickupRangeLabel(
+                            context,
+                            order.pickupStart,
+                            order.pickupEnd,
+                          ),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              OrderTitleRow(
-                                animateChange: true,
-                                stage: order.stageAt(now),
-                                chipMaxWidth: orderChipMaxWidth(box.maxWidth),
-                                title: Text(
-                                  order.itemName,
-                                  key: const ValueKey('order-card-title'),
-                                  maxLines: orderTitleMaxLines,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              OrderLine(
-                                icon: Icons.storefront_outlined,
-                                text: order.stallName,
-                              ),
-                              OrderLine(
-                                icon: Icons.shopping_bag_outlined,
-                                text: 'Quantity: ${order.quantity}',
-                              ),
-                              // A failed payment has no pickup; its line says
-                              // what happened with the card.
-                              if (failed)
-                                OrderLine(
-                                  key: const ValueKey('order-payment-failure'),
-                                  icon: Icons.credit_card_off_outlined,
-                                  text: order.paymentFailureText,
-                                  color: colors.error,
-                                )
-                              else
-                                OrderLine(
-                                  icon: Icons.schedule,
-                                  text: pickupRangeLabel(
-                                    context,
-                                    order.pickupStart,
-                                    order.pickupEnd,
-                                  ),
-                                ),
+                      ),
+                    // Folds in once collected, while it can be
+                    // rated: one more line like the others.
+                    FoldSwitcher(
+                      child: showsRating && order.rating != null
+                          ? CardRatingLine(
+                              key: const ValueKey('card-rating-shown'),
+                              rating: order.rating!,
+                            )
+                          : const SizedBox(
+                              key: ValueKey('card-rating-none'),
+                              width: double.infinity,
+                            ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Divider(height: 1, color: colors.outlineVariant),
+                const SizedBox(height: AppSpacing.sm),
+                OrderTotalRow(
+                  placedText: placed == null
+                      ? null
+                      : keepTimes(
+                          showPlacedDate
+                              ? orderPlacedLabel(context, placed, now: now)
+                              : orderPlacedTimeLabel(context, placed),
+                        ),
+                  total: order.totalPrice,
+                  // The same small payment line as vendor cards.
+                  // A failed payment's red line above says it all.
+                  paymentText: order.paymentStatus == 'payment_failed'
+                      ? null
+                      : order.paymentLineText,
+                  paymentOrder: order,
+                ),
+                // The QR button folds away when the order closes.
+                FoldSwitcher(
+                  child: onShowQr == null
+                      ? const SizedBox(
+                          key: ValueKey('order-card-no-qr'),
+                          width: double.infinity,
+                        )
+                      : Column(
+                          key: const ValueKey('order-card-qr-shown'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (qrNote case final note?) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              OrderLine(icon: Icons.qr_code_2, text: note),
                             ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Divider(height: 1, color: colors.outlineVariant),
-                  const SizedBox(height: AppSpacing.sm),
-                  OrderTotalRow(
-                    placedText: placed == null
-                        ? null
-                        : showPlacedDate
-                        ? orderPlacedLabel(context, placed, now: now)
-                        : orderPlacedTimeLabel(context, placed),
-                    total: order.totalPrice,
-                    // The same small payment line as vendor cards.
-                    // A failed payment's red line above says it all.
-                    paymentText: order.paymentStatus == 'payment_failed'
-                        ? null
-                        : order.paymentLineText,
-                    paymentOrder: order,
-                  ),
-                  // The QR button folds away when the order closes.
-                  _QrFold(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (onShowQr != null) ...[
-                          if (qrNote case final note?) ...[
                             const SizedBox(height: AppSpacing.sm),
-                            OrderLine(icon: Icons.qr_code_2, text: note),
+                            FilledButton.tonalIcon(
+                              key: ValueKey('order-card-qr-${order.id}'),
+                              onPressed: onShowQr,
+                              icon: LargeText.buttonLead(
+                                context,
+                                const Icon(Icons.qr_code_2),
+                              ),
+                              label: const Text(
+                                'Show Pickup QR',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                           ],
-                          const SizedBox(height: AppSpacing.sm),
-                          FilledButton.tonalIcon(
-                            key: ValueKey('order-card-qr-${order.id}'),
-                            onPressed: onShowQr,
-                            icon: const Icon(Icons.qr_code_2),
-                            label: const Text('Show Pickup QR'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                        ),
+                ),
+              ],
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-// Folds [child] to its new height over 300 ms. With reduced motion it just
-// shows the child: a zero-length AnimatedSize throws when its size changes.
-class _QrFold extends StatelessWidget {
-  const _QrFold({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      alignment: Alignment.topCenter,
-      child: child,
     );
   }
 }
@@ -287,6 +428,26 @@ class OrderTitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chip = animateChange
+        ? AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            child: OrderStatusChip(key: ValueKey(stage), stage: stage),
+          )
+        : OrderStatusChip(stage: stage);
+    // At large text or on a narrow card the chip goes under the title, so
+    // the title never breaks inside a word.
+    if (isLargeText(context) || chipMaxWidth < 96) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          title,
+          const SizedBox(height: AppSpacing.xs),
+          chip,
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -297,20 +458,17 @@ class OrderTitleRow extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.topRight,
-            child: animateChange
-                ? AnimatedSwitcher(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 300),
-                    child: OrderStatusChip(key: ValueKey(stage), stage: stage),
-                  )
-                : OrderStatusChip(stage: stage),
+            child: chip,
           ),
         ),
       ],
     );
   }
 }
+
+// True when the phone's text size is 130% or more.
+bool isLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) >= 13;
 
 // An order card's bottom line: when it was placed on the left, the total on
 // the right.
@@ -337,82 +495,119 @@ class OrderTotalRow extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: AppColors.textMuted,
     );
-    return Row(
+    final paidStyle = muted?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w700,
+    );
+    final priceStyle = theme.textTheme.titleMedium?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w800,
+    );
+    final price = formatMoney(total);
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (placedText != null)
-                Text(
-                  'Placed $placedText',
-                  key: const ValueKey('order-placed'),
-                  style: muted,
-                ),
-              if (paymentText case final payment?)
-                if (paymentOrder case final order?)
-                  PaymentMethodText(
-                    key: const ValueKey('order-payment'),
-                    method: order.paymentMethod,
-                    status: order.paymentStatus,
-                    cardBrand: order.cardBrand,
-                    cardLast4: order.cardLast4,
-                    maxLines: 1,
-                    logoHeight: 16,
-                    style: payment.startsWith('Paid')
-                        ? muted?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          )
-                        : muted,
-                  )
-                else
-                  Text(
-                    payment,
-                    key: const ValueKey('order-payment'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: payment.startsWith('Paid')
-                        ? muted?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          )
-                        : muted,
-                  ),
-            ],
+        if (placedText != null)
+          Text(
+            'Placed $placedText',
+            key: const ValueKey('order-placed'),
+            style: muted,
           ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Flexible(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Flexible(child: Text('Total', style: muted)),
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
-                flex: 3,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    moneyLabel(total),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              const Icon(
-                Icons.chevron_right,
-                size: 20,
-                color: AppColors.textMuted,
-              ),
-            ],
-          ),
-        ),
+        if (paymentText case final payment?)
+          if (paymentOrder case final order?)
+            PaymentMethodText(
+              key: const ValueKey('order-payment'),
+              method: order.paymentMethod,
+              status: order.paymentStatus,
+              cardBrand: order.cardBrand,
+              cardLast4: order.cardLast4,
+              maxLines: 2,
+              logoHeight: 16,
+              style: payment.startsWith('Paid') ? paidStyle : muted,
+            )
+          else
+            Text(
+              payment,
+              key: const ValueKey('order-payment'),
+              style: payment.startsWith('Paid') ? paidStyle : muted,
+            ),
       ],
+    );
+    final chevronSize = LargeText.icon(context, 20);
+    final chevron = Icon(
+      Icons.chevron_right,
+      size: chevronSize,
+      color: AppColors.textMuted,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        double width(String text, TextStyle? style) => (TextPainter(
+          text: TextSpan(text: text, style: style),
+          textScaler: scaler,
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout()).width;
+        final totalWidth =
+            width('Total', muted) +
+            width(price, priceStyle) +
+            AppSpacing.xs * 2 +
+            chevronSize;
+        var detailsWidth = 0.0;
+        if (placedText != null) {
+          detailsWidth = width('Placed $placedText', muted);
+        }
+        if (paymentText case final payment?) {
+          final paymentWidth =
+              width(payment, paidStyle) + (paymentOrder == null ? 0 : 32);
+          if (paymentWidth > detailsWidth) detailsWidth = paymentWidth;
+        }
+        final sideBySide =
+            !isLargeText(context) &&
+            detailsWidth + AppSpacing.sm + totalWidth <= box.maxWidth;
+        if (sideBySide) {
+          return Row(
+            children: [
+              Expanded(child: details),
+              const SizedBox(width: AppSpacing.sm),
+              Text('Total', style: muted),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                price,
+                key: const ValueKey('order-total-price'),
+                style: priceStyle,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              chevron,
+            ],
+          );
+        }
+        // Too narrow for both: the total gets its own full-width row.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            details,
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text('Total', style: muted),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    price,
+                    key: const ValueKey('order-total-price'),
+                    textAlign: TextAlign.end,
+                    style: priceStyle,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                chevron,
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -481,8 +676,12 @@ class OrderGroupSummary extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.history, size: 20, color: AppColors.textMuted),
-                const SizedBox(width: AppSpacing.sm),
+                Icon(
+                  Icons.history,
+                  size: LargeText.icon(context, 20),
+                  color: AppColors.textMuted,
+                ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
                 Expanded(
                   child: Text(
                     '$count ${more ? 'more ' : ''}${count == 1 ? 'order' : 'orders'}',
@@ -491,7 +690,11 @@ class OrderGroupSummary extends StatelessWidget {
                     ),
                   ),
                 ),
-                Icon(Icons.expand_more, size: 20, color: AppColors.textMuted),
+                Icon(
+                  Icons.expand_more,
+                  size: LargeText.icon(context, 20),
+                  color: AppColors.textMuted,
+                ),
               ],
             ),
           ),
@@ -518,20 +721,20 @@ class OrderLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: color);
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: AppSpacing.xs),
+          LineIcon(icon, base: 16, color: color, style: style),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Expanded(
             child: Text(
               text,
               maxLines: maxLines,
               overflow: maxLines == null ? null : TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: color),
+              style: style,
             ),
           ),
         ],

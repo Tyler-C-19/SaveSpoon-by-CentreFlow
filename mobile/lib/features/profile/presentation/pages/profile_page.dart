@@ -1,13 +1,26 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/first_line_icon.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/utils/external_links.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/text_breaks.dart';
+import '../../../auth/presentation/pages/account_suspended_page.dart'
+    show emailAppFailed, supportEmailUri;
+import '../../../listings/presentation/widgets/listing_image.dart';
+import '../../../map/presentation/widgets/location_setting.dart';
+import '../../../map/presentation/providers/user_location_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../notifications/data/notification_repository.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
@@ -19,10 +32,13 @@ import '../../../payments/data/card_payments.dart';
 import '../../../payments/presentation/widgets/payment_settings_section.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
-import '../widgets/delete_account_flow.dart';
+import '../../../orders/presentation/widgets/fold_switcher.dart';
+import '../widgets/dialog_body.dart';
 import '../widgets/profile_avatar.dart';
 import '../widgets/profile_heading.dart';
+import '../../../seller_profile/presentation/widgets/profile_banner.dart';
 import '../../../seller_profile/presentation/widgets/stall_photo_thumbnails.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -53,6 +69,9 @@ class _ProfilePageState extends State<ProfilePage> {
     _scroll.dispose();
     super.dispose();
   }
+
+  // A row's value while there is no profile to read it from.
+  String get _missingValue => _error == null ? _loadingValue : _failedValue;
 
   // Try Again and pull to refresh also reload the Notifications section.
   Future<void> _reload() {
@@ -90,7 +109,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (url != null && url != _profile?.photoUrl) {
         // Loads the new picture first, so the old one stays until it's ready.
         await precacheImage(
-          NetworkImage(url),
+          listingPhotoProvider(url),
           context,
           onError: (_, _) {},
         ).timeout(const Duration(seconds: 10), onTimeout: () {});
@@ -100,13 +119,15 @@ class _ProfilePageState extends State<ProfilePage> {
         _profile = profile;
         _error = null;
       });
-      // Keeps the saved user, and the name shown elsewhere, up to date.
+      // Keeps the saved user, and the name and picture shown elsewhere, up to
+      // date.
       final saved = auth.user;
       final fresh = profile.user;
       if (saved != null &&
           (saved.name != fresh.name ||
               saved.email != fresh.email ||
-              saved.phone != fresh.phone)) {
+              saved.phone != fresh.phone ||
+              saved.photoUrl != fresh.photoUrl)) {
         await auth.updateUser(fresh);
       }
     } on ApiException catch (e) {
@@ -153,18 +174,24 @@ class _ProfilePageState extends State<ProfilePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text(VerificationText.reverifyTitle),
-        content: const Text(VerificationText.reverifyBody),
-        actions: [
-          TextButton(
+        titlePadding: dialogTitlePadding(context),
+        contentPadding: dialogContentPadding(context),
+        title: const DialogTitle(VerificationText.reverifyTitle),
+        content: const DialogBody(child: Text(VerificationText.reverifyBody)),
+        actions: dialogActions(
+          context,
+          secondary: TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const Text('Cancel', textAlign: TextAlign.center),
           ),
-          TextButton(
+          primary: FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(VerificationText.reverifyLabel),
+            child: const Text(
+              VerificationText.reverifyLabel,
+              textAlign: TextAlign.center,
+            ),
           ),
-        ],
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -182,11 +209,9 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // Updating the user refreshes the router, which must wait until the
-  // closing page has gone. The tab sits inside the shell, so this watches
-  // the shell's own page.
+  // closing page has gone.
   Future<void> _closingFinished() {
-    final shell = ModalRoute.of(Navigator.of(context).context);
-    final animation = shell?.secondaryAnimation;
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
     if (animation == null || animation.isDismissed) return Future.value();
     final done = Completer<void>();
     void listener(AnimationStatus status) {
@@ -208,305 +233,412 @@ class _ProfilePageState extends State<ProfilePage> {
     final profile = _profile;
     final role = user.role;
     final textTheme = Theme.of(context).textTheme;
-    final colors = Theme.of(context).colorScheme;
     const gap = SizedBox(height: AppSpacing.md);
+    final customerLocation =
+        role == 'customer' && context.read<UserLocationProvider?>() != null;
     final locked = profile?.isLocked() ?? false;
-    // The floating nav bar's height, given to the body by the tab shell.
-    final navBar = MediaQuery.paddingOf(context).bottom;
-    const fade = 32.0;
-
-    return Stack(
-      children: [
-        RefreshIndicator(
+    return Scaffold(
+      appBar: pageAppBar(context, title: 'My Profile'),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
           onRefresh: _reload,
-          child: ListView(
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              navBar + fade + AppSpacing.md,
-            ),
-            children: [
-              const ProfileHeading(
-                title: 'My Profile',
-                caption: 'Manage your profile details here',
+          child: ScrollEdgeFade(
+            child: ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.lg,
               ),
-              const SizedBox(height: AppSpacing.md),
-              // The banner opens and closes smoothly rather than pushing the
-              // page down in one frame.
-              AnimatedSize(
-                duration: CardEntrance.duration,
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: _banner == null
-                    ? const SizedBox(width: double.infinity)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _ChangeBanner(
-                            message: _banner!,
-                            onClose: () => setState(() => _banner = null),
-                          ),
-                          gap,
-                        ],
-                      ),
-              ),
-              Center(
-                child: ProfileAvatar(
-                  isLoading: profile == null && _error == null,
-                  name: user.name,
-                  photoUrl: profile?.photoUrl,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                user.name,
-                textAlign: TextAlign.center,
-                style: textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              // A vendor's verification sits under their name, before the details.
-              // Until the profile loads a placeholder keeps its place. The card
-              // then fades in as the placeholder fades out, and any small
-              // difference in height eases rather than jumps.
-              if (role == 'vendor' &&
-                  (profile?.vendor != null ||
-                      (profile == null && _error == null))) ...[
-                AnimatedSize(
-                  duration: CardEntrance.duration,
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: profile?.vendor == null
-                      ? _verificationPlaceholder()
-                      : VerificationCard(
-                          key: const ValueKey('verification-card'),
-                          status: profile!.vendor!.verification,
-                          reason: profile.vendor!.verificationReason,
-                          reasonCode: profile.vendor!.verificationReasonCode,
-                          changedAt: profile.vendor!.verificationChangedAt,
-                          fadeFrom: _placeholderShown
-                              ? const VerificationCardPlaceholder()
-                              : null,
-                          onEdit: () => _open(
-                            AppRoutes.vendorBusinessEdit,
-                            extra: profile.vendor,
-                          ),
-                          onReverify: _reverify,
+              children: [
+                if (role == 'vendor' &&
+                    context.read<VendorRepository?>() != null &&
+                    profile?.vendor != null)
+                  ProfileBanner(
+                    // Looks again whenever the saved description changes.
+                    key: ValueKey(profile!.vendor!.description),
+                    onSaved: _load,
+                  ),
+                // The banner folds open and closed rather than pushing the page
+                // down in one frame.
+                FoldSwitcher(
+                  child: _banner == null
+                      ? const SizedBox(
+                          key: ValueKey('profile-banner-none'),
+                          width: double.infinity,
+                        )
+                      : Column(
+                          key: ValueKey('profile-banner-$_banner'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _ChangeBanner(
+                              message: _banner!,
+                              onClose: () => setState(() => _banner = null),
+                            ),
+                            gap,
+                          ],
                         ),
                 ),
-                gap,
-              ],
-              if (_error != null) ...[
-                LoadError(
-                  title: "Couldn't load your latest details",
-                  message: _error!,
-                  onRetry: _reload,
+                Center(
+                  child: ProfileAvatar(
+                    isLoading:
+                        profile == null &&
+                        _error == null &&
+                        user.photoUrl == null,
+                    name: user.name,
+                    photoUrl: profile == null
+                        ? user.photoUrl
+                        : profile.photoUrl,
+                  ),
                 ),
-                gap,
-              ],
-              _Section(
-                title: 'Account Details',
-                onEdit: () => _open(AppRoutes.profileEditFor(role)),
-                editLabel: 'Edit account details',
-                children: [
-                  _Row(
-                    icon: Icons.badge_outlined,
-                    label: 'Account type',
-                    value: role == 'vendor' ? 'Vendor' : 'Customer',
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  user.name,
+                  key: const ValueKey('profile-name'),
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                  _Row(
-                    icon: Icons.email_outlined,
-                    label: 'Email',
-                    value: user.email,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // A vendor's verification sits under their name, before the details.
+                // Until the profile loads a placeholder keeps its place. The card
+                // then fades in over the placeholder.
+                if (role == 'vendor' &&
+                    (profile?.vendor != null ||
+                        (profile == null && _error == null))) ...[
+                  Builder(
+                    builder: (context) => profile?.vendor == null
+                        ? _verificationPlaceholder()
+                        : VerificationCard(
+                            key: const ValueKey('verification-card'),
+                            status: profile!.vendor!.verification,
+                            reason: profile.vendor!.verificationReason,
+                            reasonCode: profile.vendor!.verificationReasonCode,
+                            changedAt: profile.vendor!.verificationChangedAt,
+                            fadeFrom: _placeholderShown
+                                ? const VerificationCardPlaceholder()
+                                : null,
+                            onEdit: () => _open(
+                              AppRoutes.vendorBusinessEdit,
+                              extra: profile.vendor,
+                            ),
+                            onReverify: _reverify,
+                          ),
                   ),
-                  _Row(
-                    icon: Icons.phone_outlined,
-                    label: 'Phone',
-                    value: user.phone ?? '-',
-                  ),
-                  if (profile != null && !profile.canChangeEmail)
-                    const _Note(
-                      "Your email is linked to Google, so it can't be changed "
-                      'here.',
-                    ),
+                  gap,
                 ],
-              ),
-              gap,
-              _Section(
-                title: 'Password',
-                children: [
-                  if (profile == null || profile.hasPassword) ...[
-                    const _Row(
-                      icon: Icons.lock_outline,
-                      label: 'Password',
-                      value: '••••••••',
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: profile == null || locked
-                            ? null
-                            : () => _open(AppRoutes.profilePasswordFor(role)),
-                        child: const Text('Change Password'),
-                      ),
-                    ),
-                    if (locked) _Note(profile!.lockMessage, isWarning: true),
-                  ] else
-                    const _Note('Signed in with Google, no password.'),
+                if (_error != null) ...[
+                  LoadError(
+                    title: "Couldn't load your latest details",
+                    message: _error!,
+                    onRetry: _reload,
+                  ),
+                  gap,
                 ],
-              ),
-              if (role == 'vendor' && profile?.vendor != null) ...[
-                gap,
                 _Section(
-                  title: 'Vendor Details',
-                  onEdit: () => _open(
-                    AppRoutes.vendorBusinessEdit,
-                    extra: profile.vendor,
-                  ),
-                  editLabel: 'Edit vendor details',
+                  title: 'Account Details',
+                  onEdit: () => _open(AppRoutes.profileEditFor(role)),
+                  editLabel: 'Edit account details',
                   children: [
                     _Row(
-                      icon: Icons.storefront_outlined,
-                      label: 'Vendor name',
-                      value: profile!.vendor!.businessName,
+                      icon: Icons.badge_outlined,
+                      label: 'Account type',
+                      value: role == 'vendor' ? 'Vendor' : 'Customer',
+                    ),
+                    _Row(
+                      icon: Icons.email_outlined,
+                      label: 'Email',
+                      value: breakableEmail(user.email),
+                      semanticsValue: user.email,
                     ),
                     _Row(
                       icon: Icons.phone_outlined,
-                      label: 'Contact number',
-                      value: profile.vendor!.phone,
+                      label: 'Phone',
+                      value: user.phone ?? '-',
                     ),
-                    _Row(
-                      icon: Icons.location_on_outlined,
-                      label: 'Pickup address',
-                      value: profile.vendor!.address,
-                    ),
-                    _Row(
-                      icon: Icons.notes_outlined,
-                      label: 'Description',
-                      value: profile.vendor!.description.isEmpty
-                          ? 'None yet'
-                          : profile.vendor!.description,
-                    ),
-                    // Shown like the other details.
-                    _Row(
-                      key: const ValueKey('vendor-details-payments'),
-                      icon: Icons.payments_outlined,
-                      label: 'Payment methods',
-                      value: profile.vendor!.acceptsCard
-                          ? 'Pay at Pickup, Card Payment'
-                          : 'Pay at Pickup',
-                    ),
+                    if (profile != null && !profile.canChangeEmail)
+                      const _Note(
+                        "Your email is linked to Google, so it can't be changed "
+                        'here.',
+                      ),
                   ],
                 ),
                 gap,
                 _Section(
-                  title: 'Stall Photos',
-                  onEdit: () => _open(AppRoutes.vendorStallPhotos),
-                  editLabel: 'Edit stall photos',
+                  title: 'Password',
                   children: [
-                    if (profile.vendor!.photos.isEmpty)
-                      const _Note(
-                        'None yet. Add up to 3 photos of your stall for '
-                        'customers to see.',
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          right: AppSpacing.sm,
-                          bottom: AppSpacing.sm,
-                        ),
-                        child: StallPhotoThumbnails(
-                          photos: profile.vendor!.photos,
-                          onTap: () => _open(AppRoutes.vendorStallPhotos),
+                    if (profile == null || profile.hasPassword) ...[
+                      const _Row(
+                        icon: Icons.lock_outline,
+                        label: 'Password',
+                        value: '••••••••',
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: profile == null || locked
+                              ? null
+                              : () => _open(AppRoutes.profilePasswordFor(role)),
+                          child: const Text(
+                            'Change Password',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
+                      if (locked) _Note(profile!.lockMessage, isWarning: true),
+                    ] else
+                      const _Note('Signed in with Google, no password.'),
                   ],
                 ),
-              ],
-              // Default method and saved cards, for customers on a phone that
-              // can take cards. A summary here; the pencil opens the Payment
-              // page, like Notifications.
-              if (role == 'customer')
-                if (context.read<CardPayments?>() case final payments?) ...[
+                if (role == 'customer') ...[
                   gap,
-                  PaymentSummarySection(payments: payments, reloads: _reloads),
+                  _Section(
+                    key: const ValueKey('food-prefs-section'),
+                    title: 'Food Preferences',
+                    onEdit: profile == null
+                        ? null
+                        : () => _open(
+                            AppRoutes.customerProfileFoodPrefs,
+                            extra: profile.foodPrefs,
+                          ),
+                    editLabel: 'Edit food preferences',
+                    children: [
+                      // Until the profile loads, _missingValue rather than
+                      // defaults that may not be the saved choices.
+                      _Row(
+                        key: const ValueKey('food-prefs-halal-value'),
+                        icon: Icons.restaurant_outlined,
+                        label: 'Halal only',
+                        value: profile == null
+                            ? _missingValue
+                            : profile.foodPrefs.halalOnly
+                            ? 'Yes'
+                            : 'No',
+                        // Only a change after the page has loaded moves.
+                        animateValue: profile != null,
+                        muted: profile == null,
+                      ),
+                      _Row(
+                        key: const ValueKey('food-prefs-avoid-value'),
+                        icon: Icons.no_food_outlined,
+                        label: 'Allergens to avoid',
+                        value: profile?.foodPrefs.avoidLabel ?? _missingValue,
+                        animateValue: profile != null,
+                        muted: profile == null,
+                      ),
+                    ],
+                  ),
                 ],
-              if (context.read<NotificationRepository?>() != null) ...[
+                if (role == 'vendor' && profile?.vendor != null) ...[
+                  gap,
+                  _Section(
+                    title: 'Stall Details',
+                    onEdit: () => _open(
+                      AppRoutes.vendorBusinessEdit,
+                      extra: profile.vendor,
+                    ),
+                    editLabel: 'Edit stall details',
+                    children: [
+                      _Row(
+                        icon: Icons.storefront_outlined,
+                        label: 'Stall name',
+                        value: profile!.vendor!.businessName,
+                      ),
+                      _Row(
+                        icon: Icons.phone_outlined,
+                        label: 'Contact number',
+                        value: profile.vendor!.phone,
+                      ),
+                      _Row(
+                        icon: Icons.location_on_outlined,
+                        label: 'Pickup address',
+                        value: profile.vendor!.address,
+                      ),
+                      _Row(
+                        icon: Icons.notes_outlined,
+                        label: 'Description',
+                        value: profile.vendor!.description.isEmpty
+                            ? 'None yet'
+                            : profile.vendor!.description,
+                      ),
+                      // Shown like the other details.
+                      _Row(
+                        key: const ValueKey('vendor-details-payments'),
+                        icon: Icons.payments_outlined,
+                        label: 'Payment methods',
+                        value: profile.vendor!.acceptsCard
+                            ? 'Pay at Pickup, Card Payment'
+                            : 'Pay at Pickup',
+                      ),
+                    ],
+                  ),
+                  gap,
+                  _Section(
+                    title: 'Stall Photos',
+                    onEdit: () => _open(AppRoutes.vendorStallPhotos),
+                    editLabel: 'Edit stall photos',
+                    children: [
+                      if (profile.vendor!.photos.isEmpty)
+                        const _Note(
+                          'None yet. Add up to 3 photos of your stall for '
+                          'customers to see.',
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            right: AppSpacing.sm,
+                            bottom: AppSpacing.sm,
+                          ),
+                          child: StallPhotoThumbnails(
+                            photos: profile.vendor!.photos,
+                            onTap: () => _open(AppRoutes.vendorStallPhotos),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                // Default method and saved cards, for customers on a phone that
+                // can take cards. A summary here; the pencil opens the Payment
+                // page, like Notifications.
+                if (role == 'customer')
+                  if (context.read<CardPayments?>() case final payments?) ...[
+                    gap,
+                    PaymentSummarySection(
+                      payments: payments,
+                      reloads: _reloads,
+                    ),
+                  ],
+                if (context.read<NotificationRepository?>() != null) ...[
+                  gap,
+                  NotificationSettingsSection(
+                    role: role,
+                    onEdit: _open,
+                    reloads: _reloads,
+                    // Location is the customer's other phone setting, so it
+                    // shares the card rather than having one of its own.
+                    title: customerLocation
+                        ? 'Notifications and Location'
+                        : 'Notifications',
+                    extra: customerLocation
+                        ? const LocationSetting(id: 'profile-location')
+                        : null,
+                  ),
+                ] else if (customerLocation) ...[
+                  gap,
+                  _Section(
+                    title: 'Location',
+                    children: const [LocationSetting(id: 'profile-location')],
+                  ),
+                ],
                 gap,
-                NotificationSettingsSection(
-                  role: role,
-                  onEdit: _open,
-                  reloads: _reloads,
+                _Section(
+                  title: 'Help',
+                  tallContent: true,
+                  children: [
+                    _HelpLink(
+                      id: 'profile-contact',
+                      icon: Icons.mail_outline,
+                      label: 'Contact SaveSpoon',
+                      onPressed: () => _email(context, supportEmailUri),
+                    ),
+                    _HelpLink(
+                      id: 'profile-report-problem',
+                      icon: Icons.outlined_flag,
+                      label: 'Report a Problem',
+                      onPressed: () => _email(context, problemReportUri),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                OutlinedButton.icon(
+                  key: const ValueKey('profile-log-out'),
+                  onPressed: () => confirmLogOut(context, auth.logout),
+                  icon: LargeText.buttonLead(context, const Icon(Icons.logout)),
+                  label: const Text('Log Out', textAlign: TextAlign.center),
                 ),
               ],
-              const SizedBox(height: AppSpacing.lg),
-              OutlinedButton.icon(
-                onPressed: auth.logout,
-                icon: const Icon(Icons.logout),
-                label: const Text('Log Out'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.error,
-                  foregroundColor: colors.onError,
-                ),
-                onPressed: profile == null
-                    ? null
-                    : () async {
-                        await runDeleteAccountFlow(context, profile);
-                        if (mounted) await _load();
-                      },
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Delete Account'),
-              ),
-            ],
-          ),
-        ),
-        // Hides what scrolls behind the nav bar, with a soft edge above it.
-        // Only on this tab for now; the other tabs get it in UI refinement.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: navBar + fade,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    AppColors.page.withValues(alpha: 0),
-                    AppColors.page,
-                    AppColors.page,
-                  ],
-                  stops: [0, fade / (navBar + fade), 1],
-                ),
-              ),
             ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+const String _loadingValue = 'Loading…';
+const String _failedValue = "Couldn't load";
+
+final Uri problemReportUri = Uri(
+  scheme: 'mailto',
+  path: supportEmailUri.path,
+  query: 'subject=${Uri.encodeComponent('Problem in the SaveSpoon app')}',
+);
+
+Future<void> _email(BuildContext context, Uri uri) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (!await ExternalLinks.opener(uri)) {
+    messenger.showSnackBar(const SnackBar(content: Text(emailAppFailed)));
+  }
+}
+
+class _HelpLink extends StatelessWidget {
+  const _HelpLink({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String id;
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        key: ValueKey(id),
+        // Rows close together, each still a comfortable tap.
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          alignment: AlignmentDirectional.centerStart,
+          // No space before the icon, so it lines up with the section title.
+          padding: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+        ),
+        onPressed: onPressed,
+        icon: LargeText.buttonLead(context, Icon(icon)),
+        // A list of links, so the words line up on the left when they wrap.
+        label: Text(label, textAlign: TextAlign.start),
+      ),
     );
   }
 }
 
 class _Section extends StatelessWidget {
   const _Section({
+    super.key,
     required this.title,
     required this.children,
     this.onEdit,
     this.editLabel,
+    this.tallContent = false,
   });
 
   final String title;
   final List<Widget> children;
   final VoidCallback? onEdit;
   final String? editLabel;
+  // The content brings its own space above (rows of buttons), so the title
+  // row keeps only its words' height and the gap matches other sections.
+  final bool tallContent;
 
   @override
   Widget build(BuildContext context) {
@@ -525,23 +657,42 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium,
+          Padding(
+            // Without the 48-high row, the title keeps the same space above.
+            padding: EdgeInsets.only(
+              top: tallContent
+                  ? math.max(
+                      0.0,
+                      (48 -
+                              FirstLineIcon.lineHeight(
+                                context,
+                                Theme.of(context).textTheme.titleMedium,
+                              )) /
+                          2,
+                    )
+                  : 0,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: tallContent
+                      ? Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        )
+                      : SectionTitle(title),
                 ),
-              ),
-              if (onEdit != null)
-                IconButton(
-                  tooltip: editLabel,
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: onEdit,
-                )
-              else
-                const SizedBox(height: 48),
-            ],
+                if (onEdit != null)
+                  IconButton(
+                    tooltip: editLabel,
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: onEdit,
+                  )
+                else if (!tallContent)
+                  const SizedBox(height: 48),
+              ],
+            ),
           ),
           ...children,
         ],
@@ -556,14 +707,25 @@ class _Row extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.animateValue = false,
+    this.semanticsValue,
+    this.muted = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  // Read out in place of [value], e.g. an email without its break points.
+  final String? semanticsValue;
+  // Only the value folds to its new text; the icon and label stay still.
+  final bool animateValue;
+  // A stand-in value, such as while loading.
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
+    final labelStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.textMuted);
     return Padding(
       padding: const EdgeInsets.only(
         right: AppSpacing.sm,
@@ -572,20 +734,27 @@ class _Row extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: AppColors.textMuted),
-          const SizedBox(width: AppSpacing.sm),
+          TwoLineIcon(icon, color: AppColors.textMuted, titleStyle: labelStyle),
+          SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textMuted,
+                Text(label, style: labelStyle),
+                if (animateValue)
+                  FoldSwitcher(
+                    child: Align(
+                      key: ValueKey(value),
+                      alignment: Alignment.centerLeft,
+                      child: Text(value),
+                    ),
+                  )
+                else
+                  Text(
+                    value,
+                    semanticsLabel: semanticsValue,
+                    style: muted ? labelStyle : null,
                   ),
-                ),
-                Text(value),
               ],
             ),
           ),
@@ -606,6 +775,7 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final error = Theme.of(context).colorScheme.error;
+    final warningStyle = TextStyle(color: error, fontWeight: FontWeight.w600);
     return Padding(
       padding: const EdgeInsets.only(
         right: AppSpacing.sm,
@@ -615,14 +785,14 @@ class _Note extends StatelessWidget {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.lock_clock_outlined, size: 18, color: error),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: Text(
-                    text,
-                    style: TextStyle(color: error, fontWeight: FontWeight.w600),
-                  ),
+                FirstLineIcon(
+                  Icons.lock_clock_outlined,
+                  size: 18,
+                  color: error,
+                  style: warningStyle,
                 ),
+                SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+                Expanded(child: Text(text, style: warningStyle)),
               ],
             )
           : Text(text, style: const TextStyle(color: AppColors.textMuted)),
@@ -638,6 +808,13 @@ class _ChangeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const style = TextStyle(
+      color: AppColors.primary,
+      fontWeight: FontWeight.w600,
+    );
+    // The icon, the first line and the close button share one 48 dp line.
+    final line = FirstLineIcon.lineHeight(context, style);
+    final inset = line < 48 ? (48 - line) / 2 : 0.0;
     return Container(
       padding: const EdgeInsets.only(left: AppSpacing.md),
       decoration: BoxDecoration(
@@ -646,16 +823,17 @@ class _ChangeBanner extends StatelessWidget {
         border: Border.all(color: AppColors.primarySoft),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.check_circle_outline, color: AppColors.primary),
-          const SizedBox(width: AppSpacing.sm),
+          const SizedBox(
+            height: 48,
+            child: Icon(Icons.check_circle_outline, color: AppColors.primary),
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
           Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: inset),
+              child: Text(message, style: style),
             ),
           ),
           IconButton(
@@ -667,4 +845,36 @@ class _ChangeBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+// "Log out?" with Cancel and a red Log Out; logs out only on Log Out.
+Future<void> confirmLogOut(
+  BuildContext context,
+  Future<void> Function() logOut,
+) async {
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: const DialogTitle('Log Out?'),
+      content: const DialogBody(
+        child: Text('You will need to log in again to use SaveSpoon.'),
+      ),
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel', textAlign: TextAlign.center),
+        ),
+        primary: FilledButton(
+          key: const ValueKey('confirm-log-out'),
+          style: AppButtonStyles.dangerFilled(context),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Log Out', textAlign: TextAlign.center),
+        ),
+      ),
+    ),
+  );
+  if (sure == true) await logOut();
 }

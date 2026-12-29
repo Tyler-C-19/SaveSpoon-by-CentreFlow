@@ -10,6 +10,7 @@ const Vendor = require('../src/models/Vendor');
 const Listing = require('../src/models/Listing');
 const Order = require('../src/models/Order');
 const AdminAction = require('../src/models/AdminAction');
+const Report = require('../src/models/Report');
 const notificationService = require('../src/services/notificationService');
 const accountService = require('../src/services/accountService');
 const { signToken } = require('../src/services/tokenService');
@@ -65,6 +66,7 @@ function mockDecision(status, { allowed }) {
   mock.method(AdminAction, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }));
   const sent = [];
   mock.method(notificationService, 'inBackground', (task) => task());
+  mock.method(notificationService, 'listingsChanged', async () => {});
   mock.method(notificationService, 'deliver', async (entries) => { sent.push(...entries); return entries; });
   return { update, create, history, sent, current: () => current };
 }
@@ -252,13 +254,15 @@ test('the vendor details include the newest history first', async () => {
   assert.equal(String(find.mock.calls[0].arguments[0].vendor), VENDOR_ID);
 });
 
-test('admin tasks count the stalls waiting for verification', async () => {
+test('admin tasks count the stalls waiting for verification and the open reports', async () => {
   const { token } = signedInAs('admin');
   const count = mock.method(Vendor, 'countDocuments', async () => 4);
+  const reports = mock.method(Report, 'countDocuments', async () => 2);
   const res = await call('/api/admin/tasks', { token });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { total: 4, items: [{ type: 'vendors_waiting', count: 4 }] });
+  assert.deepEqual(res.body, { total: 6, items: [{ type: 'vendors_waiting', count: 4 }, { type: 'reports_open', count: 2 }] });
   assert.deepEqual(count.mock.calls[0].arguments[0], { verificationStatus: { $in: ['waiting', null] } });
+  assert.deepEqual(reports.mock.calls[0].arguments[0], { status: 'open' });
 });
 
 // The vendor's own edit (PUT /api/vendors/me).

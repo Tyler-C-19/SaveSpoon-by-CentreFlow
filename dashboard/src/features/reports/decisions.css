@@ -1,0 +1,127 @@
+.report-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.report-act {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.decision-preview {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.decision-preview-title {
+  font-weight: 700;
+}
+
+.report-act a.btn {
+  text-decoration: none;
+}
+
+.decision-others {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.decision-others-list {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.decision-others-list li {
+  display: grid;
+  gap: 2px;
+}
+
+.decision-others-list li + li {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* Phones: View All Reports and its list take the full width, like the dialog's buttons. */
+@media (max-width: 520px) {
+  .decision-others {
+    justify-items: stretch;
+  }
+}
+
+.reason-option.is-disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.reason-option.is-disabled input {
+  opacity: 0.5;
+}
+
+.decision-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+}
+
+.info-tip-button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: help;
+}
+
+.info-tip-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.info-tip-bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 5;
+  width: max-content;
+  max-width: 240px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+}
+
+.info-tip:hover .info-tip-bubble,
+.info-tip.is-open .info-tip-bubble {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+
+.decision-action {
+  display: grid;
+  gap: 12px;
+}

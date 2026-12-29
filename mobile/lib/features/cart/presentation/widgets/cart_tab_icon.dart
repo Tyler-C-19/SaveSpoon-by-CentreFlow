@@ -24,10 +24,16 @@ class _CartTabIconState extends State<CartTabIcon> {
   @override
   Widget build(BuildContext context) {
     final count = context.select<CartProvider, int>((cart) => cart.count);
-    return Badge(
-      isLabelVisible: count > 0,
-      label: Text('$count'),
-      child: Icon(widget.icon),
+    // At large text the count grows only as far as it stays inside the bar.
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.2;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: Badge(
+        isLabelVisible: count > 0,
+        offset: large ? const Offset(6, 0) : null,
+        label: Text('$count'),
+        child: Icon(widget.icon),
+      ),
     );
   }
 }

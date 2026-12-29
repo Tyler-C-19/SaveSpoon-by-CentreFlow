@@ -1,9 +1,12 @@
+const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const Listing = require('../models/Listing');
 const Vendor = require('../models/Vendor');
 const Order = require('../models/Order');
 const notifications = require('./notificationService');
 const { withPickupCodes } = require('./pickupCodeService');
+const { onSaleFilter } = require('./onSale');
+const { rateUntil } = require('./ratingService');
 
 const LISTING_GONE = 'LISTING_GONE';
 const SOLD_OUT = 'SOLD_OUT';
@@ -36,7 +39,7 @@ const roundMoney = (value) => Math.round(value * 100) / 100;
 const isDuplicateKey = (err) => err?.code === 11000;
 
 function unavailableProblem(listing, now = new Date()) {
-  if (!listing || !['active', 'sold_out'].includes(listing.status)) return GONE;
+  if (!listing || !['active', 'sold_out'].includes(listing.status) || listing.vendorSuspended === true) return GONE;
   if (listing.pickupEnd <= now) return pickupEnded(listing.title);
   if (listing.status === 'sold_out' || listing.quantityAvailable <= 0) return soldOut(listing.title);
   return null;
@@ -58,12 +61,7 @@ async function findLiveListing(listingId) {
 // Stock and the sales count change in one atomic update, so concurrent orders can't oversell.
 function reserveStock(listingId, quantity, now = new Date()) {
   return Listing.findOneAndUpdate(
-    {
-      _id: listingId,
-      status: 'active',
-      quantityAvailable: { $gte: quantity },
-      pickupEnd: { $gt: now },
-    },
+    { _id: listingId, ...onSaleFilter(now, { $gte: quantity }) },
     { $inc: { quantityAvailable: -quantity, soldCount: quantity } },
     { returnDocument: 'after' }
   );
@@ -147,7 +145,7 @@ const ORDER_AGAIN_SIZE = 6;
 // How many past items are checked for Order Again before giving up.
 const ORDER_AGAIN_LOOKBACK = 50;
 
-const ORDER_FIELDS = 'itemName category stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4';
+const ORDER_FIELDS = 'itemName category imageThumbUrl stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason cancelNote confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4 completedAt rating';
 const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
@@ -177,21 +175,109 @@ function orderTabQuery(tab, customer, now = new Date()) {
   return { filter: { customer }, sort: { createdAt: -1, _id: -1 } };
 }
 
-async function listOrders({ customer, tab, page, pageSize }) {
-  const { filter, sort } = orderTabQuery(tab, customer);
-  // A card order still being paid for isn't placed yet; one never paid shows as Payment Failed.
-  const found = await Order.find({ ...filter, $nor: [{ status: 'awaiting_payment' }] }, ORDER_FIELDS, {
-    sort,
-    skip: (page - 1) * pageSize,
-    limit: pageSize + 1,
-    lean: true,
+const SHOWN_FIELDS = ORDER_FIELDS.split(' ');
+
+// A checkout's orders from one stall form one bundle; an order placed on its own is a bundle of one.
+function bundleKey(order) {
+  return order.checkoutId ? `${order.vendor}:${order.checkoutId}` : `order:${order._id}`;
+}
+
+// Customers never get a vendor's ID, so the key the app sees is a hash of it.
+function publicBundleKey(key) {
+  return crypto.createHash('sha256').update(String(key)).digest('base64url').slice(0, 16);
+}
+
+function shownOrder(order) {
+  const shown = { _id: order._id, listingId: order.listing };
+  for (const field of SHOWN_FIELDS) if (order[field] !== undefined) shown[field] = order[field];
+  shown.rateUntil = rateUntil(order);
+  return shown;
+}
+
+function bundleView(key, orders) {
+  const [first] = orders;
+  return {
+    key: publicBundleKey(key),
+    stallName: first.stallName,
+    checkoutId: first.checkoutId ?? null,
+    totalPrice: roundMoney(orders.reduce((sum, order) => sum + order.totalPrice, 0)),
+    orders,
+  };
+}
+
+// Bundles are paged as a whole, so one bundle never splits across pages.
+function bundlePipeline(tab, customer, { page = 1, pageSize = 20, now = new Date() } = {}) {
+  const { filter } = orderTabQuery(tab, customer, now);
+  return [
+    // A card order still being paid for isn't placed yet; one never paid shows as Payment Failed.
+    { $match: { ...filter, $nor: [{ status: 'awaiting_payment' }] } },
+    { $sort: { createdAt: 1, _id: 1 } },
+    {
+      $group: {
+        _id: {
+          $cond: [
+            { $ifNull: ['$checkoutId', false] },
+            { $concat: [{ $toString: '$vendor' }, ':', '$checkoutId'] },
+            { $concat: ['order:', { $toString: '$_id' }] },
+          ],
+        },
+        orders: { $push: '$$ROOT' },
+        firstPickup: { $min: '$pickupStart' },
+        lastPlaced: { $max: '$createdAt' },
+      },
+    },
+    { $sort: tab === 'upcoming' ? { firstPickup: 1, _id: 1 } : { lastPlaced: -1, _id: -1 } },
+    { $skip: (page - 1) * pageSize },
+    { $limit: pageSize + 1 },
+  ];
+}
+
+async function listOrders({ customer, tab, page, pageSize, now = new Date() }) {
+  const found = await Order.aggregate(bundlePipeline(tab, customer, { page, pageSize, now }));
+  const rows = found.slice(0, pageSize);
+  const coded = await withPickupCodes(rows.flatMap((row) => row.orders), now);
+  const byId = new Map(coded.map((order) => [String(order._id), shownOrder(order)]));
+  const bundles = rows.map((row) =>
+    bundleView(row._id, row.orders.map((order) => byId.get(String(order._id))))
+  );
+  return {
+    bundles,
+    orders: bundles.flatMap((bundle) => bundle.orders),
+    hasMore: found.length > pageSize,
+  };
+}
+
+// The bundle an order belongs to, with each order's cancel deadline, for the bundle page.
+async function findOwnBundle(customer, orderId, now = new Date()) {
+  if (!mongoose.isValidObjectId(orderId)) return null;
+  const order = await Order.findOne({ _id: orderId, customer }, 'vendor checkoutId status', { lean: true });
+  if (!order || order.status === 'awaiting_payment') return null;
+  const members = order.checkoutId
+    ? await Order.find(
+      {
+        customer,
+        vendor: order.vendor,
+        checkoutId: order.checkoutId,
+        $nor: [{ status: 'awaiting_payment' }],
+      },
+      `${ORDER_FIELDS} vendor customer listing`,
+      { sort: { createdAt: 1, _id: 1 }, lean: true }
+    )
+    : await Order.find({ _id: order._id, customer }, `${ORDER_FIELDS} vendor customer listing`, { lean: true });
+  if (!members.length) return null;
+  const coded = await withPickupCodes(members, now);
+  const orders = coded.map((member) => {
+    const shown = shownOrder(member);
+    shown.cancelUntil = cancelUntil(member, now);
+    shown.arrivalSavesLeft = arrivalSavesLeft(member);
+    return shown;
   });
-  return { orders: await withPickupCodes(found.slice(0, pageSize)), hasMore: found.length > pageSize };
+  return bundleView(bundleKey(order), orders);
 }
 
 function findOwnOrder(customer, orderId) {
   if (!mongoose.isValidObjectId(orderId)) return null;
-  return Order.findOne({ _id: orderId, customer }, ORDER_FIELDS, { lean: true });
+  return Order.findOne({ _id: orderId, customer }, `${ORDER_FIELDS} listing`, { lean: true });
 }
 
 // Listings the customer ordered before that can be ordered now, most recently ordered first.
@@ -206,12 +292,7 @@ async function orderAgainListings(customer, now = new Date()) {
 
   const ids = ordered.map((item) => String(item._id));
   const listings = await Listing.find(
-    {
-      _id: { $in: ids },
-      status: 'active',
-      quantityAvailable: { $gt: 0 },
-      pickupEnd: { $gt: now },
-    },
+    { _id: { $in: ids }, ...onSaleFilter(now) },
     CARD_FIELDS,
     { lean: true }
   );
@@ -345,7 +426,9 @@ function publicOrder(order) {
   return rest;
 }
 
-async function cancelOrder({ customer, orderId, reason, wholeCheckout = false, now = new Date() }) {
+async function cancelOrder({
+  customer, orderId, reason, wholeCheckout = false, wholeBundle = false, now = new Date(),
+}) {
   if (!mongoose.isValidObjectId(orderId)) return { problem: ORDER_NOT_FOUND_PROBLEM };
   const order = await Order.findOne({ _id: orderId, customer });
   if (!order) return { problem: ORDER_NOT_FOUND_PROBLEM };
@@ -362,10 +445,11 @@ async function cancelOrder({ customer, orderId, reason, wholeCheckout = false, n
 
   const cancelled = [first];
   const skipped = [];
-  if (wholeCheckout && order.checkoutId) {
+  if ((wholeCheckout || wholeBundle) && order.checkoutId) {
     const others = await Order.find({
       customer,
       checkoutId: order.checkoutId,
+      ...(wholeCheckout ? {} : { vendor: order.vendor }),
       _id: { $ne: order._id },
       status: { $in: OPEN_STATUSES },
       pickupEnd: { $gt: now },
@@ -423,9 +507,12 @@ async function withCancelInfo(found, customer, now = new Date()) {
     );
     sameQrOrders = sharing.map(({ _id, itemName, quantity }) => ({ _id, itemName, quantity }));
   }
+  const { listing, ...shown } = order;
   return {
-    ...order,
+    ...shown,
+    listingId: listing,
     cancelUntil: until,
+    rateUntil: rateUntil(order),
     checkoutOrders,
     sameQrOrders,
     otherCancellable: checkoutOrders.filter((other) => other.canCancel).length,
@@ -560,8 +647,11 @@ module.exports = {
   ORDER_TABS,
   ORDER_AGAIN_SIZE,
   orderTabQuery,
+  bundlePipeline,
+  publicBundleKey,
   listOrders,
   findOwnOrder,
+  findOwnBundle,
   orderAgainListings,
   GONE,
   LISTING_GONE,

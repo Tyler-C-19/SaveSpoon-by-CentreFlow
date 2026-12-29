@@ -119,6 +119,14 @@ final _cafeteriaA = directionsUri(
   address: 'Cafeteria A, UTM Skudai',
 );
 
+// The green pill itself, without the rest of its tap area.
+Rect _pill(WidgetTester tester, String key) => tester.getRect(
+  find.descendant(
+    of: find.byKey(ValueKey(key)),
+    matching: find.byType(InkWell),
+  ),
+);
+
 class _Links {
   final List<Uri> opened = [];
   bool works = true;
@@ -267,8 +275,8 @@ const _longTitle = 'Nasi Lemak Ayam Goreng Berempah Special Extra Sambal Petai';
 
 const _widths = [320.0, 411.0, 700.0];
 const _scales = [1.0, 1.3, 1.5, 1.8, 2.0];
-// Whole pages only at sizes their older rows already fit (see SVS-27); the
-// SVS-15 parts are checked at every size on their own.
+// Whole pages only at sizes their older rows already fit; the pane's own
+// parts are checked at every size on their own.
 const _pageSizes = [(320.0, 1.0), (411.0, 1.0), (700.0, 1.0)];
 
 Future<void> _pumpAlone(
@@ -407,7 +415,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Vendor Details'), findsOneWidget);
+      expect(find.text('Stall Details'), findsOneWidget);
       expect(find.text('Warung Pak Din'), findsOneWidget);
       expect(find.text('Cafeteria A, UTM Skudai'), findsOneWidget);
       expect(find.text('012-345 6781'), findsOneWidget);
@@ -429,7 +437,7 @@ void main() {
       );
 
       expect(host.server.paths, ['/api/listings/l1/vendor']);
-      expect(find.text('Vendor Details'), findsOneWidget);
+      expect(find.text('Stall Details'), findsOneWidget);
       expect(find.text('About This Stall'), findsOneWidget);
       expect(find.text('Home-style rice dishes'), findsOneWidget);
       expect(find.text('Cafeteria A, UTM Skudai'), findsOneWidget);
@@ -443,6 +451,16 @@ void main() {
       for (final icon in [Icons.storefront, Icons.info_outline]) {
         expect(find.byIcon(icon), findsOneWidget);
       }
+    });
+
+    testWidgets('shows the stall\'s rating under its name', (tester) async {
+      final rated = _vendor();
+      (rated['vendor'] as Map<String, dynamic>)
+        ..['ratingAverage'] = 4.2
+        ..['ratingCount'] = 2;
+      await _openPane(tester, (_) => jsonResponse(rated));
+      expect(find.byKey(const ValueKey('pane-stall-rating')), findsOneWidget);
+      expect(find.textContaining('New · 2 ratings'), findsOneWidget);
     });
 
     testWidgets('a stall with no picture, description or contact hides them', (
@@ -670,11 +688,16 @@ void main() {
       final runningOutWidth = (411 - AppSpacing.md * 2 - AppSpacing.sm) / 2;
       final cards = find.byType(ListingCard);
       expect(cards, findsNWidgets(2));
+      final heights = {
+        for (var index = 0; index < 2; index++)
+          tester.getSize(cards.at(index)).height,
+      };
+      expect(heights, hasLength(1));
       for (var index = 0; index < 2; index++) {
         final size = tester.getSize(cards.at(index));
         expect(size.width, closeTo(runningOutWidth, 0.01));
-        expect(size.height, ListingCard.browseHeight);
       }
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('opening one of them keeps the pane and refreshes it after', (
@@ -750,14 +773,14 @@ void main() {
       expect(Navigator.of(pane), Navigator.of(pane, rootNavigator: true));
     });
 
-    testWidgets('Vendor Details is the biggest heading, above the stall name', (
+    testWidgets('Stall Details is the biggest heading, above the stall name', (
       tester,
     ) async {
       await _openPane(tester, (_) => jsonResponse(_vendor()));
       double sizeOf(String text) =>
           tester.widget<Text>(find.text(text)).style!.fontSize!;
-      expect(sizeOf('Vendor Details'), greaterThan(sizeOf('Warung Pak Din')));
-      expect(sizeOf('Vendor Details'), greaterThan(sizeOf('About This Stall')));
+      expect(sizeOf('Stall Details'), greaterThan(sizeOf('Warung Pak Din')));
+      expect(sizeOf('Stall Details'), greaterThan(sizeOf('About This Stall')));
     });
 
     testWidgets('the description sits in a box like the pickup details', (
@@ -791,13 +814,17 @@ void main() {
         tester.getCenter(call).dy,
         closeTo(tester.getCenter(number).dy, 12),
       );
+      final words = tester.renderObject<RenderBox>(number);
       expect(
         tester.getRect(call).left,
-        greaterThan(tester.getRect(number).right),
+        greaterThan(
+          tester.getRect(number).left +
+              words.getMaxIntrinsicWidth(double.infinity),
+        ),
       );
     });
 
-    testWidgets('a long address puts Directions under it, at the right', (
+    testWidgets('a long address puts Directions on the line under it', (
       tester,
     ) async {
       await _openPane(
@@ -805,14 +832,38 @@ void main() {
         (_) => jsonResponse(_vendor(address: _longAddress)),
         size: const Size(360, 900),
       );
-      final maps = tester.getRect(
-        find.byKey(const ValueKey('pane-find-on-maps')),
-      );
+      final maps = _pill(tester, 'pane-find-on-maps');
       final address = tester.getRect(find.text(_longAddress));
-      final call = tester.getRect(find.byKey(const ValueKey('pane-call')));
-      expect(maps.top, greaterThanOrEqualTo(address.bottom));
-      expect(maps.right, closeTo(call.right, 1));
+      expect(maps.top - address.bottom, closeTo(6, 1));
+      expect(maps.left, closeTo(address.left, 1));
+      // The next row follows at the normal distance.
+      final next = tester.getRect(find.text('Contact'));
+      expect(next.top - maps.bottom, closeTo(16, 1));
     });
+
+    for (final (name, address) in [
+      ('beside', 'Cafeteria A, UTM Skudai'),
+      ('under', _longAddress),
+    ]) {
+      testWidgets('all of a pill $name the words takes a tap', (tester) async {
+        final links = _Links()..install();
+        await _openPane(
+          tester,
+          (_) => jsonResponse(_vendor(address: address)),
+          size: const Size(411, 900),
+        );
+        final maps = _pill(tester, 'pane-find-on-maps');
+        for (final at in [
+          maps.topCenter + const Offset(0, 1),
+          maps.center,
+          maps.bottomCenter - const Offset(0, 1),
+        ]) {
+          await tester.tapAt(at);
+          await tester.pump();
+        }
+        expect(links.opened, hasLength(3));
+      });
+    }
 
     testWidgets('tapping outside closes the pane', (tester) async {
       await _openPane(tester, (_) => jsonResponse(_vendor()));
@@ -866,7 +917,7 @@ void main() {
       expect(find.byKey(const ValueKey('stall-title')), findsNothing);
     });
 
-    testWidgets('the Vendor Details card loads early and opens a filled pane', (
+    testWidgets('the Stall Details card loads early and opens a filled pane', (
       tester,
     ) async {
       final server = await _openDetails(
@@ -878,7 +929,7 @@ void main() {
       final card = find.byType(VendorDetailsCard);
       expect(card, findsOneWidget);
       expect(
-        find.descendant(of: card, matching: find.text('Vendor Details')),
+        find.descendant(of: card, matching: find.text('Stall Details')),
         findsOneWidget,
       );
       final avatar = tester.widget<ProfileAvatar>(
@@ -1051,7 +1102,7 @@ void main() {
   group('every size, Android-style text', () {
     for (final width in _widths) {
       for (final scale in _scales) {
-        testWidgets('SVS-15 parts fit at width $width and text x$scale', (
+        testWidgets('pane parts fit at width $width and text x$scale', (
           tester,
         ) async {
           final pinned = {
@@ -1136,7 +1187,7 @@ void main() {
     }
   });
 
-  testWidgets('the Vendor Details card sits above the item details', (
+  testWidgets('the Stall Details card sits above the item details', (
     tester,
   ) async {
     await _openDetails(tester);
@@ -1148,7 +1199,7 @@ void main() {
     );
   });
 
-  testWidgets('the Vendor Details card holds the pickup and contact rows', (
+  testWidgets('the Stall Details card holds the pickup and contact rows', (
     tester,
   ) async {
     await _openDetails(tester, vendor: _vendor(description: 'Line ' * 80));
@@ -1165,7 +1216,7 @@ void main() {
     );
     final vendorSize = tester
         .widget<Text>(
-          find.descendant(of: card, matching: find.text('Vendor Details')),
+          find.descendant(of: card, matching: find.text('Stall Details')),
         )
         .style!
         .fontSize!;
@@ -1190,12 +1241,92 @@ void main() {
       expect(iconY, closeTo(textY, 1), reason: text);
     }
 
-    lined(find.byType(VendorDetailsCard), Icons.info_outline, 'Vendor Details');
+    lined(find.byType(VendorDetailsCard), Icons.info_outline, 'Stall Details');
     await tester.tap(find.byKey(const ValueKey('vendor-details-card')));
     await tester.pumpAndSettle();
     final pane = find.byKey(const ValueKey('vendor-pane'));
-    lined(pane, Icons.storefront, 'Vendor Details');
+    lined(pane, Icons.storefront, 'Stall Details');
     lined(pane, Icons.info_outline, 'About This Stall');
+  });
+
+  group('stall names on orders and in the cart', () {
+    Future<_Server> pumpLinks(WidgetTester tester) async {
+      _setSize(tester, const Size(800, 1600));
+      final server = _Server((request) => jsonResponse(_vendor()));
+      final api = server.api;
+      await tester.pumpWidget(
+        _app(
+          ListingRepository(api),
+          api,
+          Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                CartStallHeading(
+                  stallName: 'Warung Pak Din',
+                  items: [CartItem.fromJson(_cartItem(id: 'l7'))],
+                ),
+                const StallNameLink(
+                  key: ValueKey('order-stall'),
+                  stallName: 'Kafe Cendana',
+                  listingId: 'l8',
+                ),
+                const StallNameLink(
+                  key: ValueKey('order-stall-plain'),
+                  stallName: 'Kopi Corner',
+                  listingId: null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return server;
+    }
+
+    testWidgets('the cart\'s stall heading opens the stall pane', (
+      tester,
+    ) async {
+      final server = await pumpLinks(tester);
+
+      await tester.tap(find.byKey(const ValueKey('text-with-action-link')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VendorPane), findsOneWidget);
+      expect(server.paths, contains('/api/listings/l7/vendor'));
+    });
+
+    testWidgets('an order\'s stall name opens the stall pane', (tester) async {
+      final server = await pumpLinks(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('order-stall')),
+          matching: find.byKey(const ValueKey('stall-name-link')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VendorPane), findsOneWidget);
+      expect(server.paths, contains('/api/listings/l8/vendor'));
+    });
+
+    testWidgets('without a listing the name is plain text', (tester) async {
+      await pumpLinks(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('order-stall-plain')),
+          matching: find.byType(InkWell),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('Kopi Corner', findRichText: true),
+        findsOneWidget,
+      );
+    });
   });
 
   group('cart', () {

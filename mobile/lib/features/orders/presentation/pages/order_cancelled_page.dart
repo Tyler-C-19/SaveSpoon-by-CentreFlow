@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../domain/order.dart';
 import 'order_confirmation_page.dart'
     show OrderConfirmationPage, OrderSummaryCard;
@@ -31,10 +32,13 @@ class OrderCancelledPage extends StatefulWidget {
     required this.cancelled,
     required this.onDone,
     this.skipped = const [],
+    this.stillToCollect = const [],
   });
 
   final List<Order> cancelled;
   final List<Order> skipped;
+  // The rest of a bundle when only part of it was cancelled.
+  final List<Order> stillToCollect;
   final void Function(BuildContext context) onDone;
 
   @override
@@ -103,7 +107,8 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
           style: muted,
         ),
         const SizedBox(height: AppSpacing.lg),
-        for (final order in cancelled) OrderSummaryCard(order: order),
+        for (final order in cancelled)
+          OrderSummaryCard(order: order, widePhoto: true),
         if (skipped.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
           Text('Still Ordered', style: theme.textTheme.titleMedium),
@@ -114,7 +119,21 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
             style: muted,
           ),
           const SizedBox(height: AppSpacing.sm),
-          for (final order in skipped) OrderSummaryCard(order: order),
+          for (final order in skipped)
+            OrderSummaryCard(order: order, widePhoto: true),
+        ],
+        if (widget.stillToCollect.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Still to Collect',
+            key: const ValueKey('order-cancelled-still-open'),
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(stillToCollectNote(widget.stillToCollect), style: muted),
+          const SizedBox(height: AppSpacing.sm),
+          for (final order in widget.stillToCollect)
+            OrderSummaryCard(order: order, widePhoto: true),
         ],
       ],
     );
@@ -124,40 +143,43 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
         child: Column(
           children: [
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                children: [
-                  const SizedBox(height: AppSpacing.lg),
-                  Center(
-                    child: ScaleTransition(
-                      scale: _circle,
-                      child: SizedBox.square(
-                        dimension: 80,
-                        child: AnimatedBuilder(
-                          animation: _cross,
-                          builder: (context, _) => CustomPaint(
-                            key: const ValueKey('order-cancelled-mark'),
-                            painter: CrossMarkPainter(
-                              progress: _cross.value,
-                              circleColor: colors.error,
-                              crossColor: colors.onError,
+              child: ScrollEdgeFade(
+                maskKey: const ValueKey('order-cancelled-fade'),
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    const SizedBox(height: AppSpacing.lg),
+                    Center(
+                      child: ScaleTransition(
+                        scale: _circle,
+                        child: SizedBox.square(
+                          dimension: 80,
+                          child: AnimatedBuilder(
+                            animation: _cross,
+                            builder: (context, _) => CustomPaint(
+                              key: const ValueKey('order-cancelled-mark'),
+                              painter: CrossMarkPainter(
+                                progress: _cross.value,
+                                circleColor: colors.error,
+                                crossColor: colors.onError,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _afterAnimation(
-                    SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.05),
-                        end: Offset.zero,
-                      ).animate(_content),
-                      child: details,
+                    const SizedBox(height: AppSpacing.md),
+                    _afterAnimation(
+                      SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.05),
+                          end: Offset.zero,
+                        ).animate(_content),
+                        child: details,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             _afterAnimation(
@@ -174,6 +196,18 @@ class _OrderCancelledPageState extends State<OrderCancelledPage>
       ),
     );
   }
+}
+
+// "Your Teh Tarik from Warung Pak Din is still waiting for pickup.", or
+// "Your other 2 items from ... are still waiting for pickup."
+String stillToCollectNote(List<Order> orders) {
+  final stall = orders.first.stallName;
+  if (orders.length == 1) {
+    return 'Your ${orders.first.itemName} from $stall is still waiting for '
+        'pickup, with the same pickup QR.';
+  }
+  return 'Your other ${orders.length} items from $stall are still waiting '
+      'for pickup, with the same pickup QR.';
 }
 
 // Draws the two strokes of the X one after the other. Also used by Payment

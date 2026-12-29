@@ -18,7 +18,9 @@ router.post('/', requireRole('customer'), orders.createOrder);
 router.get('/', requireRole('customer'), orders.listOrders);
 router.get('/again', requireRole('customer'), orders.getOrderAgain);
 router.get('/:id', requireRole('customer'), orders.getOrder);
+router.get('/:id/bundle', requireRole('customer'), orders.getBundle);
 router.post('/:id/cancel', requireRole('customer'), orders.cancelOrder);
 router.put('/:id/arrival', requireRole('customer'), orders.setArrival);
+router.put('/:id/rating', requireRole('customer'), orders.rateOrder);
 
 module.exports = router;

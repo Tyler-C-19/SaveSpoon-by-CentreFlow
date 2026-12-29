@@ -248,7 +248,11 @@ void main() {
   testWidgets('the stall page shows photos, About, pickup info, best sellers '
       'and everything on sale', (tester) async {
     final links = _Links()..install();
-    final server = await _pump(tester, _stallResponse);
+    final server = await _pump(
+      tester,
+      _stallResponse,
+      size: const Size(800, 2400),
+    );
 
     expect(server.paths, contains('/api/listings/m1/stall'));
     expect(find.byKey(const ValueKey('stall-photos')), findsOneWidget);
@@ -347,6 +351,23 @@ void main() {
     expect((fade().before, fade().after), (1.0, 0.0));
   });
 
+  testWidgets('the stall page shows the stall\'s rating under its name', (
+    tester,
+  ) async {
+    final rated = _stall();
+    (rated['vendor'] as Map<String, dynamic>)
+      ..['ratingAverage'] = 4.6
+      ..['ratingCount'] = 12;
+    await _pump(tester, (request) => _stallResponse(request, rated));
+    expect(find.byKey(const ValueKey('stall-page-rating')), findsOneWidget);
+    expect(find.textContaining('4.6 · 12 ratings'), findsOneWidget);
+  });
+
+  testWidgets('a stall with no ratings says so', (tester) async {
+    await _pump(tester, _stallResponse);
+    expect(find.textContaining('No ratings yet'), findsOneWidget);
+  });
+
   testWidgets('tapping a stall photo shows it full screen', (tester) async {
     await _pump(tester, _stallResponse);
     await tester.tap(find.byKey(const ValueKey('stall-photos')));
@@ -382,6 +403,11 @@ void main() {
     );
     expect(find.byKey(const ValueKey('stall-gone')), findsOneWidget);
     expect(find.text(vendorGone), findsOneWidget);
+    final page = tester.getRect(find.byKey(const ValueKey('stall-page')));
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('stall-gone'))).dy,
+      closeTo(page.center.dy, 1),
+    );
     expect(find.byKey(const ValueKey('stall-photos')), findsNothing);
   });
 
@@ -482,7 +508,7 @@ void main() {
   });
 
   for (final width in [320.0, 360.0, 411.0]) {
-    for (final scale in [1.0, 1.3, 2.0]) {
+    for (final scale in [1.0, 1.3, 1.5, 2.0]) {
       testWidgets('the stall page fits at width $width and x$scale', (
         tester,
       ) async {

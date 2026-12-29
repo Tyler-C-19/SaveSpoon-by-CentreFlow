@@ -20,12 +20,21 @@ const String cardLogoCredit =
 
 bool hasCardLogo(String? brand) => cardLogoAssets.containsKey(brand);
 
+// The part of each logo file the mark itself fills (the rest is clear
+// space), as fractions of the file's width and height. Inside a line of text
+// only this part is shown, so the mark lines up with the words around it.
+const Map<String, Size> _markShare = {
+  'visa': Size(330 / 580, 107 / 353),
+  'mastercard': Size(36 / 46, 23 / 33),
+};
+
 class CardBrandMark extends StatelessWidget {
   const CardBrandMark({
     super.key,
     required this.brand,
     this.height = 32,
     this.tight = false,
+    this.inline = false,
   });
 
   final String? brand;
@@ -33,6 +42,9 @@ class CardBrandMark extends StatelessWidget {
   final double height;
   // Only as wide as the logo, for use inside a line of text.
   final bool tight;
+  // Inside a line of text: [height] is the mark's own height, without the
+  // file's clear space, so it starts where the words start.
+  final bool inline;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +56,23 @@ class CardBrandMark extends StatelessWidget {
     );
     final asset = cardLogoAssets[brand];
     final label = brandLabel(brand ?? 'card');
+    final share = _markShare[brand];
+    if (inline && asset != null && share != null) {
+      return ClipRect(
+        child: Align(
+          widthFactor: share.width,
+          heightFactor: share.height,
+          child: Image.asset(
+            asset,
+            key: ValueKey('card-brand-$brand'),
+            height: height / share.height,
+            fit: BoxFit.contain,
+            semanticLabel: label,
+            errorBuilder: (context, error, stack) => fallback,
+          ),
+        ),
+      );
+    }
     if (tight) {
       return asset == null
           ? fallback
@@ -105,6 +134,14 @@ class PaymentMethodText extends StatelessWidget {
   // status has its own field.
   final bool showStatus;
 
+  // About the height of the line's capitals, at most [logoHeight]. The line
+  // scales what sits in it with the text, so this is the size before that.
+  double _markHeight(BuildContext context) {
+    final size =
+        (DefaultTextStyle.of(context).style.merge(style).fontSize ?? 14) * 0.75;
+    return size < logoHeight ? size : logoHeight;
+  }
+
   @override
   Widget build(BuildContext context) {
     final words = paymentMethodLine(
@@ -139,10 +176,12 @@ class PaymentMethodText extends StatelessWidget {
           TextSpan(text: prefix),
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
+            // The mark grows with the words and is about their capital
+            // height, starting at the same edge as the line.
             child: CardBrandMark(
               brand: cardBrand,
-              height: logoHeight,
-              tight: true,
+              height: _markHeight(context),
+              inline: true,
             ),
           ),
           TextSpan(text: ' ••••\u00A0$last4'),

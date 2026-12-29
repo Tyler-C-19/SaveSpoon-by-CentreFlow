@@ -2,22 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../orders/presentation/widgets/photo_flow.dart';
 import '../../../orders/presentation/widgets/order_card.dart';
 import '../../domain/order_group.dart';
 import '../../domain/vendor_order.dart';
 import 'today_summary.dart';
+import 'vendor_layout.dart';
 
 // A bundle card names at most this many items, then "… N more".
 const int _itemLines = 2;
 
-String arrivalLabel(BuildContext context, DateTime time) =>
-    'Arriving around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+String arrivalLabel(BuildContext context, DateTime time) => keepTogether(
+  'Arriving around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time))}',
+);
 
-// Who cancelled: "Cancelled by you" or "Cancelled by customer".
-String cancelledByLabel(VendorOrder order) =>
-    order.cancelledByStall ? 'Cancelled by you' : 'Cancelled by customer';
+// Who cancelled: "Cancelled by you", "Cancelled by SaveSpoon" or "Cancelled by
+// customer".
+String cancelledByLabel(VendorOrder order) => order.cancelledBySaveSpoon
+    ? 'Cancelled by SaveSpoon'
+    : order.cancelledByStall
+    ? 'Cancelled by you'
+    : 'Cancelled by customer';
 
 // "Cancelled by customer: Changed their mind", "Cancelled by you: Sold out",
 // or just who cancelled when no reason was given.
@@ -285,6 +294,8 @@ class OrderRefLine extends StatelessWidget {
           ],
         ),
         key: const ValueKey('vendor-order-ref'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
       ),
     );
@@ -299,12 +310,16 @@ class _Opening<T extends Object> extends StatefulWidget {
     required this.value,
     required this.animate,
     required this.builder,
+    this.inline = false,
   });
 
   final T? value;
   final bool animate;
   // [leaving] while it closes: what it shows is no longer current.
   final Widget Function(T value, bool leaving) builder;
+  // Beside other content in a row: only as wide as its content, held to the
+  // right, and its width closes along with its height.
+  final bool inline;
 
   @override
   State<_Opening<T>> createState() => _OpeningState<T>();
@@ -351,27 +366,44 @@ class _OpeningState<T extends Object> extends State<_Opening<T>>
   @override
   Widget build(BuildContext context) {
     final shown = _shown;
-    if (shown == null) return const SizedBox(width: double.infinity);
-    return SizeTransition(
-      sizeFactor: _curve,
-      alignment: Alignment.topLeft,
-      child: FadeTransition(
-        opacity: _curve,
-        child: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : TodaySummaryCard.change,
-          layoutBuilder: (current, previous) => Stack(
-            fit: StackFit.passthrough,
-            alignment: Alignment.topLeft,
-            children: [...previous, ?current],
-          ),
-          child: SizedBox(
-            key: ValueKey(shown),
-            width: double.infinity,
-            child: widget.builder(shown, widget.value == null),
-          ),
+    final inline = widget.inline;
+    if (shown == null) return SizedBox(width: inline ? 0 : double.infinity);
+    final corner = inline ? Alignment.topRight : Alignment.topLeft;
+    final content = FadeTransition(
+      opacity: _curve,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : TodaySummaryCard.change,
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.passthrough,
+          alignment: corner,
+          children: [...previous, ?current],
         ),
+        child: SizedBox(
+          key: ValueKey(shown),
+          width: inline ? null : double.infinity,
+          child: widget.builder(shown, widget.value == null),
+        ),
+      ),
+    );
+    if (!inline) {
+      return SizeTransition(
+        sizeFactor: _curve,
+        alignment: Alignment.topLeft,
+        child: content,
+      );
+    }
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _curve,
+        builder: (context, child) => Align(
+          alignment: corner,
+          widthFactor: _curve.value,
+          heightFactor: _curve.value,
+          child: child,
+        ),
+        child: content,
       ),
     );
   }
@@ -429,10 +461,6 @@ DateTime? newTagUntil(OrderGroup group, DateTime now) {
   return until.isAfter(now) ? until : null;
 }
 
-// The small order buttons' minimum height. Compact density takes 8 off,
-// so they are drawn 28 px tall inside a 40 px tap area.
-const double orderActionHeight = 36;
-
 // The small Cancel and Confirm buttons used on order cards and item boxes:
 // a matched pair on the right, the same height and shape, red outline for
 // Cancel and light green for Confirm.
@@ -447,88 +475,234 @@ class OrderActionButtons extends StatelessWidget {
     this.confirmKey = const ValueKey('vendor-order-confirm'),
     this.busy = false,
     this.enabled = true,
-    this.equalWidth = false,
+    this.maxWidth,
   });
 
   final VoidCallback? onCancel;
   final VoidCallback? onConfirm;
+  // The room they have. Given, the pair fills the row's width once it can't
+  // fit on one line; without it (inside an IntrinsicHeight) they wrap.
+  final double? maxWidth;
   final String cancelLabel;
   final String confirmLabel;
   final Key cancelKey;
   final Key confirmKey;
   final bool busy;
   final bool enabled;
-  // Both buttons take the wider one's width, on one line at the right (for
-  // Cancel All / Confirm All, whose labels differ in length).
-  final bool equalWidth;
+
+  static const EdgeInsets _padding = EdgeInsets.symmetric(
+    horizontal: AppSpacing.sm + AppSpacing.xs,
+  );
+
+  static TextStyle? _label(BuildContext context) =>
+      Theme.of(context).textTheme.labelMedium
+          ?.copyWith(fontWeight: FontWeight.w700);
+
+  // The width buttons with these labels take on one line.
+  static double widthFor(BuildContext context, List<String> labels) =>
+      labels.fold(
+        AppSpacing.sm * (labels.length - 1) + 4,
+        (sum, text) =>
+            sum +
+            textWidthOf(context, text, _label(context)) +
+            _padding.horizontal,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final active = enabled && !busy;
-    final label = Theme.of(context).textTheme.labelMedium
-        ?.copyWith(fontWeight: FontWeight.w700);
+    final label = _label(context);
     final cancel = onCancel == null
         ? null
         : OutlinedButton(
             key: cancelKey,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: colors.error,
-              side: BorderSide(color: colors.error.withValues(alpha: 0.6)),
-              visualDensity: VisualDensity.compact,
-              minimumSize: const Size(0, orderActionHeight),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm + AppSpacing.xs,
-              ),
-              textStyle: label,
-            ),
+            style: AppButtonStyles.danger(context)
+                .merge(
+                  OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, orderActionHeight),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: _padding,
+                    textStyle: label,
+                  ),
+                )
+                .copyWith(side: dangerSide(context)),
             onPressed: active ? onCancel : null,
-            child: Text(cancelLabel, maxLines: 1),
+            child: Text(cancelLabel, maxLines: 1, textAlign: TextAlign.center),
           );
     final confirm = onConfirm == null
         ? null
         : FilledButton.tonal(
             key: confirmKey,
             style: FilledButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              minimumSize: const Size(0, orderActionHeight),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm + AppSpacing.xs,
-              ),
+              minimumSize: const Size(48, orderActionHeight),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: _padding,
               textStyle: label,
             ),
             onPressed: active ? onConfirm : null,
             child: busy
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? SizedBox.square(
+                    dimension: LargeText.buttonIcon(context, 16),
+                    child: const CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Text(confirmLabel, maxLines: 1),
           );
-
-    if (equalWidth && cancel != null && confirm != null) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: IntrinsicWidth(
-            child: Row(
-              children: [
-                Expanded(child: cancel),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(child: confirm),
-              ],
-            ),
-          ),
-        ),
+    final width = maxWidth;
+    if (cancel == null || confirm == null || width == null) {
+      return Wrap(
+        alignment: WrapAlignment.end,
+        spacing: AppSpacing.sm,
+        children: [?cancel, ?confirm],
       );
     }
-    return Wrap(
-      alignment: WrapAlignment.end,
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      children: [?cancel, ?confirm],
+    // A matched pair at the right; when they don't both fit on one line,
+    // each fills its own row, Confirm on top.
+    if (widthFor(context, [cancelLabel, confirmLabel]) <= width) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          cancel,
+          const SizedBox(width: AppSpacing.sm),
+          confirm,
+        ],
+      );
+    }
+    return Column(
+      key: const ValueKey('order-actions-stacked'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [confirm, cancel],
+    );
+  }
+}
+
+// The card's foot: when it was placed and how it is paid, then the total. The
+// buttons share the total's row while both fit on it; otherwise the total has
+// the full width and the buttons their own row, so the price is never
+// squeezed or shrunk.
+class VendorOrderTotal extends StatelessWidget {
+  const VendorOrderTotal({
+    super.key,
+    required this.placedText,
+    required this.total,
+    required this.paymentText,
+    required this.actions,
+    required this.hasActions,
+    required this.oneRow,
+    required this.animate,
+  });
+
+  final String? placedText;
+  final double total;
+  final String paymentText;
+  final Widget actions;
+  final bool hasActions;
+  final bool oneRow;
+  final bool animate;
+
+  static TextStyle? _muted(BuildContext context) =>
+      Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: AppColors.textMuted);
+
+  static TextStyle? _price(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.textTheme.titleMedium?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w800,
+    );
+  }
+
+  // Whether [total] and buttons with these labels fit on one row.
+  static bool fitsWith(
+    BuildContext context, {
+    required double width,
+    required double total,
+    required List<String> labels,
+  }) =>
+      textWidthOf(context, 'Total', _muted(context)) +
+          AppSpacing.sm +
+          textWidthOf(
+            context,
+            keepTogether(moneyLabel(total)),
+            _price(context),
+          ) +
+          AppSpacing.xs +
+          (IconTheme.of(context).size ?? 24) +
+          AppSpacing.md +
+          OrderActionButtons.widthFor(context, labels) <=
+      width;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = _muted(context);
+    final paid = paymentText.startsWith('Paid');
+    final placed = Wrap(
+      spacing: AppSpacing.sm,
+      children: [
+        if (placedText != null)
+          Text(
+            keepTogether('Placed $placedText'),
+            key: const ValueKey('order-placed'),
+            style: muted,
+          ),
+        Text(
+          paymentText,
+          key: const ValueKey('order-payment'),
+          style: paid
+              ? muted?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                )
+              : muted,
+        ),
+      ],
+    );
+    final price = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            keepTogether(moneyLabel(total)),
+            key: const ValueKey('order-total'),
+            textAlign: TextAlign.end,
+            style: _price(context),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        const Icon(Icons.chevron_right, color: AppColors.textMuted),
+      ],
+    );
+    // The price moves to the right edge as the buttons beside it close. The
+    // buttons' tap areas already leave room above and below them.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: hasActions ? 1 : 0),
+      duration: animate && !MediaQuery.disableAnimationsOf(context)
+          ? TodaySummaryCard.change
+          : Duration.zero,
+      curve: Curves.easeInOutCubic,
+      builder: (context, open, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          placed,
+          SizedBox(height: AppSpacing.xs * (oneRow ? 1 - open : 1)),
+          Row(
+            children: [
+              Text('Total', style: muted),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Align(
+                  alignment: Alignment(oneRow ? 1 - 2 * open : 1, 0),
+                  heightFactor: 1,
+                  child: price,
+                ),
+              ),
+              if (oneRow) actions,
+            ],
+          ),
+          if (!oneRow) actions,
+          SizedBox(height: AppSpacing.sm * (1 - open)),
+        ],
+      ),
     );
   }
 }
@@ -578,6 +752,10 @@ class VendorOrderCard extends StatelessWidget {
         ? orderPlacedLabel(context, placed, now: now)
         : orderPlacedTimeLabel(context, placed);
 
+    final cancelLabel = group.isGroup ? 'Cancel All' : 'Cancel';
+    String confirmLabel(int count) =>
+        group.isGroup ? 'Confirm All ($count)' : 'Confirm';
+
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       clipBehavior: Clip.antiAlias,
@@ -590,163 +768,164 @@ class VendorOrderCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onOpen,
-          child: _Reshape(
-            shape: vendorCardShape(group),
-            animate: animate,
-            child: Padding(
-              key: ValueKey('vendor-card-shape:${vendorCardShape(group)}'),
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              // Measured outside IntrinsicHeight, which can't hold a
-              // LayoutBuilder.
-              child: LayoutBuilder(
-                builder: (context, box) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // The photo is at least square and as tall as the text.
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // A new order's photo carries a "New" tag in its
-                          // corner, which fades away.
-                          Stack(
-                            children: [
-                              FoodThumbnail.fill(
-                                category: first.category,
-                                imageUrl: first.imageThumbUrl,
+          child: LayoutBuilder(
+            builder: (context, card) {
+              final width = card.maxWidth - AppSpacing.sm * 2;
+              final oneRow = VendorOrderTotal.fitsWith(
+                context,
+                width: width,
+                total: group.totalPrice,
+                labels: [
+                  if (canCancel || !canConfirm) cancelLabel,
+                  if (canConfirm) confirmLabel(confirmable),
+                ],
+              );
+              final shape = '${vendorCardShape(group)}|$oneRow';
+              return _Reshape(
+                shape: shape,
+                animate: animate,
+                child: Padding(
+                  key: ValueKey('vendor-card-shape:$shape'),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // The title, status and order number beside a square
+                      // photo; the other lines under both.
+                      PhotoFlow(
+                        beside: 2,
+                        photo: Stack(
+                          children: [
+                            FoodThumbnail(
+                              category: first.category,
+                              imageUrl: first.imageThumbUrl,
+                              size: FoodThumbnail.fillSize,
+                            ),
+                            Positioned(
+                              top: 4,
+                              left: 4,
+                              child: AnimatedSwitcher(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : TodaySummaryCard.change,
+                                child: isNew
+                                    ? const NewOrderTag()
+                                    : const SizedBox.shrink(),
                               ),
-                              Positioned(
-                                top: 4,
-                                left: 4,
-                                child: AnimatedSwitcher(
-                                  duration:
-                                      MediaQuery.disableAnimationsOf(context)
-                                      ? Duration.zero
-                                      : TodaySummaryCard.change,
-                                  child: isNew
-                                      ? const NewOrderTag()
-                                      : const SizedBox.shrink(),
-                                ),
-                              ),
-                            ],
+                            ),
+                          ],
+                        ),
+                        lines: [
+                          OrderTitleRow(
+                            stage: group.stageAt(now),
+                            chipMaxWidth: orderChipMaxWidth(width),
+                            title: OrderGroupTitle(
+                              group: group,
+                              style: theme.textTheme.titleMedium,
+                            ),
                           ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                OrderTitleRow(
-                                  stage: group.stageAt(now),
-                                  chipMaxWidth: orderChipMaxWidth(box.maxWidth),
-                                  title: OrderGroupTitle(
-                                    group: group,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                ),
-                                OrderRefLine(group: group),
-                                if (group.isGroup) ...[
-                                  for (final order in group.orders.take(
-                                    _itemLines,
-                                  ))
-                                    OrderLine(
-                                      key: ValueKey(
-                                        'vendor-order-item-${order.id}',
+                          OrderRefLine(group: group),
+                          if (group.isGroup) ...[
+                            for (final order in group.orders.take(_itemLines))
+                              OrderLine(
+                                key: ValueKey('vendor-order-item-${order.id}'),
+                                icon: Icons.shopping_bag_outlined,
+                                maxLines: 1,
+                                text:
+                                    '${order.quantity} x ${order.itemName}'
+                                    '${order.status == 'cancelled' && !allCancelled ? ' · ${cancelledItemLabel(order)}' : ''}',
+                              ),
+                            if (group.orders.length > _itemLines)
+                              OrderLine(
+                                key: const ValueKey('vendor-order-more'),
+                                icon: Icons.more_horiz,
+                                text:
+                                    '… ${group.orders.length - _itemLines} more',
+                              ),
+                          ] else
+                            OrderLine(
+                              icon: Icons.shopping_bag_outlined,
+                              text: 'Quantity: ${first.quantity}',
+                            ),
+                          // Once cancelled, the pickup time no longer matters,
+                          // so the reason takes its place.
+                          if (allCancelled)
+                            OrderLine(
+                              key: const ValueKey('vendor-order-reason'),
+                              icon: Icons.cancel_outlined,
+                              text: cancelledGroupLabel(group),
+                            )
+                          else
+                            OrderLine(
+                              icon: Icons.schedule,
+                              text: group.sharesPickup
+                                  ? keepTogether(
+                                      pickupRangeLabel(
+                                        context,
+                                        first.pickupStart,
+                                        first.pickupEnd,
                                       ),
-                                      icon: Icons.shopping_bag_outlined,
-                                      maxLines: 1,
-                                      text:
-                                          '${order.quantity} x ${order.itemName}'
-                                          '${order.status == 'cancelled' && !allCancelled ? ' · ${cancelledItemLabel(order)}' : ''}',
-                                    ),
-                                  if (group.orders.length > _itemLines)
-                                    OrderLine(
-                                      key: const ValueKey('vendor-order-more'),
-                                      icon: Icons.more_horiz,
-                                      text:
-                                          '… ${group.orders.length - _itemLines} more',
-                                    ),
-                                ] else
-                                  OrderLine(
-                                    icon: Icons.shopping_bag_outlined,
-                                    text: 'Quantity: ${first.quantity}',
-                                  ),
-                                // Once cancelled, the pickup time no longer matters,
-                                // so the reason takes its place.
-                                if (allCancelled)
-                                  OrderLine(
-                                    key: const ValueKey('vendor-order-reason'),
-                                    icon: Icons.cancel_outlined,
-                                    text: cancelledGroupLabel(group),
-                                  )
-                                else
-                                  OrderLine(
-                                    icon: Icons.schedule,
-                                    text: group.sharesPickup
-                                        ? pickupRangeLabel(
-                                            context,
-                                            first.pickupStart,
-                                            first.pickupEnd,
-                                          )
-                                        : 'Pickup times differ',
-                                  ),
-                                // Opens and fades in, fades across or
-                                // closes and fades out when the customer
-                                // sets, changes or clears it.
-                                _Opening<String>(
-                                  value:
-                                      arrive != null &&
-                                          group.orders.any(
-                                            (o) => o.isActiveAt(now),
-                                          )
-                                      ? arrivalLabel(context, arrive)
-                                      : null,
-                                  animate: animate,
-                                  builder: (text, _) => OrderLine(
-                                    key: const ValueKey('vendor-order-arrival'),
-                                    icon: Icons.directions_walk,
-                                    text: text,
-                                  ),
-                                ),
-                              ],
+                                    )
+                                  : 'Pickup times differ',
+                            ),
+                          // Opens and fades in, fades across or
+                          // closes and fades out when the customer
+                          // sets, changes or clears it.
+                          _Opening<String>(
+                            value:
+                                arrive != null &&
+                                    group.orders.any((o) => o.isActiveAt(now))
+                                ? arrivalLabel(context, arrive)
+                                : null,
+                            animate: animate,
+                            builder: (text, _) => OrderLine(
+                              key: const ValueKey('vendor-order-arrival'),
+                              icon: Icons.directions_walk,
+                              text: text,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    const SizedBox(height: AppSpacing.sm),
-                    OrderTotalRow(
-                      key: const ValueKey('vendor-order-placed'),
-                      placedText: placedText,
-                      total: group.totalPrice,
-                      paymentText: group.paymentMethodText,
-                    ),
-                    // Small actions on the right, so the card stays a card.
-                    // Closes up when nothing is left to confirm or cancel.
-                    _Opening<(bool, bool, int)>(
-                      value: canConfirm || canCancel
-                          ? (canConfirm, canCancel, confirmable)
-                          : null,
-                      animate: animate,
-                      builder: (shown, leaving) => Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.xs),
-                        child: OrderActionButtons(
-                          busy: busy,
-                          enabled: !leaving,
-                          onCancel: shown.$2 ? (onCancel ?? () {}) : null,
-                          onConfirm: shown.$1 ? (onConfirm ?? () {}) : null,
-                          cancelLabel: group.isGroup ? 'Cancel All' : 'Cancel',
-                          confirmLabel: group.isGroup
-                              ? 'Confirm All (${shown.$3})'
-                              : 'Confirm',
+                      const SizedBox(height: AppSpacing.sm),
+                      Divider(height: 1, color: colors.outlineVariant),
+                      const SizedBox(height: AppSpacing.sm),
+                      VendorOrderTotal(
+                        key: const ValueKey('vendor-order-placed'),
+                        placedText: placedText,
+                        total: group.totalPrice,
+                        paymentText: group.paymentMethodText,
+                        hasActions: canConfirm || canCancel,
+                        oneRow: oneRow,
+                        animate: animate,
+                        // Closes up when nothing is left to confirm or cancel.
+                        actions: _Opening<(bool, bool, int)>(
+                          value: canConfirm || canCancel
+                              ? (canConfirm, canCancel, confirmable)
+                              : null,
+                          animate: animate,
+                          inline: oneRow,
+                          builder: (shown, leaving) => OrderActionButtons(
+                            maxWidth: oneRow ? null : width,
+                            busy: busy,
+                            enabled: !leaving,
+                            onCancel: shown.$2 ? (onCancel ?? () {}) : null,
+                            onConfirm: shown.$1 ? (onConfirm ?? () {}) : null,
+                            cancelLabel: cancelLabel,
+                            confirmLabel: confirmLabel(shown.$3),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

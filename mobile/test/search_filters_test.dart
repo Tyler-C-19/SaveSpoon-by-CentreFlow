@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -8,10 +10,12 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/widgets/scroll_edge_fade.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/data/recent_searches.dart';
 import 'package:savespoon/features/listings/data/saved_filters.dart';
+import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/domain/search_filters.dart';
 import 'package:savespoon/features/listings/presentation/pages/search_page.dart';
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
@@ -80,10 +84,15 @@ class _Server {
   List<Map<String, dynamic>> results = [_listing()];
   bool hasMore = false;
   final List<Uri> searches = [];
+  final List<Uri> maps = [];
 
   Future<http.Response> handle(http.Request request) async {
     if (request.url.path == '/api/favourites/ids') {
       return jsonResponse({'listingIds': []});
+    }
+    if (request.url.path == '/api/listings/map') {
+      maps.add(request.url);
+      return jsonResponse({'stalls': []});
     }
     searches.add(request.url);
     final firstPage = request.url.queryParameters['page'] == '1';
@@ -206,11 +215,83 @@ void main() {
       expect(filters.forKeyword(hasKeyword: false).sort, isNull);
       expect(
         filters.forKeyword(hasKeyword: false).sortFor(hasKeyword: false),
-        SearchSort.newest,
+        SearchSort.recommended,
       );
       expect(filters.forKeyword(hasKeyword: true), filters);
     });
   });
+
+  testWidgets('without a keyword For You comes first and is the default', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    await _openSheet(tester);
+
+    final sorts = [
+      for (final chip in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)))
+        (chip.key! as ValueKey<String>).value,
+    ];
+    expect(sorts.first, 'sort-recommended');
+    expect(sorts, isNot(contains('sort-best')));
+
+    await _tapInSheet(tester, 'filter-category-Rice');
+    await _tapInSheet(tester, 'sort-newest');
+    await _tapInSheet(tester, 'filter-apply');
+    expect(server.searches.last.queryParameters['sort'], 'newest');
+
+    await _openSheet(tester);
+    await _tapInSheet(tester, 'sort-recommended');
+    await _tapInSheet(tester, 'filter-apply');
+    expect(server.searches.last.queryParameters.containsKey('sort'), isFalse);
+    expect(find.text('For You'), findsOneWidget);
+  });
+
+  for (final (width, scale) in const [(320.0, 1.0), (360.0, 1.5)]) {
+    testWidgets('options sit in equal-width rows, each label on one line, '
+        'at $width x$scale', (tester) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, _Server());
+      await _openSheet(tester);
+      expect(tester.takeException(), isNull);
+
+      for (final label in [
+        'Price: Low to High',
+        'Price: High to Low',
+        'Shellfish',
+        'Peanuts',
+      ]) {
+        final text = find.text(label);
+        if (text.evaluate().isEmpty) continue;
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)).first,
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      }
+
+      final widths = {
+        for (final category in ListingOptions.categories)
+          tester
+              .getSize(_key('filter-category-$category'))
+              .width
+              .roundToDouble(),
+      };
+      expect(widths, hasLength(1));
+      final halal = tester.getSize(_key('filter-halal')).width;
+      expect(
+        tester.getSize(_key('filter-takes-card')).width,
+        moreOrLessEquals(halal, epsilon: 0.5),
+      );
+
+      await _tapInSheet(tester, 'filter-category-Rice');
+      await _tapInSheet(tester, 'filter-halal');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Apply stays off until something changes, and back again', (
     tester,
@@ -248,7 +329,7 @@ void main() {
       'page': '1',
     });
     expect(find.byType(SearchResultRow), findsOneWidget);
-    expect(find.text('Newest'), findsOneWidget);
+    expect(find.text('For You'), findsOneWidget);
     expect(_key('active-filter-category-Rice'), findsOneWidget);
     expect(_key('active-filter-avoid-egg'), findsOneWidget);
     expect(find.text('Avoid Egg'), findsOneWidget);
@@ -317,7 +398,10 @@ void main() {
 
       await _openSheet(tester);
       expect(_key('sort-best'), findsNothing);
-      expect(tester.widget<ChoiceChip>(_key('sort-newest')).selected, isTrue);
+      expect(
+        tester.widget<ChoiceChip>(_key('sort-recommended')).selected,
+        isTrue,
+      );
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
@@ -389,6 +473,45 @@ void main() {
       'category': 'Drinks',
       'page': '2',
     });
+  });
+
+  testWidgets('a picked filter always shows its tick', (tester) async {
+    for (final (width, scale) in [(320.0, 1.0), (411.0, 1.0), (360.0, 2.0)]) {
+      tester.view.physicalSize = Size(width, 700);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: _AndroidText(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: FilterSheet(
+                key: UniqueKey(),
+                current: const SearchFilters(categories: {'Rice', 'Desserts'}),
+                hasKeyword: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final label in ['Rice', 'Desserts']) {
+        expect(
+          find.descendant(
+            of: find.widgetWithText(FilterChip, label, skipOffstage: false),
+            matching: find.byIcon(Icons.check, skipOffstage: false),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+          reason: '$label at $width x$scale',
+        );
+      }
+    }
+    tester.view.reset();
   });
 
   testWidgets('the filter sheet never overflows', (tester) async {
@@ -501,12 +624,14 @@ void main() {
     expect(find.byKey(const ValueKey('filter-reset')).hitTestable(), findsOne);
   });
 
-  testWidgets(
-    'the chips stay on one line that scrolls sideways, fading at the edge',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 800);
+  for (final (width, scale) in const [(320.0, 1.0), (360.0, 1.5)]) {
+    testWidgets('the chips sit on one line that scrolls sideways, ending '
+        'with Clear All, at $width x$scale', (tester) async {
+      tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       SearchFilters? changed;
       await tester.pumpWidget(
         MaterialApp(
@@ -518,6 +643,7 @@ void main() {
                 avoid: {'shellfish', 'peanut'},
                 halalOnly: true,
                 openNow: true,
+                maxPrice: 5,
               ),
               hasKeyword: false,
               onChanged: (next) => changed = next,
@@ -526,28 +652,41 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       final tops = {
         for (final element in find.byType(InputChip).evaluate())
           tester.getTopLeft(find.byWidget(element.widget)).dy,
       };
       expect(tops, hasLength(1));
-      expect(find.byType(ShaderMask), findsOneWidget);
-      final scroll = tester.widget<SingleChildScrollView>(
-        find.byType(SingleChildScrollView),
+      expect(
+        find.ancestor(
+          of: find.byType(InputChip).first,
+          matching: find.byType(ScrollEdgeFade),
+        ),
+        findsOneWidget,
       );
-      expect(scroll.scrollDirection, Axis.horizontal);
+      await tester.ensureVisible(find.text('Up to RM 5.00'));
+      await tester.pumpAndSettle();
+      expect(find.text('Up to RM 5.00').hitTestable(), findsOneWidget);
+      // Clear All ends the line, after every chip, never over one.
+      final clearAll = find.byKey(const ValueKey('active-filter-clear-all'));
+      final lastChip = tester.getRect(find.byType(InputChip).last);
+      expect(
+        tester.getRect(clearAll).left,
+        greaterThanOrEqualTo(lastChip.right),
+      );
+      await tester.ensureVisible(clearAll);
+      await tester.pumpAndSettle();
+      final clear = tester.getRect(clearAll);
+      expect(clear.right, lessThanOrEqualTo(width));
+      expect(clear.height, greaterThanOrEqualTo(48));
 
-      await tester.dragUntilVisible(
-        find.byKey(const ValueKey('active-filter-clear-all')),
-        find.byType(SingleChildScrollView),
-        const Offset(-200, 0),
-      );
       await tester.tap(find.byKey(const ValueKey('active-filter-clear-all')));
       await tester.pumpAndSettle();
       expect(changed, SearchFilters.none);
-    },
-  );
+    });
+  }
 
   testWidgets('new results fade in, and a quiet refresh does not replay it', (
     tester,
@@ -648,9 +787,8 @@ void main() {
     expect(find.byType(SearchResultRow), findsOneWidget);
   });
 
-  testWidgets('category tiles grow with the text and never overflow', (
-    tester,
-  ) async {
+  testWidgets('category tiles grow with the text up to a cap and never '
+      'overflow', (tester) async {
     for (final scale in [1.0, 1.3, 1.5, 2.0]) {
       tester.view.physicalSize = const Size(320, 800);
       tester.view.devicePixelRatio = 1;
@@ -684,12 +822,17 @@ void main() {
       await tester.pumpAndSettle();
       final error = tester.takeException();
       if (error != null) fail('text x$scale: $error');
-      final tile = tester.getSize(_key('category-Rice'));
+      final tile = tester.getSize(
+        find.byKey(const ValueKey('category-Rice'), skipOffstage: false),
+      );
       expect(
         tile.width,
-        greaterThanOrEqualTo(84 * (_AndroidText(scale).scale(14) / 14) - 0.5),
+        greaterThanOrEqualTo(
+          84 * math.min(_AndroidText(scale).scale(14) / 14, 1.6) - 0.5,
+        ),
         reason: 'text x$scale',
       );
+      expect(tile.width, lessThanOrEqualTo(84 * 1.6 + 0.5));
     }
     tester.view.reset();
   });
@@ -753,13 +896,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(server.searches.length, searches);
-    final fading = tester.widget<AnimatedOpacity>(
-      find.descendant(
-        of: _key('active-filter-space-halal'),
-        matching: find.byType(AnimatedOpacity),
-      ),
+    final fading = tester.widget<FadeTransition>(
+      find
+          .descendant(
+            of: _key('active-filter-space-halal'),
+            matching: find.byType(FadeTransition),
+          )
+          .first,
     );
-    expect(fading.opacity, 0);
+    expect(fading.opacity.value, lessThan(1));
 
     await tester.pumpAndSettle();
     expect(_key('active-filter-halal'), findsNothing);

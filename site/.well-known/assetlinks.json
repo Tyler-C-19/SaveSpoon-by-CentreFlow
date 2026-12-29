@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.centreflow.savespoon",
+      "sha256_cert_fingerprints": [
+        "3A:6D:CF:CF:7A:FD:B6:84:3C:C5:A3:C6:BA:E6:EA:B9:CD:B8:40:32:74:C2:A7:60:9E:A0:A5:B5:8F:6D:FD:94"
+      ]
+    }
+  }
+]

@@ -3,11 +3,17 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_text_field.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../../core/widgets/info_box.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/profile_repository.dart';
 import '../../domain/user_profile.dart';
+import '../../../../core/widgets/dialog_buttons.dart';
+import 'dialog_body.dart';
+import 'profile_text_field.dart';
 
 const String accountDeletedMessage = 'Your account has been deleted.';
 
@@ -26,7 +32,7 @@ Future<void> runDeleteAccountFlow(
       context,
       'Account deletion is ${profile.lockMessage[0].toLowerCase()}'
       '${profile.lockMessage.substring(1)}',
-      title: 'Too many wrong tries',
+      title: 'Too Many Wrong Tries',
     );
     return;
   }
@@ -35,13 +41,22 @@ Future<void> runDeleteAccountFlow(
   try {
     summary = await repository.summary();
   } on ApiException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    if (!context.mounted) return;
+    showFailureSnackBar(
+      context,
+      what: "Couldn't check your account for deletion.",
+      reason: e.message,
+      onRetry: () {
+        if (context.mounted) runDeleteAccountFlow(context, profile);
+      },
+    );
     return;
   }
   if (!context.mounted) return;
 
-  if (summary.blocksDeletion) {
-    await _showBlocked(context, summary.blockedMessage);
+  final isVendor = profile.user.role == 'vendor';
+  if (summary.blocksDeletionFor(isVendor: isVendor)) {
+    await _showBlocked(context, summary.blockedMessageFor(isVendor: isVendor));
     return;
   }
 
@@ -67,16 +82,27 @@ Future<void> runDeleteAccountFlow(
 Future<void> _showBlocked(
   BuildContext context,
   String message, {
-  String title = "You can't delete your account yet",
+  String title = "You Can't Delete Your Account Yet",
 }) => showDialog(
   context: context,
   builder: (context) => AlertDialog(
-    title: Text(title),
-    content: Text(message),
+    titlePadding: dialogTitlePadding(context),
+    contentPadding: dialogContentPadding(context),
+    title: DialogTitle(title),
+    content: DialogBody(
+      child: InfoBox.text(
+        message,
+        key: const ValueKey('delete-account-blocked'),
+        icon: Icons.block_outlined,
+        tone: InfoTone.warning,
+      ),
+    ),
     actions: [
       TextButton(
+        style: TextButton.styleFrom(foregroundColor: AppColors.primaryOnTint)
+            .merge(AppButtonStyles.popupText),
         onPressed: () => Navigator.pop(context),
-        child: const Text('OK'),
+        child: const Text('Got It', textAlign: TextAlign.center),
       ),
     ],
   ),
@@ -91,24 +117,33 @@ Future<bool> _confirmWarning(
   final listings = summary.listingCount;
   final items = [
     'Your account and its details',
-    if (isVendor) 'Your vendor details',
+    if (isVendor) 'Your stall details',
     if (isVendor && listings > 0)
       'Your $listings listing${listings == 1 ? '' : 's'}',
     if (!isVendor) 'Your cart',
     if (profile.photoUrl != null) 'Your profile picture',
   ];
-  final colors = Theme.of(context).colorScheme;
-  final error = colors.error;
-
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Delete your account?'),
-      content: SingleChildScrollView(
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: const DialogTitle('Delete Your Account?'),
+      content: DialogBody(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // The warning first, so it is seen before Continue.
+            InfoBox(
+              icon: Icons.error_outline,
+              tone: InfoTone.danger,
+              child: const Text(
+                "Deletion is permanent and can't be undone.",
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             const Text('This deletes:'),
             const SizedBox(height: AppSpacing.sm),
             for (final item in items)
@@ -123,48 +158,27 @@ Future<bool> _confirmWarning(
                 ),
               ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
+            Text(
               'Past orders are kept so sales records stay correct.',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: colors.errorContainer,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: error),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.error_outline, color: error),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      "Deletion is permanent and can't be undone.",
-                      style: TextStyle(
-                        color: colors.onErrorContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: const Text('Cancel', textAlign: TextAlign.center),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
+        primary: FilledButton(
+          style: AppButtonStyles.dangerFilled(context),
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Continue'),
+          child: const Text('Continue', textAlign: TextAlign.center),
         ),
-      ],
+      ),
     ),
   );
   return confirmed ?? false;
@@ -175,24 +189,50 @@ Future<bool> _confirmAgain(BuildContext context) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: Icon(Icons.warning_amber_rounded, color: error, size: 36),
-      title: const Text('Are you sure?'),
-      content: Text(
-        'Your account will be permanently deleted. '
-        "You won't be able to recover it.",
-        style: TextStyle(color: error, fontWeight: FontWeight.w600),
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      iconPadding: const EdgeInsets.only(top: AppSpacing.lg),
+      // Left out at large text, so the warning keeps the room.
+      icon: LargeText.isLarge(context)
+          ? null
+          : Center(
+              child: Container(
+                key: const ValueKey('delete-account-mark'),
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(color: error, shape: BoxShape.circle),
+                // A triangle's weight sits low, so it looks centred a little up.
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  color: Theme.of(context).colorScheme.onError,
+                  size: 36,
+                ),
+              ),
+            ),
+      title: const DialogTitle('Are You Sure?'),
+      content: DialogBody(
+        child: Text(
+          'Your account will be permanently deleted. '
+          "You won't be able to recover it.",
+          style: TextStyle(color: error, fontWeight: FontWeight.w600),
+        ),
       ),
-      actions: [
-        TextButton(
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Keep My Account'),
+          child: const Text('Keep My Account', textAlign: TextAlign.center),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
+        primary: FilledButton(
+          style: AppButtonStyles.dangerFilled(context),
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('Yes, Delete Permanently'),
+          child: const Text(
+            'Yes, Delete Permanently',
+            textAlign: TextAlign.center,
+          ),
         ),
-      ],
+      ),
     ),
   );
   return confirmed ?? false;
@@ -250,10 +290,11 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final error = Theme.of(context).colorScheme.error;
     return AlertDialog(
-      title: const Text('Confirm deletion'),
-      content: SingleChildScrollView(
+      titlePadding: dialogTitlePadding(context),
+      contentPadding: dialogContentPadding(context),
+      title: const DialogTitle('Confirm Deletion'),
+      content: DialogBody(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -264,7 +305,8 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
                   : 'Type DELETE to delete your account.',
             ),
             const SizedBox(height: AppSpacing.md),
-            AppTextField(
+            ProfileTextField(
+              width: DialogButtons.dialogRow(context),
               label: widget.hasPassword ? 'Password' : 'Type DELETE',
               icon: widget.hasPassword
                   ? Icons.lock_outline
@@ -278,22 +320,23 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
+      actions: dialogActions(
+        context,
+        secondary: TextButton(
           onPressed: _isLoading ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: const Text('Cancel', textAlign: TextAlign.center),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: error),
+        primary: FilledButton(
+          style: AppButtonStyles.dangerFilled(context),
           onPressed: _isLoading ? null : _delete,
           child: _isLoading
               ? const SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Delete Permanently'),
+              : const Text('Delete Permanently', textAlign: TextAlign.center),
         ),
-      ],
+      ),
     );
   }
 }

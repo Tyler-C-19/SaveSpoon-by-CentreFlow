@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
-const { REPORT_TYPES, REPORT_STATUSES, DETAILS_MAX } = require('./reportOptions');
+const {
+  REPORT_TYPES, REPORT_STATUSES, DETAILS_MAX, REPORT_OUTCOMES, REVIEW_NOTE_MAX,
+} = require('./reportOptions');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -38,6 +40,12 @@ const reportSchema = new mongoose.Schema(
     reason: { type: String, required: true },
     details: { type: String, trim: true, maxlength: DETAILS_MAX },
     status: { type: String, enum: REPORT_STATUSES, default: 'open' },
+    // Set when an admin resolves or dismisses the report. A dismissed report has no outcome.
+    resolvedBy: { type: ObjectId, ref: 'User' },
+    resolvedByName: { type: String, trim: true },
+    resolvedAt: { type: Date },
+    outcome: { type: String, enum: Object.keys(REPORT_OUTCOMES) },
+    note: { type: String, trim: true, maxlength: REVIEW_NOTE_MAX },
     // Set when the reported stall's or customer's account is deleted; the report stays open. A listing
     // deleted on its own isn't marked: the admin page sees it's gone when it loads the listing.
     targetDeletedAt: { type: Date },
@@ -51,7 +59,7 @@ reportSchema.index(
 );
 reportSchema.index({ reporter: 1, createdAt: -1 });
 reportSchema.index({ status: 1, createdAt: -1 });
-reportSchema.index({ vendor: 1 });
-reportSchema.index({ customer: 1 });
+reportSchema.index({ vendor: 1, createdAt: -1 });
+reportSchema.index({ customer: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Report', reportSchema);

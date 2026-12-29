@@ -2,18 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/avatar_heading.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/first_line_icon.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../listings/presentation/pages/photo_view_page.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
+import '../../../listings/presentation/widgets/listing_card_rows.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
-import '../../../map/presentation/widgets/distance_pill.dart';
 import '../../../payments/data/card_payments.dart';
 import '../../../profile/presentation/widgets/profile_avatar.dart';
 import '../../../reports/domain/report_options.dart';
@@ -24,6 +28,7 @@ import '../../domain/stall_photo.dart';
 import '../../domain/vendor_info.dart';
 import '../widgets/pickup_info_row.dart';
 import '../widgets/vendor_pane.dart' show paymentMethodsText, vendorGone;
+import '../widgets/stall_rating.dart';
 import '../widgets/verified_badge.dart';
 
 typedef OpenStallListing = Future<void> Function(
@@ -98,7 +103,15 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
         _gone = e.statusCode == 404;
         _error = _gone ? vendorGone : e.message;
       });
+    } catch (_) {
+      if (!mounted || (silent && _details != null)) return;
+      setState(() => _error = ServerMessages.unreadable);
     }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    _load();
   }
 
   // The vendor can turn card payments on or off at any time, so the row is
@@ -140,10 +153,21 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
 
     final items = _gone ? const <Listing>[] : details?.listings ?? const [];
     const sides = EdgeInsets.symmetric(horizontal: AppSpacing.md);
+    // Nothing to show about the stall at all: one message near the top
+    // instead of an empty header.
+    final failedBlank =
+        _error != null && !_gone && info == null && name.isEmpty;
+    // Nothing known about the stall yet: one loader for the whole page.
+    final loadingBlank =
+        _error == null && !_gone && info == null && details == null;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Vendor Details'),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('Stall Details'),
+        ),
         actions: [
           if (!_gone)
             ReportMenuButton(
@@ -155,73 +179,104 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
       ),
       body: SafeArea(
         top: false,
-        child: RefreshIndicator(
-          onRefresh: _load,
-          // Slivers build only the cards on screen, so long stalls scroll smoothly.
-          child: CustomScrollView(
-            key: const ValueKey('stall-page'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              if (!_gone)
-                SliverToBoxAdapter(
-                  child: RepaintBoundary(
-                    child: StallPhotoCarousel(
-                      photos: info?.photos ?? const [],
-                      stallName: name,
-                      isLoading: info == null && _error == null,
-                    ),
-                  ),
-                ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  0,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _gone
-                        ? const [_GoneMessage()]
-                        : _content(context, info, details, name),
-                  ),
-                ),
-              ),
-              if (items.isNotEmpty)
-                SliverPadding(
-                  padding: sides,
-                  sliver: SliverGrid.builder(
-                    key: const ValueKey('stall-items'),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: AppSpacing.sm,
-                          mainAxisSpacing: AppSpacing.sm,
-                          mainAxisExtent: ListingCard.browseHeight,
+        child: ScrollEdgeFade(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            // Slivers build only the cards on screen, so long stalls scroll smoothly.
+            child: CustomScrollView(
+              key: const ValueKey('stall-page'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                if (failedBlank)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        child: LoadError(
+                          key: const ValueKey('stall-load-error'),
+                          title: "Couldn't load this stall",
+                          message: _error!,
+                          onRetry: _retry,
                         ),
-                    itemCount: items.length,
-                    itemBuilder: (context, index) => ListingCard(
-                      listing: items[index],
-                      showBadges: true,
+                      ),
+                    ),
+                  ),
+                if (_gone)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                        ),
+                        child: _GoneMessage(),
+                      ),
+                    ),
+                  ),
+                if (loadingBlank)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      key: ValueKey('stall-loading'),
+                      child: CircularProgressIndicator(),
+                    ),
+                  ),
+                if (!_gone && !failedBlank && !loadingBlank)
+                  SliverToBoxAdapter(
+                    child: RepaintBoundary(
+                      child: StallPhotoCarousel(
+                        photos: info?.photos ?? const [],
+                        stallName: name,
+                      ),
+                    ),
+                  ),
+                if (!_gone && !failedBlank && !loadingBlank)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _content(context, info, details, name),
+                      ),
+                    ),
+                  ),
+                if (items.isNotEmpty)
+                  SliverPadding(
+                    padding: sides,
+                    sliver: ListingCardRows(
+                      key: const ValueKey('stall-items'),
+                      listings: items,
                       inStallPane: true,
-                      onTap: () => _openListing(items[index]),
+                      cardBuilder: (listing) => ListingCard(
+                        listing: listing,
+                        showBadges: true,
+                        inStallPane: true,
+                        onTap: () => _openListing(listing),
+                      ),
                     ),
                   ),
-                ),
-              if (!_gone && info != null)
-                SliverPadding(
-                  padding: sides.copyWith(top: AppSpacing.md),
-                  sliver: SliverToBoxAdapter(
-                    child: ReportStallLine(
-                      listingId: widget.listingId,
-                      stallName: name,
-                      linkKey: const ValueKey('stall-report-stall'),
+                if (!_gone && info != null)
+                  SliverPadding(
+                    padding: sides.copyWith(top: AppSpacing.md),
+                    sliver: SliverToBoxAdapter(
+                      child: ReportStallLine(
+                        listingId: widget.listingId,
+                        stallName: name,
+                        linkKey: const ValueKey('stall-report-stall'),
+                      ),
                     ),
                   ),
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: AppSpacing.lg),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -244,6 +299,7 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
     final error = _error;
     final linkError = _linkError;
     final acceptsCard = _gone ? null : _acceptsCard;
+    final failed = error != null && details == null;
 
     final rows = [
       if (address != null)
@@ -251,7 +307,7 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
           icon: Icons.location_on_outlined,
           label: 'Pickup address',
           value: address,
-          note: DistanceLine(pin: location),
+          distanceTo: location,
           actionLabel: directionsLabel,
           actionIcon: directionsIcon,
           actionKey: const ValueKey('stall-find-on-maps'),
@@ -287,17 +343,17 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
     ];
 
     return [
-      Row(
-        children: [
-          ProfileAvatar(
-            name: name,
-            photoUrl: info?.photoUrl,
-            size: 56,
-            isLoading: info == null && error == null,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: StallNameText(
+      AvatarHeading(
+        avatar: ProfileAvatar(
+          name: name,
+          photoUrl: info?.photoUrl,
+          size: 56 * LargeText.iconScale(context, cap: 1.5),
+          isLoading: info == null && error == null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StallNameText(
               name,
               textKey: const ValueKey('stall-name'),
               verified: info?.verified ?? false,
@@ -305,9 +361,31 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
                 fontWeight: FontWeight.w800,
               ),
             ),
-          ),
-        ],
+            // Space kept while loading, so the stall's rating fades in
+            // without moving anything.
+            const SizedBox(height: AppSpacing.xs),
+            AnimatedOpacity(
+              opacity: info == null ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: StallRatingLine(
+                key: const ValueKey('stall-page-rating'),
+                average: info?.ratingAverage,
+                count: info?.ratingCount ?? 0,
+              ),
+            ),
+          ],
+        ),
       ),
+      // Said right under the name, so it shows without scrolling.
+      if (failed) ...[
+        const SizedBox(height: AppSpacing.lg),
+        LoadError(
+          key: const ValueKey('stall-load-error'),
+          title: "Couldn't load this stall",
+          message: error,
+          onRetry: _retry,
+        ),
+      ],
       if (description != null && description.isNotEmpty) ...[
         const SizedBox(height: AppSpacing.lg),
         const StallHeading(icon: Icons.info_outline, text: 'About This Stall'),
@@ -328,14 +406,9 @@ class _StallPageState extends State<StallPage> with AutoRefresh {
           ),
         ),
       ],
-      if (error != null && details == null) ...[
-        const SizedBox(height: AppSpacing.lg),
-        LoadError(
-          title: "Couldn't load this stall's items",
-          message: error,
-          onRetry: _load,
-        ),
-      ] else if (details == null)
+      if (failed)
+        const SizedBox.shrink()
+      else if (details == null)
         const Padding(
           padding: EdgeInsets.all(AppSpacing.xl),
           child: Center(child: CircularProgressIndicator()),
@@ -447,7 +520,20 @@ class _BestSellersRowState extends State<_BestSellersRow> {
         after: _after,
         child: SizedBox(
           key: const ValueKey('stall-best-sellers'),
-          height: ListingCard.browseHeight + _shadowRoom,
+          height:
+              ListingCard.heightFor(
+                context,
+                width: bestSellerWidth(
+                  constraints.maxWidth,
+                  listings.length,
+                  oneUp:
+                      ListingCard.columnsFor(context, constraints.maxWidth) ==
+                      1,
+                ),
+                listings: listings,
+                inStallPane: true,
+              ) +
+              _shadowRoom,
           child: ListView.separated(
             controller: _scroll,
             scrollDirection: Axis.horizontal,
@@ -459,7 +545,12 @@ class _BestSellersRowState extends State<_BestSellersRow> {
             separatorBuilder: (context, index) =>
                 const SizedBox(width: AppSpacing.sm),
             itemBuilder: (context, index) => SizedBox(
-              width: bestSellerWidth(constraints.maxWidth, listings.length),
+              width: bestSellerWidth(
+                constraints.maxWidth,
+                listings.length,
+                oneUp:
+                    ListingCard.columnsFor(context, constraints.maxWidth) == 1,
+              ),
               child: ListingCard(
                 listing: listings[index],
                 showBadges: true,
@@ -514,8 +605,10 @@ class EdgeFade extends StatelessWidget {
 }
 
 // Two cards fill the row. With 3, they are a little narrower so the third
-// peeks in at the edge, showing the row can be swiped.
-double bestSellerWidth(double rowWidth, int count) {
+// peeks in at the edge, showing the row can be swiped. With large text one
+// card nearly fills the row.
+double bestSellerWidth(double rowWidth, int count, {bool oneUp = false}) {
+  if (oneUp) return count <= 1 ? rowWidth : rowWidth * 0.82;
   final two = (rowWidth - AppSpacing.sm) / 2;
   if (count <= 2) return two;
   const peek = 0.25;
@@ -529,12 +622,10 @@ class StallPhotoCarousel extends StatefulWidget {
     super.key,
     required this.photos,
     required this.stallName,
-    this.isLoading = false,
   });
 
   final List<StallPhoto> photos;
   final String stallName;
-  final bool isLoading;
 
   @override
   State<StallPhotoCarousel> createState() => _StallPhotoCarouselState();
@@ -555,41 +646,43 @@ class _StallPhotoCarouselState extends State<StallPhotoCarousel> {
     final colors = Theme.of(context).colorScheme;
     final photos = widget.photos;
     if (photos.isEmpty) {
-      return AspectRatio(
-        aspectRatio: Listing.photoAspect,
+      return _PhotoBox(
         child: ColoredBox(
           key: const ValueKey('stall-photo-placeholder'),
           color: AppColors.field,
           child: Center(
-            child: widget.isLoading
-                ? const CircularProgressIndicator()
-                : Icon(Icons.storefront, size: 64, color: colors.primary),
+            child: Icon(Icons.storefront, size: 64, color: colors.primary),
           ),
         ),
       );
     }
     return Column(
       children: [
-        AspectRatio(
-          aspectRatio: Listing.photoAspect,
+        _PhotoBox(
           child: PageView.builder(
             key: const ValueKey('stall-photos'),
             itemCount: photos.length,
             onPageChanged: (index) => _page.value = index,
-            itemBuilder: (context, index) => GestureDetector(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PhotoViewPage(
-                    url: photos[index].url,
-                    title: widget.stallName,
+            itemBuilder: (context, index) => Semantics(
+              button: true,
+              label:
+                  'Photo ${index + 1} of ${photos.length} of '
+                  '${widget.stallName}, opens full screen',
+              child: GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PhotoViewPage(
+                      url: photos[index].url,
+                      title: widget.stallName,
+                    ),
                   ),
                 ),
-              ),
-              child: ListingImage(
-                url: photos[index].url,
-                placeholderUrl: photos[index].thumbUrl,
-                category: null,
-                iconSize: 64,
+                child: ListingImage(
+                  url: photos[index].url,
+                  placeholderUrl: photos[index].thumbUrl,
+                  category: null,
+                  iconSize: 64,
+                ),
               ),
             ),
           ),
@@ -627,6 +720,31 @@ class _StallPhotoCarouselState extends State<StallPhotoCarousel> {
   }
 }
 
+// The photo keeps its shape from the screen's width, but never takes more
+// than 40% of the screen's height.
+class _PhotoBox extends StatelessWidget {
+  const _PhotoBox({required this.child});
+
+  static const double maxShare = 0.4;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.sizeOf(context).height * maxShare;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxWidth / Listing.photoAspect;
+        return SizedBox(
+          width: double.infinity,
+          height: height < maxHeight ? height : maxHeight,
+          child: child,
+        );
+      },
+    );
+  }
+}
+
 // Same look as the vendor pane's section titles.
 class StallHeading extends StatelessWidget {
   const StallHeading({super.key, required this.icon, required this.text});
@@ -637,18 +755,20 @@ class StallHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final style = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 22, color: theme.colorScheme.primary),
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(
-          child: Text(
-            text,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        FirstLineIcon(
+          icon,
+          size: 22,
+          color: theme.colorScheme.primary,
+          style: style,
         ),
+        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+        Expanded(child: Text(text, style: style)),
       ],
     );
   }
@@ -682,6 +802,7 @@ class _GoneMessage extends StatelessWidget {
       key: const ValueKey('stall-gone'),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.storefront_outlined, size: 48, color: AppColors.textMuted),
           const SizedBox(height: AppSpacing.sm),
@@ -690,6 +811,16 @@ class _GoneMessage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FilledButton.tonal(
+            key: const ValueKey('stall-gone-browse'),
+            style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
+            onPressed: () => context.go(AppRoutes.customerSearch),
+            child: const Text(
+              'Browse Other Stalls',
+              textAlign: TextAlign.center,
             ),
           ),
         ],

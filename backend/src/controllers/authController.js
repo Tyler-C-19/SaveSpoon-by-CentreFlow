@@ -5,6 +5,8 @@ const otpService = require('../services/otpService');
 const emailService = require('../services/emailService');
 const googleService = require('../services/googleService');
 const { signToken } = require('../services/tokenService');
+const { isSuspended, suspendedBody } = require('../models/moderationOptions');
+const { applyDueSuspension } = require('../services/suspensionService');
 const {
   normaliseEmail, passwordError, emailError, codeError, registrationError, googleProfileError, isText,
 } = require('../validators/authValidators');
@@ -46,6 +48,8 @@ async function sendSession(res, user, status = 200) {
       code: 'ADMIN_USE_DASHBOARD',
     });
   }
+  const current = await applyDueSuspension(user);
+  if (isSuspended(current)) return res.status(403).json(suspendedBody(current));
   return res.status(status).json({ token: signToken(user.id), user: await withVendorStatus(user) });
 }
 
@@ -122,7 +126,7 @@ async function login(req, res) {
     return res.status(401).json({ error: BAD_LOGIN });
   }
 
-  if (user.role === 'admin') return sendSession(res, user);
+  if (user.role === 'admin' || isSuspended(user)) return sendSession(res, user);
 
   if (!user.emailVerified) {
     if (otpService.canSendNewCode(user)) await sendCode(user, 'verify_email');

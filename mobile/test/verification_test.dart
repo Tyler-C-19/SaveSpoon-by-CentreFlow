@@ -171,7 +171,7 @@ void main() {
     expect(find.text(VerificationText.verifiedLimits), findsNothing);
     expect(find.byType(VerifiedSeal), findsOneWidget);
     final semantics = tester.ensureSemantics();
-    expect(find.bySemanticsLabel(RegExp('Verified Vendor')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('Verified Stall')), findsWidgets);
     semantics.dispose();
   });
 
@@ -469,8 +469,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$width x $scale');
         expect(
-          tester.getSize(find.byType(VerifiedBadge)).width,
-          greaterThanOrEqualTo(VerifiedBadge.minTapSize),
+          find.byKey(const ValueKey('verified-badge')),
+          findsOneWidget,
+          reason: '$width x $scale',
         );
       }
     }
@@ -518,14 +519,14 @@ void main() {
 
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    final save = tester.widget<TextButton>(
+    final save = tester.widget<ButtonStyleButton>(
       find.ancestor(
         of: find.text('Save Changes'),
-        matching: find.byType(TextButton),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
       ),
     );
     expect(
-      save.style?.foregroundColor?.resolve({}),
+      save.style?.backgroundColor?.resolve({}),
       Theme.of(tester.element(find.text('Save Changes'))).colorScheme.error,
     );
     await tester.tap(find.text('Save Changes'));

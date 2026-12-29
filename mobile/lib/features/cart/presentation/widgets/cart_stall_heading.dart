@@ -3,8 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../orders/presentation/widgets/order_card.dart' show LineIcon;
 import '../../../payments/data/card_payments.dart';
 import '../../../seller_profile/presentation/widgets/text_with_action.dart';
+import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../domain/cart.dart';
 
 // Directions sits at the right, under a stall name too long to share a line.
@@ -27,9 +30,22 @@ class CartStallHeading extends StatelessWidget {
     final takesCard =
         context.read<CardPayments?>() != null &&
         items.any((entry) => entry.acceptsCard);
+    final muted = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.textMuted);
+    final VoidCallback? openStall = items.isEmpty
+        ? null
+        : () => showVendorPaneFor(
+            context,
+            listingId: items.first.listingId,
+            stallName: stallName,
+            itemName: items.first.itemName,
+          );
     final heading = TextWithAction(
       text: 'From $stallName',
+      maxLines: 2,
       style: Theme.of(context).textTheme.titleSmall,
+      onTextTap: openStall,
+      padLink: !takesCard,
       action: location == null
           ? null
           : ActionPill(
@@ -50,29 +66,38 @@ class CartStallHeading extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: !takesCard
           ? heading
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                heading,
-                Row(
-                  key: ValueKey('cart-card-accepted-$stallName'),
+          // Both lines together make one tap area of at least 48 dp, so the
+          // lines keep their normal spacing.
+          : InkWell(
+              key: ValueKey('cart-stall-heading-$stallName'),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              onTap: openStall,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.credit_card,
-                      size: 14,
-                      color: AppColors.textMuted,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Flexible(
-                      child: Text(
-                        'Card Payment accepted',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textMuted),
-                      ),
+                    heading,
+                    Row(
+                      key: ValueKey('cart-card-accepted-$stallName'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        LineIcon(
+                          Icons.credit_card,
+                          base: 14,
+                          color: AppColors.textMuted,
+                          style: muted,
+                        ),
+                        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+                        Flexible(
+                          child: Text('Card Payment Accepted', style: muted),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
     );
   }

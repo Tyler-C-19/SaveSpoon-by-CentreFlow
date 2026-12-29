@@ -186,4 +186,6 @@ class TodaySummary {
   // Some of today's orders were paid by card. `value` ("To collect")
   // is Pay at Pickup money only.
   final bool paidByCard;
+
+  bool get hasOrders => toCollect > 0 || pending > 0;
 }

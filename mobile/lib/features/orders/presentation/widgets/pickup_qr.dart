@@ -8,12 +8,17 @@ import 'package:qr/qr.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
+import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../domain/pickup_link.dart';
 import 'collected_tick.dart';
 import 'fold_switcher.dart';
+import 'order_text.dart';
 
 // The pickup QR drawn from [data] in the brand green with the SaveSpoon logo
 // in the middle, and the light margin scanners need. Error correction H
@@ -80,6 +85,7 @@ class PickupQr extends StatelessWidget {
                 markAsset,
                 key: const ValueKey('pickup-qr-logo'),
                 fit: BoxFit.contain,
+                excludeFromSemantics: true,
               ),
             ),
           ),
@@ -222,7 +228,7 @@ class _PickupQrCardState extends State<PickupQrCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Show this at ${widget.stallName} when you pick up.',
+            keepLastWords('Show this at ${widget.stallName} when you pick up.'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium,
           ),
@@ -231,19 +237,26 @@ class _PickupQrCardState extends State<PickupQrCard> {
             builder: (context, box) => Center(
               // Tapping the QR enlarges it too, like the button below.
               child: Semantics(
+                container: true,
                 label: 'Pickup QR code. Code ${spacedPickupCode(code)}',
                 hint: 'Double tap to enlarge',
                 image: true,
-                child: GestureDetector(
-                  key: const ValueKey('pickup-qr-tap'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _enlarge,
-                  child: Opacity(
-                    opacity: _away ? 0 : 1,
-                    child: PickupQr(
-                      key: _qrKey,
-                      data: pickupLink(code),
-                      size: box.maxWidth < maxQrSize ? box.maxWidth : maxQrSize,
+                button: true,
+                onTap: _enlarge,
+                child: ExcludeSemantics(
+                  child: GestureDetector(
+                    key: const ValueKey('pickup-qr-tap'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _enlarge,
+                    child: Opacity(
+                      opacity: _away ? 0 : 1,
+                      child: PickupQr(
+                        key: _qrKey,
+                        data: pickupLink(code),
+                        size: box.maxWidth < maxQrSize
+                            ? box.maxWidth
+                            : maxQrSize,
+                      ),
                     ),
                   ),
                 ),
@@ -263,10 +276,13 @@ class _PickupQrCardState extends State<PickupQrCard> {
             ),
           ),
           Text(
-            "If the QR won't scan, the vendor can type this code.",
+            keepLastWords(
+              "If the QR won't scan, the stall can type this code.",
+            ),
+            key: const ValueKey('pickup-code-help'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textMuted,
+              color: colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -274,8 +290,11 @@ class _PickupQrCardState extends State<PickupQrCard> {
             child: TextButton.icon(
               key: const ValueKey('pickup-qr-enlarge'),
               onPressed: _enlarge,
-              icon: const Icon(Icons.open_in_full),
-              label: const Text('Enlarge QR'),
+              icon: LargeText.buttonLead(
+                context,
+                const Icon(Icons.open_in_full),
+              ),
+              label: const Text('Enlarge QR', textAlign: TextAlign.center),
             ),
           ),
           if (items.length > 1) PickupQrItems(items: items),
@@ -337,11 +356,13 @@ class _PickupQrItemsState extends State<PickupQrItems> {
               key: const ValueKey('pickup-qr-items-more'),
               style: TextButton.styleFrom(
                 padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
               ),
               onPressed: () => setState(() => _all = !_all),
               child: Text(
                 _all ? 'Show Less' : 'View All ${items.length} Items',
+                textAlign: TextAlign.center,
               ),
             ),
           ),
@@ -469,64 +490,69 @@ class LargePickupQrPage extends StatelessWidget {
             final width = box.maxWidth - AppSpacing.md * 2;
             final height = box.maxHeight * 0.65;
             final size = width < height ? width : height;
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FadeTransition(
-                    opacity: text,
-                    child: Text(
-                      'Show this at $stallName when you pick up.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Center(
-                    child: Semantics(
-                      label: 'Pickup QR code. Code ${spacedPickupCode(code)}',
-                      image: true,
-                      child: _FlyFrom(
-                        t: move,
-                        source: source,
-                        child: PickupQr(
-                          key: const ValueKey('pickup-qr-large'),
-                          data: pickupLink(code),
-                          size: size > 0 ? size : 0,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  FadeTransition(
-                    opacity: text,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        spacedPickupCode(code),
-                        style: theme.textTheme.displaySmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 6,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (itemCount > 1) ...[
-                    const SizedBox(height: AppSpacing.md),
+            return ScrollEdgeFade(
+              maskKey: const ValueKey('pickup-qr-large-fade'),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     FadeTransition(
                       opacity: text,
                       child: Text(
-                        'This QR covers $itemCount items',
-                        key: const ValueKey('pickup-qr-large-items'),
+                        keepLastWords(
+                          'Show this at $stallName when you pick up.',
+                        ),
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textMuted,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Center(
+                      child: Semantics(
+                        label: 'Pickup QR code. Code ${spacedPickupCode(code)}',
+                        image: true,
+                        child: _FlyFrom(
+                          t: move,
+                          source: source,
+                          child: PickupQr(
+                            key: const ValueKey('pickup-qr-large'),
+                            data: pickupLink(code),
+                            size: size > 0 ? size : 0,
+                          ),
                         ),
                       ),
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    FadeTransition(
+                      opacity: text,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          spacedPickupCode(code),
+                          style: theme.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 6,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (itemCount > 1) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      FadeTransition(
+                        opacity: text,
+                        child: Text(
+                          'This QR covers $itemCount items',
+                          key: const ValueKey('pickup-qr-large-items'),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             );
           },
@@ -725,59 +751,86 @@ class _PickupQrSheetState extends State<PickupQrSheet> {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: _cap ?? double.infinity),
-        child: SingleChildScrollView(
-          key: _contentKey,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            0,
-            AppSpacing.md,
-            AppSpacing.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Pickup QR',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
+        child: ScrollEdgeFade(
+          maskKey: const ValueKey('pickup-qr-sheet-fade'),
+          child: SingleChildScrollView(
+            key: _contentKey,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              0,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Pickup QR',
+                      key: const ValueKey('pickup-qr-sheet-heading'),
+                      textAlign: TextAlign.center,
+                      style: HeadingStyles.sheet(context),
+                    ),
+                  ),
                 ),
-              ),
-              FoldSwitcher(
-                child: widget.shared || order.qrItems.length > 1
-                    ? const SizedBox(key: ValueKey('pickup-qr-sheet-shared'))
-                    : Padding(
-                        key: const ValueKey('pickup-qr-sheet-item'),
-                        padding: const EdgeInsets.only(top: AppSpacing.xs),
-                        child: Text(
-                          '${order.itemName} · Quantity: ${order.quantity}',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textMuted,
+                FoldSwitcher(
+                  child: widget.shared || order.qrItems.length > 1
+                      ? const SizedBox(key: ValueKey('pickup-qr-sheet-shared'))
+                      : Padding(
+                          key: const ValueKey('pickup-qr-sheet-item'),
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              '${order.itemName} · Quantity:\u00a0${order.quantity}',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         ),
+                ),
+                if (showing)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text(
+                      keepTimes(
+                        'Pickup: ${pickupRangeLabel(context, order.pickupStart, order.pickupEnd)}',
                       ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FoldSwitcher(
-                child: showing
-                    ? PickupQrCard(
-                        code: code,
-                        stallName: order.stallName,
-                        maxQrSize: 240,
-                        bordered: false,
-                        items: order.qrItems,
-                      )
-                    : order.status == 'completed'
-                    // The vendor scanned it: a green tick, not the grey
-                    // closed note.
-                    ? const CollectedTick(key: ValueKey('pickup-qr-collected'))
-                    : _Closed(
-                        key: const ValueKey('pickup-qr-closed'),
-                        text: closedPickupText(order),
+                      key: const ValueKey('pickup-qr-sheet-window'),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-              ),
-            ],
+                    ),
+                  ),
+                const SizedBox(height: AppSpacing.md),
+                FoldSwitcher(
+                  child: showing
+                      ? PickupQrCard(
+                          code: code,
+                          stallName: order.stallName,
+                          maxQrSize: 240,
+                          bordered: false,
+                          items: order.qrItems,
+                        )
+                      : order.status == 'completed'
+                      // The vendor scanned it: a green tick, not the grey
+                      // closed note.
+                      ? const CollectedTick(
+                          key: ValueKey('pickup-qr-collected'),
+                        )
+                      : _Closed(
+                          key: const ValueKey('pickup-qr-closed'),
+                          text: closedPickupText(order),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -804,7 +857,11 @@ class _Closed extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
       child: Column(
         children: [
-          Icon(Icons.qr_code_2, size: 48, color: AppColors.textMuted),
+          Icon(
+            Icons.qr_code_2,
+            size: LargeText.icon(context, 48),
+            color: AppColors.textMuted,
+          ),
           const SizedBox(height: AppSpacing.sm),
           Text(
             text,

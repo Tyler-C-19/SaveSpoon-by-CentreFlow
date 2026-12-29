@@ -6,7 +6,10 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/chip_row.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../domain/sales_summary.dart';
@@ -66,14 +69,18 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
           _error = null;
         }
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted || period != _period) return;
+      final message = e is ApiException ? e.message : ServerMessages.unreadable;
       if (_loaded[period] == null) {
-        setState(() => _error = e.message);
+        setState(() => _error = message);
       } else if (!silent) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(e.message)));
+        showFailureSnackBar(
+          context,
+          what: "Couldn't load your sales.",
+          reason: message,
+          onRetry: _load,
+        );
       }
     }
   }
@@ -95,22 +102,19 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
     if (mounted) await _load(silent: true);
   }
 
-  Widget _periodChips() => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        for (final period in SalesPeriod.values)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: ChoiceChip(
-              key: ValueKey('period-${period.query}'),
-              label: Text(period.label),
-              selected: period == _period,
-              onSelected: (_) => _choose(period),
-            ),
-          ),
-      ],
-    ),
+  // One line that scrolls sideways.
+  Widget _periodChips() => ChipRow(
+    key: const ValueKey('period-chips'),
+    padding: EdgeInsets.zero,
+    children: [
+      for (final period in SalesPeriod.values)
+        ChoiceChip(
+          key: ValueKey('period-${period.query}'),
+          label: Text(period.label),
+          selected: period == _period,
+          onSelected: (_) => _choose(period),
+        ),
+    ],
   );
 
   List<Widget> _figures(SalesSummary summary) {
@@ -125,8 +129,8 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
             : '$share% of the ${summary.stockOffered} items you offered sold.',
         rising: _longer,
         textKey: const ValueKey('sold-share-line'),
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: AppColors.textMuted),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
       const SizedBox(height: AppSpacing.lg),
       BestSellersCard(
@@ -165,39 +169,67 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
     _watchPushes();
     final summary = _error == null ? _shown : _loaded[_period];
     final navBar = MediaQuery.paddingOf(context).bottom;
+    const sides = EdgeInsets.symmetric(horizontal: AppSpacing.md);
     return Scaffold(
       appBar: AppBar(title: const Text('Sales History')),
-      body: RefreshIndicator(
-        onRefresh: () => _load(silent: true),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-            navBar + AppSpacing.md,
+      body: ScrollEdgeFade(
+        child: RefreshIndicator(
+          onRefresh: () => _load(silent: true),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                ),
+                sliver: SliverList.list(
+                  children: [
+                    const SalesSectionTitle(
+                      text: 'Total Sales',
+                      caption: 'Counts orders that were not cancelled.',
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _periodChips(),
+                  ],
+                ),
+              ),
+              // A failure or the first load centres in the room below the
+              // chips.
+              if (_error != null && summary == null)
+                SliverPadding(
+                  padding: sides,
+                  sliver: SliverStateArea(
+                    padding: EdgeInsets.zero,
+                    child: LoadError(
+                      title: "Couldn't load your sales",
+                      message: _error!,
+                      onRetry: _load,
+                    ),
+                  ),
+                )
+              else if (summary == null)
+                const SliverPadding(
+                  padding: sides,
+                  sliver: SliverStateArea(
+                    padding: EdgeInsets.zero,
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    navBar + AppSpacing.md,
+                  ),
+                  sliver: SliverList.list(children: _figures(summary)),
+                ),
+            ],
           ),
-          children: [
-            const SalesSectionTitle(
-              text: 'Total Sales',
-              caption: 'Counts orders that were not cancelled.',
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _periodChips(),
-            const SizedBox(height: AppSpacing.md),
-            if (_error != null && summary == null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.lg),
-                child: LoadError(message: _error!, onRetry: _load),
-              )
-            else if (summary == null)
-              const Padding(
-                padding: EdgeInsets.all(AppSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else
-              ..._figures(summary),
-          ],
         ),
       ),
     );

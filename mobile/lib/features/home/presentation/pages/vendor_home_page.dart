@@ -5,17 +5,21 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/auto_refresh.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../listings/data/listing_repository.dart';
-import '../../../listings/presentation/widgets/icon_scale.dart';
+import '../../../profile/data/profile_repository.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../sales/domain/sales_summary.dart';
 import '../../../sales/presentation/pages/sales_history_page.dart';
 import '../../../sales/presentation/widgets/sales_widgets.dart';
-import '../../../seller_profile/presentation/widgets/profile_banner.dart';
+import '../../../seller_profile/presentation/widgets/stall_rating.dart';
 import '../../../vendor_orders/presentation/pages/scan_pickup_page.dart';
+import '../../../vendor_orders/presentation/widgets/today_summary.dart'
+    show SizeFadeSwitcher;
+import '../../../vendor_orders/presentation/widgets/vendor_layout.dart';
 
 void _openOrders(BuildContext context) => context.go(AppRoutes.vendorOrders);
 
@@ -64,9 +68,14 @@ class VendorHomePage extends StatefulWidget {
 }
 
 class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
+  // The stall's name from the last figures this app run (one repository per
+  // run), so the welcome keeps it when the figures can't load.
+  static final Expando<String> _knownStallNames = Expando();
+
   SalesSummary? _today;
   SalesSummary? _month;
   String? _error;
+  String? _stallName;
 
   @override
   void initState() {
@@ -86,15 +95,45 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
         repository.fetchSales(SalesPeriod.month),
       ]);
       if (!mounted) return;
+      if (results[0].stallName.isNotEmpty) {
+        _knownStallNames[repository] = results[0].stallName;
+      }
       setState(() {
         _today = results[0];
         _month = results[1];
         _error = null;
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       // A background refresh that fails keeps the figures already shown.
-      if (_today == null) setState(() => _error = e.message);
+      if (_today == null) {
+        setState(
+          () => _error = e is ApiException
+              ? e.message
+              : ServerMessages.unreadable,
+        );
+        _loadStallName();
+      }
+    }
+  }
+
+  // Without figures the stall's name comes from what this app run already
+  // knows, or else from the account's profile.
+  Future<void> _loadStallName() async {
+    final known = _knownStallNames[context.read<ListingRepository>()];
+    if (known != null) {
+      setState(() => _stallName = known);
+      return;
+    }
+    final profiles = context.read<ProfileRepository?>();
+    if (profiles == null || _stallName != null) return;
+    try {
+      final name = (await profiles.fetch()).vendor?.businessName;
+      if (mounted && name != null && name.isNotEmpty) {
+        setState(() => _stallName = name);
+      }
+    } catch (_) {
+      // The welcome stays without the stall line.
     }
   }
 
@@ -181,7 +220,6 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
       bottom: false,
       child: Column(
         children: [
-          const ProfileBanner(),
           Expanded(
             child: Stack(
               children: [
@@ -199,50 +237,44 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
                     children: [
                       _Welcome(
                         name: firstNameOf(auth.user?.name ?? ''),
-                        stallName: today?.stallName ?? '',
+                        stallName: today?.stallName ?? _stallName ?? '',
+                        rating: today,
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       const SalesSectionTitle(text: 'Quick Actions'),
                       const SizedBox(height: AppSpacing.sm),
                       // Scan QR is the third action.
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _QuickAction(
-                                key: const ValueKey('todays-orders'),
-                                icon: Icons.receipt_long_outlined,
-                                label: "Today's Orders",
-                                onTap: _openOrders,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: _QuickAction(
-                                key: const ValueKey('sales-history'),
-                                icon: Icons.history,
-                                label: 'Sales History',
-                                onTap: () => _openHistory(SalesPeriod.today),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: _QuickAction(
-                                key: const ValueKey('home-scan-qr'),
-                                icon: Icons.qr_code_scanner,
-                                label: 'Scan QR',
-                                onTap: _scan,
-                              ),
-                            ),
-                          ],
-                        ),
+                      _QuickActions(
+                        actions: [
+                          _QuickAction(
+                            key: const ValueKey('todays-orders'),
+                            icon: Icons.receipt_long_outlined,
+                            label: "Today's Orders",
+                            onTap: _openOrders,
+                          ),
+                          _QuickAction(
+                            key: const ValueKey('sales-history'),
+                            icon: Icons.history,
+                            label: 'Sales History',
+                            onTap: () => _openHistory(SalesPeriod.today),
+                          ),
+                          _QuickAction(
+                            key: const ValueKey('home-scan-qr'),
+                            icon: Icons.qr_code_scanner,
+                            label: 'Scan QR',
+                            onTap: _scan,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       if (_error != null && today == null)
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpacing.lg),
-                          child: LoadError(message: _error!, onRetry: _load),
+                          child: LoadError(
+                            title: "Couldn't load your sales",
+                            message: _error!,
+                            onRetry: _load,
+                          ),
                         )
                       else if (today == null || month == null)
                         const Padding(
@@ -306,16 +338,24 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
   }
 }
 
-// "Welcome back, <first name>" on one line, with the stall name under it.
+// "Welcome back, <first name>", wrapping at large text, with the stall name
+// and rating under it once the figures have loaded.
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.name, required this.stallName});
+  const _Welcome({
+    required this.name,
+    required this.stallName,
+    required this.rating,
+  });
 
   final String name;
   final String stallName;
+  // The stall's rating comes with the figures.
+  final SalesSummary? rating;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final rating = this.rating;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -330,46 +370,123 @@ class _Welcome extends StatelessWidget {
             ],
           ),
           key: const ValueKey('welcome'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        AnimatedOpacity(
-          opacity: stallName.isEmpty ? 0 : 1,
-          duration: const Duration(milliseconds: 200),
-          child: Row(
-            children: [
-              Icon(
-                Icons.storefront_outlined,
-                size: 16 * iconScale(context),
-                color: AppColors.textMuted,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  stallName.isEmpty ? ' ' : stallName,
-                  key: const ValueKey('stall-name'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textMuted,
+        // Without a stall name or figures there is no stall line, so no
+        // empty gap shows. The rating comes only with the figures.
+        SizeFadeSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : SizeFadeSwitcher.standard,
+          child: rating == null && stallName.isEmpty
+              ? const SizedBox(key: ValueKey('stall-lines-none'))
+              : Column(
+                  key: ValueKey(
+                    rating == null ? 'stall-name-only' : 'stall-lines',
                   ),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (stallName.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      IconNote(
+                        icon: Icons.storefront_outlined,
+                        text: stallName,
+                        textKey: const ValueKey('stall-name'),
+                        maxLines: 2,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                    if (rating != null) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      StallRatingLine(
+                        key: const ValueKey('vendor-home-rating'),
+                        average: rating.ratingAverage,
+                        count: rating.ratingCount,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Manage your surplus food easily!',
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: AppColors.textMuted,
           ),
         ),
       ],
+    );
+  }
+}
+
+// Three tiles on one line, each with its icon over its label; at large text,
+// or when a word of a label won't fit a tile, one full-width row per action:
+// icon, label and an arrow.
+class _QuickActions extends StatelessWidget {
+  const _QuickActions({required this.actions});
+
+  final List<_QuickAction> actions;
+
+  static TextStyle? labelStyle(BuildContext context) =>
+      Theme.of(context).textTheme.labelLarge
+          ?.copyWith(fontWeight: FontWeight.w700);
+
+  // Whether every word of every label fits a tile [width] wide.
+  static bool labelsFit(
+    BuildContext context,
+    double width,
+    List<String> labels,
+  ) {
+    final room = width - _QuickAction.sidePadding * 2;
+    final style = labelStyle(context);
+    return labels.every(
+      (label) => label
+          .split(' ')
+          .every((word) => textWidthOf(context, word, style) <= room),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final gaps = AppSpacing.sm * (actions.length - 1);
+        final tile = (constraints.maxWidth - gaps) / actions.length;
+        final labelled =
+            !LargeText.isLarge(context) &&
+            labelsFit(context, tile, [
+              for (final action in actions) action.label,
+            ]);
+        if (!labelled) {
+          return Column(
+            key: const ValueKey('quick-actions-rows'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, action) in actions.indexed) ...[
+                if (index > 0) const SizedBox(height: AppSpacing.sm),
+                action.withLayout(false),
+              ],
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            key: const ValueKey('quick-actions-labelled'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, action) in actions.indexed) ...[
+                if (index > 0) const SizedBox(width: AppSpacing.sm),
+                Expanded(child: action.withLayout(labelled)),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -380,16 +497,33 @@ class _QuickAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.asTile = true,
   });
+
+  static const double sidePadding = AppSpacing.sm;
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool asTile;
+
+  _QuickAction withLayout(bool show) => _QuickAction(
+    key: key,
+    icon: icon,
+    label: label,
+    onTap: onTap,
+    asTile: show,
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
+    final iconWidget = Icon(
+      icon,
+      size: LargeText.icon(context, 28),
+      color: theme.colorScheme.primary,
+    );
+    final tile = Material(
       color: theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -398,32 +532,47 @@ class _QuickAction extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.md,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 28 * iconScale(context),
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: asTile ? sidePadding : AppSpacing.md,
+              vertical: AppSpacing.md,
+            ),
+            child: asTile
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      iconWidget,
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: _QuickActions.labelStyle(context),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      iconWidget,
+                      SizedBox(width: LargeText.gap(context, AppSpacing.md)),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: _QuickActions.labelStyle(context),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
     );
+    return tile;
   }
 }
 
@@ -442,33 +591,65 @@ class _MonthSummary extends StatelessWidget {
       fontWeight: FontWeight.w800,
       color: theme.colorScheme.primary,
     );
-    Widget figure(
-      String key,
-      double amount,
-      String Function(double) format,
-      String label,
-    ) => Expanded(
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: RollingFigure(
-              amount,
-              format: format,
-              textKey: ValueKey('month-$key'),
-              style: style,
-            ),
-          ),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textMuted,
-            ),
-          ),
-        ],
-      ),
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: AppColors.textMuted,
     );
+    final figures = [
+      ('sales', summary.sales, salesMoneyLabel, 'Sales'),
+      ('items-sold', summary.itemsSold.toDouble(), countLabel, 'Items Sold'),
+      (
+        'sold-share',
+        (share ?? 0).toDouble(),
+        (double value) => share == null ? '-' : '${value.round()}%',
+        'Of Stock Sold',
+      ),
+    ];
+    Widget amount(String key, double value, String Function(double) format) =>
+        RollingFigure(
+          value,
+          format: format,
+          spoken: key == 'sales' ? salesSpoken : null,
+          textKey: ValueKey('month-$key'),
+          style: style,
+        );
+    // Three across; at large text or when narrow, one line each with the
+    // label beside its figure, so nothing is shrunk.
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(1) >= 1.3 ||
+        MediaQuery.sizeOf(context).width < 340;
+    final body = stacked
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (key, value, format, label) in figures)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.sm,
+                    children: [
+                      Text(label, style: muted),
+                      amount(key, value, format),
+                    ],
+                  ),
+                ),
+            ],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (key, value, format, label) in figures)
+                Expanded(
+                  child: Column(
+                    children: [
+                      amount(key, value, format),
+                      Text(label, textAlign: TextAlign.center, style: muted),
+                    ],
+                  ),
+                ),
+            ],
+          );
     return Container(
       key: const ValueKey('month-summary'),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -486,24 +667,7 @@ class _MonthSummary extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              figure('sales', summary.sales, salesMoneyLabel, 'Sales'),
-              figure(
-                'items-sold',
-                summary.itemsSold.toDouble(),
-                countLabel,
-                'Items Sold',
-              ),
-              figure(
-                'sold-share',
-                (share ?? 0).toDouble(),
-                (value) => share == null ? '-' : '${value.round()}%',
-                'Of Stock Sold',
-              ),
-            ],
-          ),
+          body,
         ],
       ),
     );

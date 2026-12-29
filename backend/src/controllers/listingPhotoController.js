@@ -3,7 +3,7 @@ const photoService = require('../services/photoService');
 const listingPhotos = require('../services/listingPhotoService');
 const { cropError } = require('../validators/userValidators');
 const { createUsageLimiter } = require('../services/usageLimiter');
-const { findOwnListing, EDITABLE_STATUSES, PICKUP_OVER } = require('./listingController');
+const { findOwnListing, EDITABLE_STATUSES, PICKUP_OVER, closedBody } = require('./listingController');
 
 const UNAVAILABLE = { error: "Our server couldn't upload the photo right now. Please try again later.", code: 'PHOTOS_UNAVAILABLE' };
 const BAD_FRAMING = 'Adjust the photo framing again.';
@@ -37,7 +37,7 @@ async function findEditable(req, res) {
   const found = await findOwnListing(req, res);
   if (!found) return null;
   if (!isOpen(found.listing)) {
-    res.status(409).json(PICKUP_OVER);
+    res.status(409).json(closedBody(found.listing));
     return null;
   }
   return found.listing;

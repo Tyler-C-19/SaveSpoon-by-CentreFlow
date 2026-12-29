@@ -191,13 +191,14 @@ export function nextShown(shown, values, keyOf, hasEmpty = true) {
   const rows = shown.filter((item) => item.key !== EMPTY_KEY)
   const empty = shown.find((item) => item.key === EMPTY_KEY)
 
+  // The empty message and the rows swap at the same time: one grows while the other closes.
   if (values.length === 0) {
-    if (rows.length > 0) return rows.map((item) => ({ ...item, phase: 'leave' }))
-    if (!hasEmpty) return []
-    if (empty) return [{ ...empty, phase: empty.phase === 'leave' ? 'enter' : empty.phase }]
-    return [{ key: EMPTY_KEY, value: null, phase: 'enter' }]
+    const message = !hasEmpty ? []
+      : empty ? [{ ...empty, phase: empty.phase === 'leave' ? 'enter' : empty.phase }]
+        : [{ key: EMPTY_KEY, value: null, phase: 'enter' }]
+    return [...message, ...rows.map((item) => ({ ...item, phase: 'leave' }))]
   }
-  if (empty) return [{ ...empty, phase: 'leave' }]
+  const closing = empty ? [{ ...empty, phase: 'leave' }] : []
 
   const wanted = new Set(values.map(keyOf))
   const before = new Map(rows.map((item) => [item.key, item]))
@@ -220,5 +221,5 @@ export function nextShown(shown, values, keyOf, hasEmpty = true) {
     }
     next.splice(at, 0, { ...item, phase: 'leave' })
   })
-  return next
+  return [...closing, ...next]
 }

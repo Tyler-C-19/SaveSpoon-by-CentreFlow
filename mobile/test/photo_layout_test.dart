@@ -178,9 +178,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a very long order name ends with an ellipsis after 3 lines', (
-    tester,
-  ) async {
+  testWidgets('a very long order name ends with an ellipsis after 4 lines '
+      'on a narrow screen', (tester) async {
     await _pumpAt(
       tester,
       OrderConfirmationPage(
@@ -190,7 +189,7 @@ void main() {
       width: 320,
     );
     final name = tester.widget<Text>(find.textContaining('12 x Roti Jala'));
-    expect(name.maxLines, 3);
+    expect(name.maxLines, 4);
     expect(name.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
   });

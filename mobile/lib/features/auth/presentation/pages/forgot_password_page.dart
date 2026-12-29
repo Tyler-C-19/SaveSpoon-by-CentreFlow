@@ -54,7 +54,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   Widget build(BuildContext context) {
     return AuthPageLayout(
-      title: 'Forgot password',
+      title: 'Forgot Password',
       subtitle: "Enter your email and we'll send you a reset code.",
       children: [
         Form(
@@ -72,7 +72,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         const SizedBox(height: AppSpacing.lg),
         ErrorText(_error),
         AppButton(
-          label: 'Send code',
+          label: 'Send Code',
           isLoading: _isLoading,
           onPressed: _submit,
         ),

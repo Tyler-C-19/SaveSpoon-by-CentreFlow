@@ -118,11 +118,15 @@ class _PictureFramerState extends State<PictureFramer> {
     final colors = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
+        // With too little height for the slider, the picture keeps the
+        // room and pinching still zooms.
+        final slider =
+            widget.canMove && constraints.maxHeight >= 96 + _sliderHeight;
         final side = math.max(
-          80.0,
+          40.0,
           math.min(
             constraints.maxWidth,
-            (constraints.maxHeight - (widget.canMove ? _sliderHeight : 0)) *
+            (constraints.maxHeight - (slider ? _sliderHeight : 0)) *
                 widget.aspect,
           ),
         );
@@ -183,7 +187,7 @@ class _PictureFramerState extends State<PictureFramer> {
                 ),
               ),
             ),
-            if (widget.canMove)
+            if (slider)
               SizedBox(
                 height: _sliderHeight,
                 width: side,

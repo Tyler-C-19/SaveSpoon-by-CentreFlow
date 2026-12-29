@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../domain/food_prefs.dart';
 import '../domain/photo_crop.dart';
 import '../domain/user_profile.dart';
 
@@ -10,12 +11,20 @@ class ProfileRepository {
   static UserProfile _profile(dynamic data) {
     final user = data is Map ? data['user'] : null;
     if (user is! Map<String, dynamic>) {
-      throw const ApiException("We couldn't load your profile.");
+      throw const ApiException(ServerMessages.unreadable);
     }
     return UserProfile.fromJson(user);
   }
 
   Future<UserProfile> fetch() async => _profile(await api.get('/api/users/me'));
+
+  Future<FoodPrefs> saveFoodPrefs(FoodPrefs prefs) async {
+    final data = await api.put(
+      '/api/users/me/food-preferences',
+      body: prefs.toJson(),
+    );
+    return FoodPrefs.fromJson(data is Map ? data['foodPrefs'] : null);
+  }
 
   Future<UserProfile> updateDetails({
     required String name,

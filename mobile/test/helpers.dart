@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -146,7 +147,11 @@ Future<void> startApp(
         if (request.url.path == '/api/orders/again') {
           return jsonResponse({'listings': []});
         }
-        const browsePaths = {'/api/listings', '/api/listings/running-out'};
+        const browsePaths = {
+          '/api/listings',
+          '/api/listings/running-out',
+          '/api/listings/recommendations',
+        };
         if (stubBrowse && request.method == 'GET') {
           if (browsePaths.contains(request.url.path)) {
             return jsonResponse({'listings': []});
@@ -193,5 +198,25 @@ MockClientHandler withNoFavourites(MockClientHandler onRequest) =>
       if (path == '/api/favourites/ids') {
         return jsonResponse({'listingIds': []});
       }
+      if (path == '/api/listings/recommendations') {
+        return jsonResponse({'forYou': [], 'savedMostToday': []});
+      }
       return onRequest(request);
     };
+
+// The phone's font, so the words take the room they take on a phone.
+Future<void> loadRoboto() async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) return;
+  final dir = '$root/bin/cache/artifacts/material_fonts';
+  final loader = FontLoader('Roboto');
+  for (final file in [
+    'roboto-regular.ttf',
+    'roboto-medium.ttf',
+    'roboto-bold.ttf',
+  ]) {
+    final bytes = File('$dir/$file').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+}

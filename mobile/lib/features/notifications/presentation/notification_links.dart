@@ -21,6 +21,8 @@ String? notificationLocation(NotificationLink link, String role) {
           ? AppRoutes.orderDetailsFor(orderId)
           : null;
     case NotificationType.stockLow:
+    case NotificationType.listingRemoved:
+    case NotificationType.listingRestored:
       final listingId = link.listingId;
       return role == 'vendor' && listingId != null
           ? AppRoutes.vendorListingFor(listingId)
@@ -32,6 +34,10 @@ String? notificationLocation(NotificationLink link, String role) {
           : null;
     case NotificationType.verification:
       return role == 'vendor' ? AppRoutes.vendorProfile : null;
+    // A tapped push opens the inbox, where the notice opens its details.
+    case NotificationType.accountNotice:
+    case NotificationType.reportUpdate:
+      return AppRoutes.notificationsFor(role);
     // Newer order updates, such as a stall confirming, open the order.
     case NotificationType.other:
       final orderId = link.orderId;
@@ -50,11 +56,6 @@ Future<void> openNotification(
 ) async {
   final location = notificationLocation(link, role);
   if (location == null) return;
-  // My Profile is a tab, so it is switched to rather than opened on top.
-  if (location == AppRoutes.vendorProfile) {
-    context.go(location);
-    return;
-  }
   final messenger = ScaffoldMessenger.maybeOf(context);
   final result = await context.push<Object?>(location);
   if (result is String && result.isNotEmpty) {

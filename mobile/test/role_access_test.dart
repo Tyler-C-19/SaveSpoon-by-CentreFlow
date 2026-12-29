@@ -11,6 +11,7 @@ import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/features/auth/presentation/pages/login_page.dart';
 import 'package:savespoon/features/auth/presentation/pages/splash_page.dart';
 import 'package:savespoon/features/home/presentation/pages/home_page.dart';
+import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 import 'package:savespoon/features/notifications/data/notification_repository.dart';
 import 'package:savespoon/features/notifications/data/push_platform.dart';
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
@@ -272,7 +273,7 @@ void main() {
         () async => jsonResponse({'user': userJson}),
       );
 
-      expect(find.text('Welcome back'), findsNothing);
+      expect(find.text('Welcome Back'), findsNothing);
       await tester.pump(SplashPage.displayTime);
       await tester.pumpAndSettle();
       expect(find.byType(HomePage), findsOneWidget);
@@ -290,9 +291,11 @@ void main() {
       await tester.pump(SplashPage.displayTime);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byType(ProfileChip));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Log Out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
       await tester.pumpAndSettle();
       expect(find.byType(LoginPage), findsOneWidget);
 
@@ -304,9 +307,11 @@ void main() {
 
   testWidgets('logging out shows the login form rising', (tester) async {
     await startAs(tester, 'customer');
-    await tester.tap(find.text('Profile'));
+    await tester.tap(find.byType(ProfileChip));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Log Out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-log-out')));
 
     for (var i = 0; i < 10 && find.byType(LoginPage).evaluate().isEmpty; i++) {
       await tester.pump();
@@ -408,11 +413,18 @@ void main() {
   testWidgets('every tab shows the SaveSpoon header', (tester) async {
     await startAs(tester, 'vendor');
 
-    for (final tab in ['Home', 'Orders', 'Profile']) {
+    for (final tab in ['Home', 'Orders']) {
       await tester.tap(find.text(tab).last);
       await tester.pumpAndSettle();
       expect(find.text('SaveSpoon'), findsOneWidget, reason: tab);
     }
+    // My Profile opens on top with its own title and a way back.
+    await tester.tap(find.byType(ProfileChip));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'My Profile'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('SaveSpoon'), findsOneWidget, reason: 'back from Profile');
   });
 
   // The vendor Orders tab is the real All Orders page, not a placeholder.
@@ -469,7 +481,7 @@ void main() {
     expect(asked.any((url) => url.queryParameters['listing'] == 'l1'), isTrue);
 
     // Removing the chip goes back to every item, also without an error.
-    await tester.tap(find.byTooltip('Show all items'));
+    await tester.tap(find.byTooltip('Show All Items'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('vendor-order-items')), findsOneWidget);
@@ -533,7 +545,7 @@ void main() {
     );
     await tester.tap(
       find.ancestor(
-        of: find.text('Login'),
+        of: find.text('Log In'),
         matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
       ),
     );

@@ -26,25 +26,23 @@ class OrderStageStyle {
       ),
       OrderStage.confirmed => OrderStageStyle(
         label: 'Confirmed',
-        background: colors.surface,
+        background: AppColors.primaryPale,
         foreground: colors.primary,
-        border: colors.primary,
       ),
       OrderStage.completed => OrderStageStyle(
-        // "Collected": the stall marked it collected.
         label: 'Collected',
-        background: colors.primary,
-        foreground: colors.onPrimary,
+        background: AppColors.primarySoft,
+        foreground: colors.primary,
       ),
       OrderStage.cancelled => const OrderStageStyle(
         label: 'Cancelled',
         background: AppColors.lowStockPale,
         foreground: AppColors.lowStock,
       ),
-      OrderStage.pickupEnded => const OrderStageStyle(
+      OrderStage.pickupEnded => OrderStageStyle(
         label: 'Pickup Ended',
         background: AppColors.unlisted,
-        foreground: AppColors.textMuted,
+        foreground: colors.onSurfaceVariant,
       ),
       OrderStage.paymentFailed => const OrderStageStyle(
         label: 'Payment Failed',

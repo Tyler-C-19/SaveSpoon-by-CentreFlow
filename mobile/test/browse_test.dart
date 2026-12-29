@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
+import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/domain/listing.dart';
@@ -11,9 +16,15 @@ import 'package:savespoon/features/listings/presentation/pages/customer_home_pag
 import 'package:savespoon/features/listings/presentation/providers/listing_changes.dart';
 import 'package:savespoon/features/listings/presentation/widgets/favourite_button.dart';
 import 'package:savespoon/features/listings/presentation/widgets/listing_card.dart';
+import 'package:savespoon/features/listings/presentation/widgets/listing_image.dart';
 import 'package:savespoon/features/listings/presentation/widgets/quick_add_button.dart';
 import 'package:savespoon/features/listings/presentation/widgets/running_out_strip.dart';
+import 'package:savespoon/features/listings/presentation/widgets/for_you_info_sheet.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
+import 'package:savespoon/features/profile/data/profile_repository.dart';
+import 'package:savespoon/features/auth/presentation/widgets/terms_links.dart';
+import 'package:savespoon/features/profile/presentation/pages/food_prefs_page.dart';
+import 'package:savespoon/features/seller_profile/domain/geo_point.dart';
 
 import 'helpers.dart';
 
@@ -49,6 +60,8 @@ Future<void> _pump(
   MockClientHandler onRequest, {
   Size size = const Size(800, 1600),
   MockClientHandler? onOrderAgain,
+  MockClientHandler? onRecommendations,
+  bool withProfiles = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -61,6 +74,10 @@ Future<void> _pump(
             ? jsonResponse({'listings': []})
             : onOrderAgain(request);
       }
+      if (request.url.path == '/api/listings/recommendations' &&
+          onRecommendations != null) {
+        return onRecommendations(request);
+      }
       return onRequest(request);
     }),
   );
@@ -69,13 +86,32 @@ Future<void> _pump(
       providers: [
         Provider<ListingRepository>(create: (_) => ListingRepository(api)),
         Provider<OrderRepository>(create: (_) => OrderRepository(api)),
+        if (withProfiles)
+          Provider<ProfileRepository>(create: (_) => ProfileRepository(api)),
         ChangeNotifierProvider<ListingChanges>(create: (_) => ListingChanges()),
         favouritesProvider(onRequest),
       ],
-      child: MaterialApp(
-        theme: AppTheme.light,
-        home: const Scaffold(body: CustomerHomePage(name: 'Aina')),
-      ),
+      child: withProfiles
+          ? MaterialApp.router(
+              theme: AppTheme.light,
+              routerConfig: GoRouter(
+                routes: [
+                  GoRoute(
+                    path: '/',
+                    builder: (context, state) =>
+                        const Scaffold(body: CustomerHomePage(name: 'Aina')),
+                  ),
+                  GoRoute(
+                    path: AppRoutes.customerProfileFoodPrefs,
+                    builder: (context, state) => const FoodPrefsPage(),
+                  ),
+                ],
+              ),
+            )
+          : MaterialApp(
+              theme: AppTheme.light,
+              home: const Scaffold(body: CustomerHomePage(name: 'Aina')),
+            ),
     ),
   );
 }
@@ -99,6 +135,54 @@ MockClientHandler _server({
 };
 
 void main() {
+  testWidgets('Home downloads card photos before they are scrolled to', (
+    tester,
+  ) async {
+    final asked = <String>[];
+    final before = listingPhotoProvider;
+    listingPhotoProvider = (url) {
+      asked.add(url);
+      return before(url);
+    };
+    addTearDown(() => listingPhotoProvider = before);
+    await _pump(
+      tester,
+      _server(
+        listings: [
+          for (var i = 0; i < 20; i++)
+            {
+              ..._listing(id: 'l$i', title: 'Food $i'),
+              'imageThumbUrl': 'https://photos.test/$i.jpg',
+            },
+        ],
+      ),
+      size: const Size(360, 700),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Food 19'), findsNothing);
+    expect(asked, contains('https://photos.test/19.jpg'));
+  });
+
+  testWidgets('cards below stay when a strip above them appears', (
+    tester,
+  ) async {
+    var again = <Map<String, dynamic>>[];
+    await _pump(
+      tester,
+      _server(listings: [_listing()]),
+      onOrderAgain: (_) async => jsonResponse({'listings': again}),
+    );
+    await tester.pumpAndSettle();
+    final card = tester.element(find.text('Nasi Lemak'));
+    again = [_listing(id: 'l2', title: 'Mee Rebus')];
+    unawaited(
+      tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator)).show(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Order Again'), findsOneWidget);
+    expect(tester.element(find.text('Nasi Lemak')), same(card));
+  });
+
   testWidgets('shows the greeting and listings in the order received', (
     tester,
   ) async {
@@ -161,9 +245,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Welcome back, Aina'), findsOneWidget);
 
-    await pumpName('Tyler Chok Ke Qing', 400);
+    // Only the first name, which wraps under the greeting when long.
+    await pumpName('Nur Aisyah binti Rahman', 800);
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back,\nTyler Chok Ke Qing'), findsOneWidget);
+    expect(find.text('Welcome back, Nur'), findsOneWidget);
+
+    await pumpName('Muhammadabdulrahmanshahrizalhakim bin Ismail', 400);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Welcome back,\nMuhammadabdulrahmanshahrizalhakim'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows placeholders while loading', (tester) async {
@@ -216,9 +308,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Server is down'), findsOneWidget);
+    expect(find.text("Couldn't load food"), findsOneWidget);
 
     fail = false;
-    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Try Again'));
     await tester.pumpAndSettle();
 
     expect(find.text('Server is down'), findsNothing);
@@ -289,7 +382,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nasi Lemak'), findsOneWidget);
-    expect(find.text('Server is down'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-refresh-failed')),
+        matching: find.textContaining('Server is down'),
+      ),
+      findsOneWidget,
+    );
+
+    fail = false;
+    await tester.tap(find.byKey(const ValueKey('home-refresh-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-refresh-failed')), findsNothing);
   });
 
   group('paging', () {
@@ -319,11 +423,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(pages, ['1']);
 
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2400));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(pages, ['1', '2']);
 
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2400));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(pages, ['1', '2'], reason: 'no further pages');
       expect(find.text('Page 2 item 0'), findsOneWidget);
@@ -354,9 +458,9 @@ void main() {
       expect(find.text('Server is down'), findsOneWidget);
 
       fail = false;
-      await tester.ensureVisible(find.text('Try again'));
+      await tester.ensureVisible(find.text('Try Again'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Try Again'));
       await tester.pumpAndSettle();
       expect(find.text('Server is down'), findsNothing);
       expect(find.text('Page 2 item 0'), findsOneWidget);
@@ -534,6 +638,308 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Order Again'), findsNothing);
       expect(find.text('Grid item'), findsOneWidget);
+    });
+  });
+
+  group('For You and Others Saved These Today', () {
+    Map<String, dynamic> picked(String id, String title) =>
+        _listing(id: id, title: title);
+    Map<String, dynamic> saved(String id, String title, int count) => {
+      ..._listing(id: id, title: title),
+      'savedToday': count,
+    };
+
+    Future<void> pumpPicked(
+      WidgetTester tester,
+      MockClientHandler onRecommendations,
+    ) async {
+      await _pump(
+        tester,
+        _server(
+          listings: [_listing(id: 'a', title: 'Grid item')],
+          runningOut: [_listing(id: 'b', title: 'Strip item', stock: 2)],
+        ),
+        onRecommendations: onRecommendations,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'For You leads Home and Others Saved These Today follows Running '
+      'Out Soon, each with its line',
+      (tester) async {
+        await pumpPicked(
+          tester,
+          (_) async => jsonResponse({
+            'forYou': [
+              picked('f1', 'Picked one'),
+              _listing(id: 'f2', title: 'Pickup over', endsInHours: 0),
+            ],
+            'savedMostToday': [
+              saved('s1', 'Saved one', 12),
+              saved('s2', 'Saved two', 5),
+              saved('s3', 'Saved three', 3),
+            ],
+          }),
+        );
+
+        expect(find.text('For You'), findsOneWidget);
+        expect(find.text('Others Saved These Today'), findsOneWidget);
+        final forYouStrip = find.byKey(const ValueKey('for-you-strip'));
+        expect(
+          find.descendant(of: forYouStrip, matching: find.text('Picked one')),
+          findsOneWidget,
+        );
+        expect(find.text('Pickup over'), findsNothing);
+        expect(find.textContaining('saved today'), findsNothing);
+
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('Welcome back, Aina'), lessThan(top('For You')));
+        expect(top('For You'), lessThan(top('Running Out Soon')));
+        expect(
+          top('Running Out Soon'),
+          lessThan(top('Others Saved These Today')),
+        );
+        expect(top('Others Saved These Today'), lessThan(top("What's New")));
+      },
+    );
+
+    testWidgets('the cards can open the stall and have the heart', (
+      tester,
+    ) async {
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({
+          'forYou': [picked('f1', 'Picked one')],
+          'savedMostToday': [],
+        }),
+      );
+
+      final strip = find.byKey(const ValueKey('for-you-strip'));
+      final shown = tester.widget<RunningOutStrip>(
+        find.descendant(of: strip, matching: find.byType(RunningOutStrip)),
+      );
+      expect(shown.onShowVendor, isNotNull);
+      expect(
+        find.descendant(of: strip, matching: find.byType(FavouriteButton)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('both are hidden when empty or when the request fails', (
+      tester,
+    ) async {
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({'forYou': [], 'savedMostToday': []}),
+      );
+      expect(find.text('For You'), findsNothing);
+      expect(find.text('Others Saved These Today'), findsNothing);
+
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({'error': 'Something went wrong.'}, 500),
+      );
+      expect(find.text('For You'), findsNothing);
+      expect(find.text('Others Saved These Today'), findsNothing);
+      expect(find.text('Grid item'), findsOneWidget);
+      expect(find.text('Running Out Soon'), findsOneWidget);
+    });
+
+    testWidgets('the strip folds open when food arrives on refresh', (
+      tester,
+    ) async {
+      var forYou = <Map<String, dynamic>>[];
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({'forYou': forYou, 'savedMostToday': []}),
+      );
+      expect(find.text('For You'), findsNothing);
+
+      forYou = [picked('f1', 'Picked one')];
+      await tester.fling(
+        find.byType(CustomScrollView),
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SizeTransition), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('For You'), findsOneWidget);
+      expect(find.text('Picked one'), findsOneWidget);
+    });
+
+    testWidgets('the info icon says how For You picks food, over the nav bar', (
+      tester,
+    ) async {
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({
+          'forYou': [picked('f1', 'Picked one')],
+          'savedMostToday': [],
+        }),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('for-you-info')));
+      await tester.pumpAndSettle();
+      final sheet = tester.element(find.byType(ForYouInfoSheet));
+      expect(Navigator.of(sheet), Navigator.of(sheet, rootNavigator: true));
+      expect(find.text('Why These?'), findsOneWidget);
+      final curated = find.byKey(const ValueKey('for-you-curated'));
+      expect(
+        find.descendant(of: curated, matching: find.byIcon(Icons.auto_awesome)),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(forYouCurated), findsOneWidget);
+      expect(find.text(forYouExplained), findsOneWidget);
+      expect(find.text(forYouAiNote), findsOneWidget);
+      expect(find.byKey(const ValueKey('for-you-edit-prefs')), findsNothing);
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: find.byKey(const ValueKey('for-you-info')),
+                matching: find.byIcon(Icons.info_outline),
+              ),
+            )
+            .width,
+        20,
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('for-you-info'))).width,
+        greaterThanOrEqualTo(48),
+      );
+    });
+
+    testWidgets('Why These? links to the Privacy Policy', (tester) async {
+      final opened = <Uri>[];
+      final original = openWebPage;
+      openWebPage = (uri) async {
+        opened.add(uri);
+        return true;
+      };
+      addTearDown(() => openWebPage = original);
+      await pumpPicked(
+        tester,
+        (_) async => jsonResponse({
+          'forYou': [picked('f1', 'Picked one')],
+          'savedMostToday': [],
+        }),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('for-you-info')));
+      await tester.pumpAndSettle();
+      expect(find.text('Read our '), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('for-you-privacy')),
+          matching: find.text('Privacy Policy'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('for-you-privacy')));
+      await tester.pump();
+      expect(opened, [privacyUri]);
+    });
+
+    testWidgets('Edit Food Preferences saves and loads For You again', (
+      tester,
+    ) async {
+      var loads = 0;
+      final saves = <Map<String, dynamic>>[];
+      await _pump(
+        tester,
+        (request) async {
+          final path = request.url.path;
+          if (path == '/api/users/me') {
+            return jsonResponse({
+              'user': {
+                '_id': 'u1',
+                'name': 'Aina',
+                'email': 'aina@example.com',
+                'role': 'customer',
+                'foodPrefs': {
+                  'halalOnly': false,
+                  'avoid': ['milk'],
+                },
+              },
+            });
+          }
+          if (path == '/api/users/me/food-preferences') {
+            saves.add(jsonDecode(request.body) as Map<String, dynamic>);
+            return jsonResponse({'foodPrefs': saves.last});
+          }
+          return _server(
+            listings: [_listing(id: 'a', title: 'Grid item')],
+          )(request);
+        },
+        withProfiles: true,
+        onRecommendations: (_) async {
+          loads++;
+          return jsonResponse({
+            'forYou': [picked('f1', 'Picked one')],
+            'savedMostToday': [],
+          });
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(loads, 1);
+
+      await tester.tap(find.byKey(const ValueKey('for-you-info')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('for-you-edit-prefs')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FoodPrefsPage), findsOneWidget);
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('food-prefs-avoid-milk')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const ValueKey('food-prefs-halal')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('food-prefs-save')));
+      await tester.pumpAndSettle();
+
+      expect(saves.single, {
+        'halalOnly': true,
+        'avoid': ['milk'],
+      });
+      expect(find.byType(FoodPrefsPage), findsNothing);
+      expect(loads, 2);
+    });
+
+    test('the repository sends a known location, rounded', () async {
+      final requests = <http.Request>[];
+      final repository = ListingRepository(
+        ApiClient(
+          client: MockClient((request) async {
+            requests.add(request);
+            return jsonResponse({
+              'forYou': [picked('f1', 'Picked one')],
+              'savedMostToday': [saved('s1', 'Saved one', 4)],
+            });
+          }),
+        ),
+      );
+
+      final found = await repository.fetchRecommendations(
+        near: const GeoPoint(1.55912, 103.63849),
+      );
+      expect(requests.single.url.path, '/api/listings/recommendations');
+      expect(requests.single.url.queryParameters, {
+        'lat': '1.559',
+        'lng': '103.638',
+      });
+      expect(found.forYou.single.id, 'f1');
+      expect(found.savedMostToday.single.id, 's1');
+
+      await repository.fetchRecommendations();
+      expect(requests.last.url.hasQuery, isFalse);
     });
   });
 
@@ -762,5 +1168,179 @@ void main() {
     final page = await repository.fetchAvailable(page: 2);
     expect(page.hasMore, isTrue);
     expect(Listing.fromJson(_listing()).stallName, 'Warung Pak Din');
+  });
+
+  group('large text and narrow screens', () {
+    Future<void> pumpHome(
+      WidgetTester tester,
+      double width,
+      double scale,
+      MockClientHandler onRequest,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, onRequest, size: Size(width, 1600));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an unreadable reply shows an error with Try Again', (
+      tester,
+    ) async {
+      await pumpHome(
+        tester,
+        360,
+        1.0,
+        (request) async => http.Response('', 200),
+      );
+      expect(find.byKey(const ValueKey('home-error')), findsOneWidget);
+      expect(find.text('Try Again'), findsOneWidget);
+    });
+
+    testWidgets('Home shows itself while Your Favourites is still loading', (
+      tester,
+    ) async {
+      final never = Completer<http.Response>();
+      tester.view.physicalSize = const Size(360, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/favourites')) return never.future;
+          if (request.url.path.endsWith('/favourites/ids')) {
+            return jsonResponse({'listingIds': []});
+          }
+          if (request.url.path == '/api/orders/again') {
+            return jsonResponse({'listings': []});
+          }
+          return jsonResponse({'error': 'Server is down'}, 500);
+        }),
+      );
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ListingRepository>(create: (_) => ListingRepository(api)),
+            Provider<OrderRepository>(create: (_) => OrderRepository(api)),
+            ChangeNotifierProvider<ListingChanges>(
+              create: (_) => ListingChanges(),
+            ),
+            favouritesProvider((request) async => never.future),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const Scaffold(body: CustomerHomePage(name: 'Aina')),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      final fade = tester.widget<FadeTransition>(
+        find
+            .ancestor(
+              of: find.text('Server is down'),
+              matching: find.byType(FadeTransition),
+            )
+            .last,
+      );
+      expect(fade.opacity.value, 1);
+      expect(find.text('Try Again'), findsOneWidget);
+      never.complete(jsonResponse({'listings': []}));
+      await tester.pumpAndSettle();
+    });
+
+    for (final (width, scale) in const [
+      (320.0, 1.0),
+      (360.0, 1.3),
+      (360.0, 1.5),
+    ]) {
+      testWidgets('Why These? scrolls and keeps its button at $width x$scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 640);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showForYouInfo(context, canEditPrefs: true),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('for-you-edit-prefs')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('for-you-info-scroll')),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
+  group('no food at large text', () {
+    testWidgets('a first load that never answers ends in an error with '
+        'Try Again, even while timed refreshes run', (tester) async {
+      await _pump(tester, (request) async {
+        if (request.url.path == '/api/listings') {
+          await Future<void>.delayed(const Duration(seconds: 90));
+        }
+        return jsonResponse({'listings': []});
+      });
+      for (var second = 0; second < 80; second++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byKey(const ValueKey('home-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('listing-placeholder')), findsNothing);
+      expect(find.text('Try Again'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    for (final (width, height, scale) in const [
+      (320.0, 640.0, 1.0),
+      (360.0, 640.0, 1.5),
+      (360.0, 640.0, 2.0),
+      (411.0, 914.0, 2.0),
+    ]) {
+      for (final failing in [false, true]) {
+        testWidgets(
+          '${failing ? 'the error' : 'the empty state'} and its '
+          'button are reachable, with no section heading, at $width x$scale',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await _pump(
+              tester,
+              (request) async => request.url.path == '/api/listings' && failing
+                  ? jsonResponse({'error': 'Server down'}, 500)
+                  : jsonResponse({'listings': []}),
+              size: Size(width, height),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text("What's New"), findsNothing);
+            final button = find.text(failing ? 'Try Again' : 'Check Again');
+            // Test text is wider than a phone's font, so the button may need
+            // a scroll here; it is always reachable and never cut.
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
+            expect(button.hitTestable(), findsOneWidget);
+          },
+        );
+      }
+    }
   });
 }

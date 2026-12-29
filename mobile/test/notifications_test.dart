@@ -19,6 +19,7 @@ import 'package:savespoon/features/notifications/presentation/pages/notification
 import 'package:savespoon/features/notifications/presentation/providers/notifications_controller.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_bell.dart';
 import 'package:savespoon/features/notifications/presentation/widgets/notification_settings_section.dart';
+import 'package:savespoon/features/notifications/presentation/widgets/account_notice_sheet.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
 
@@ -267,6 +268,59 @@ void main() {
       expect(notificationLocation(link, 'customer'), isNull);
     });
 
+    test('a tapped account notice push opens the inbox', () {
+      final link = NotificationLink.fromData({'type': 'account_notice'});
+      expect(link.type, NotificationType.accountNotice);
+      expect(notificationLocation(link, 'vendor'), '/vendor/notifications');
+      expect(notificationLocation(link, 'customer'), '/customer/notifications');
+    });
+
+    test('a tapped report update push opens the inbox', () {
+      final link = NotificationLink.fromData({'type': 'report_update'});
+      expect(link.type, NotificationType.reportUpdate);
+      expect(notificationLocation(link, 'vendor'), '/vendor/notifications');
+      expect(notificationLocation(link, 'customer'), '/customer/notifications');
+    });
+
+    test('a warning splits into the reason and the rest', () {
+      final parts = accountNoticeParts(
+        'Reason: Stall was closed during pickup time.\n\nPlease follow '
+        "SaveSpoon's rules. If this happens again, your account may be "
+        'suspended.\n\nIf you think this is a mistake, email '
+        'support@savespoon.com to appeal.',
+      );
+      expect(parts.reason, 'Stall was closed during pickup time');
+      expect(parts.rest, startsWith("Please follow SaveSpoon's rules."));
+    });
+
+    test('an account notice splits into the reason and the rest', () {
+      final parts = accountNoticeParts(
+        'Reason: Unsafe or spoiled food.\n\nSaveSpoon is suspending your '
+        'account once your current orders are completed.\n\nIf you think '
+        'this is a mistake, email support@savespoon.com to appeal.',
+      );
+      expect(parts.reason, 'Unsafe or spoiled food');
+      expect(
+        parts.rest,
+        'SaveSpoon is suspending your account once your current orders are '
+        'completed.\n\nIf you think this is a mistake, email '
+        'support@savespoon.com to appeal.',
+      );
+      expect(accountNoticeParts('No reason here.').reason, isNull);
+    });
+
+    test('a removed or restored listing opens that listing for its vendor', () {
+      for (final type in ['listing_removed', 'listing_restored']) {
+        final link = NotificationLink.fromData({
+          'type': type,
+          'listingId': 'l1',
+        });
+        expect(link.type, isNot(NotificationType.other));
+        expect(notificationLocation(link, 'vendor'), '/vendor/listings/l1');
+        expect(notificationLocation(link, 'customer'), isNull);
+      }
+    });
+
     test('vendor order alerts lead nowhere until vendors can view orders', () {
       for (final type in [
         NotificationType.newOrder,
@@ -398,6 +452,68 @@ void main() {
       });
       expect(setup.server.called('PUT', '/api/notifications/devices'), isEmpty);
       expect(setup.push.scheduled, hasLength(2));
+      setup.controller.dispose();
+    });
+
+    testWidgets('a listing removed or restored by SaveSpoon reloads listings', (
+      tester,
+    ) async {
+      final setup = _controller(now: now);
+      var reloads = 0;
+      setup.controller.onListingsChanged = () => reloads++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('vendor');
+        await _settle();
+        for (final type in [
+          'listing_removed',
+          'listing_restored',
+          'account_notice',
+          'stock_low',
+        ]) {
+          setup.push.receivedController.add(
+            PushMessage(data: {'type': type, 'listingId': 'l1'}, title: type),
+          );
+          await _settle();
+        }
+      });
+      expect(reloads, 3);
+      setup.controller.dispose();
+    });
+
+    testWidgets('a listing change sent to every phone reloads listings '
+        'and shows nothing', (tester) async {
+      final setup = _controller(now: now);
+      var reloads = 0;
+      setup.controller.onListingsChanged = () => reloads++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('customer');
+        await _settle();
+        setup.push.receivedController.add(
+          const PushMessage(data: {'type': 'listings_changed'}),
+        );
+        await _settle();
+      });
+      expect(reloads, 1);
+      expect(setup.push.shown, isEmpty);
+      setup.controller.dispose();
+    });
+
+    testWidgets('a suspension push checks the session and shows nothing', (
+      tester,
+    ) async {
+      final setup = _controller(now: now);
+      var checks = 0;
+      setup.controller.onAccountCheck = () async => checks++;
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('customer');
+        await _settle();
+        setup.push.receivedController.add(
+          const PushMessage(data: {'type': 'account_suspended'}),
+        );
+        await _settle();
+      });
+      expect(checks, 1);
+      expect(setup.push.shown, isEmpty);
       setup.controller.dispose();
     });
 
@@ -747,7 +863,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('clear-all')));
       await tester.pumpAndSettle();
-      expect(find.text('Clear all notifications?'), findsOneWidget);
+      expect(find.text('Clear All Notifications?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(server.called('DELETE', '/api/notifications'), isEmpty);
@@ -996,16 +1112,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
       expect(find.text('Pickup reminders'), findsNothing);
+      // The pencil stays, so the settings page can still be opened.
       expect(
         find.byKey(const ValueKey('notification-settings-edit')),
-        findsNothing,
+        findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('notifications-turn-on')));
       await tester.pumpAndSettle();
 
       expect(setup.push.requests, 1);
-      expect(find.textContaining('Open Settings and turn on'), findsOneWidget);
+      expect(find.textContaining('Still off.'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('notifications-turn-on')));
@@ -1025,6 +1142,35 @@ void main() {
       setup.controller.dispose();
     });
 
+    testWidgets('a vendor\'s card keeps its pencil while notifications are '
+        'off, like a customer\'s', (tester) async {
+      final setup = _controller(now: now);
+      setup.push.permitted = false;
+      await tester.runAsync(() => setup.controller.signedIn('vendor'));
+      setup.server.prefs = {'orderAlerts': true, 'stockAlerts': true};
+      String? opened;
+      await tester.pumpWidget(
+        host(
+          server: setup.server,
+          controller: setup.controller,
+          child: Scaffold(
+            body: NotificationSettingsSection(
+              role: 'vendor',
+              onEdit: (location) async => opened = location,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('notification-settings-edit')),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, '/vendor/profile/notifications');
+      setup.controller.dispose();
+    });
+
     testWidgets('Notification Settings shows no switches while notifications '
         'are off', (tester) async {
       final setup = _controller(now: now);
@@ -1041,7 +1187,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notifications-off')), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
-      expect(find.text('Save Changes'), findsNothing);
+      // Save Changes at the end, like the customer's page, off while
+      // nothing has changed; no extra heading, as the title says it.
+      expect(find.text('Notification Settings'), findsOneWidget);
+      expect(find.textContaining('Choose which notifications'), findsNothing);
+      expect(find.text('Save Changes'), findsOneWidget);
 
       setup.push.grant = true;
       await tester.runAsync(() => setup.controller.turnOn());

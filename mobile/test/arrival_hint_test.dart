@@ -130,14 +130,15 @@ void main() {
 
     expect(find.text('Arrival Time'), findsOneWidget);
     expect(
-      find.text('Not set. Let the vendor know when to expect you.'),
+      find.text('Not set. Let the stall know when to expect you.'),
       findsOneWidget,
     );
 
-    // The close button leaves without saving anything.
+    // A tap outside leaves without saving anything.
     await tester.tap(find.text('Set Arrival Time'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('arrival-close')));
+    expect(find.byTooltip('Close'), findsNothing);
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(find.text('When Will You Arrive?'), findsNothing);
     expect(server.puts, isEmpty);
@@ -234,8 +235,8 @@ void main() {
     await _open(tester, server);
 
     expect(find.text('Order Cancelled'), findsOneWidget);
-    expect(find.text('Cancelled by the vendor'), findsOneWidget);
-    expect(find.text('Reason: Sold out'), findsOneWidget);
+    expect(find.text('Cancelled by the\u00a0stall'), findsOneWidget);
+    expect(find.text('Reason: Sold\u00a0out'), findsOneWidget);
     expect(find.byKey(const ValueKey('order-cancelled-on')), findsOneWidget);
     // Nothing is left to collect, so the pickup details are gone.
     expect(find.text('Pickup Details'), findsNothing);
@@ -252,9 +253,9 @@ void main() {
         ),
       );
       await _open(tester, server);
-      expect(find.text('You cancelled this order'), findsOneWidget);
-      expect(find.text('Reason: Changed My Mind'), findsOneWidget);
-      expect(find.text('Cancelled by the vendor'), findsNothing);
+      expect(find.text('You cancelled this\u00a0order'), findsOneWidget);
+      expect(find.text('Reason: Changed My\u00a0Mind'), findsOneWidget);
+      expect(find.text('Cancelled by the\u00a0stall'), findsNothing);
     },
   );
 
@@ -304,7 +305,7 @@ void main() {
       expect(find.text('When will you arrive?'), findsOneWidget);
       expect(
         find.text(
-          'Without a time, the vendors may not have your food ready when you '
+          'Without a time, the stalls may not have your food ready when you '
           'arrive.',
         ),
         findsOneWidget,
@@ -361,7 +362,7 @@ void main() {
       );
       expect(
         find.text(
-          'Without a time, that vendor may not have your food ready when you '
+          'Without a time, that stall may not have your food ready when you '
           'arrive.',
         ),
         findsOneWidget,
@@ -426,6 +427,12 @@ void main() {
           find.textContaining('your food may not be fresh'),
           findsOneWidget,
         );
+        // Clear of the note above it.
+        final note = tester.getRect(find.textContaining('Optional. The stall'));
+        final warning = tester.getRect(
+          find.byKey(const ValueKey('arrival-last-change')),
+        );
+        expect(warning.top - note.bottom, greaterThanOrEqualTo(12));
       });
     }
   }

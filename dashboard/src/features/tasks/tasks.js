@@ -4,6 +4,10 @@ const TASK_TEXT = {
     text: (count) => `${count} vendor${count === 1 ? '' : 's'} waiting for verification`,
     to: '/vendors?status=waiting',
   },
+  reports_open: {
+    text: (count) => `${count} open report${count === 1 ? '' : 's'} to review`,
+    to: '/reports',
+  },
 }
 
 export const NOTHING_TO_REVIEW = 'Nothing to review'
