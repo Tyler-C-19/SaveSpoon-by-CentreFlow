@@ -511,7 +511,7 @@ void main() {
             paymentStatus: null,
           ),
         ),
-        'No payment was taken, as this order was pay at pickup.',
+        'No payment was taken, as you chose Pay at Pickup.',
       );
     });
   });

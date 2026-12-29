@@ -428,4 +428,76 @@ void main() {
     expect(find.text('My Orders'), findsOneWidget);
     expect(find.byKey(const ValueKey('order-card-o1')), findsOneWidget);
   });
+
+  testWidgets('a timeout shows why with Try Again, not a spinner', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var answer = false;
+    final repository = OrderRepository(
+      ApiClient(
+        client: MockClient((_) async {
+          if (answer) return _page([_order('o1')]);
+          await Future<void>.delayed(const Duration(seconds: 80));
+          return _page([_order('o1')]);
+        }),
+      ),
+    );
+    await tester.pumpWidget(
+      Provider<OrderRepository>.value(
+        value: repository,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: OrdersPage()),
+        ),
+      ),
+    );
+    // Timed refreshes on the way must not hide the timeout.
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text("Couldn't load your orders"), findsOneWidget);
+    expect(find.text(ServerMessages.timeout), findsOneWidget);
+    final retry = find.widgetWithText(FilledButton, 'Try Again');
+    expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
+
+    answer = true;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('order-card-o1')), findsOneWidget);
+  });
+
+  testWidgets('a failed refresh keeps the cards and says so', (tester) async {
+    var fail = false;
+    await _open(
+      tester,
+      (_) => fail
+          ? throw http.ClientException('Network is unreachable')
+          : _page([_order('o1')]),
+    );
+    expect(find.byKey(const ValueKey('order-card-o1')), findsOneWidget);
+
+    fail = true;
+    await tester.pump(AutoRefresh.interval);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('order-card-o1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orders-refresh-error')), findsOneWidget);
+    expect(
+      find.textContaining("Couldn't refresh your orders."),
+      findsOneWidget,
+    );
+
+    fail = false;
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('orders-refresh-error')),
+        matching: find.text('Try Again'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orders-refresh-error')), findsNothing);
+  });
 }

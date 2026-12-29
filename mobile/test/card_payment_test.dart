@@ -180,13 +180,13 @@ void main() {
     );
     await tester.tap(find.text('pay'));
     await _pumpFor(tester, const Duration(seconds: 1));
-    expect(find.text('•••• 4242'), findsOneWidget);
+    expect(find.text('••••\u00a04242'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('card-change')));
     await _pumpFor(tester, const Duration(seconds: 1));
     expect(sheet.picks, 1);
     // The card picked in the sheet shows at once.
-    expect(find.text('•••• 4444'), findsOneWidget);
-    expect(find.text('•••• 4242'), findsNothing);
+    expect(find.text('••••\u00a04444'), findsOneWidget);
+    expect(find.text('••••\u00a04242'), findsNothing);
     expect(find.byKey(const ValueKey('card-brand-mastercard')), findsOneWidget);
     // Close it again: Cancel Payment, then Back.
     await tester.tap(find.byKey(const ValueKey('card-cancel')));
@@ -370,7 +370,7 @@ void main() {
     await _pumpFor(tester, const Duration(seconds: 1));
     // The saved card's brand gives the logo; only the digits beside it.
     expect(find.byKey(const ValueKey('card-brand-visa')), findsOneWidget);
-    expect(find.text('•••• 4242'), findsOneWidget);
+    expect(find.text('••••\u00a04242'), findsOneWidget);
     expect(find.text('Change'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('card-cancel')));
     await _pumpFor(tester, const Duration(seconds: 1));
@@ -650,7 +650,10 @@ void main() {
         cancelPaymentNote([card, card]),
         'RM 18.00 will be refunded to your card.',
       );
-      expect(cancelPaymentNote([cash]), noPaymentTaken);
+      expect(
+        cancelPaymentNote([cash]),
+        'No payment was taken, as you chose Pay at Pickup.',
+      );
     });
 
     test('a card checkout never paid shows Payment Failed', () {
@@ -1116,7 +1119,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('payment-failed-try-again')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('payment-failed')), findsNothing);
-      expect(find.text('Confirm your order'), findsOneWidget);
+      expect(find.text('Confirm Your Order'), findsOneWidget);
       expect(chosenMethod(tester), PaymentMethod.card, reason: 'card is kept');
       expect(server.paths, contains('/api/payments/pi_test1/cancel'));
     });
@@ -1163,7 +1166,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('payment-failed-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('payment-failed')), findsNothing);
-      expect(find.text('Confirm your order'), findsNothing);
+      expect(find.text('Confirm Your Order'), findsNothing);
       expect(find.text('Order Now'), findsOneWidget);
       expect(harness.placed, isEmpty);
       // Back lets the food go.
@@ -1332,7 +1335,7 @@ void main() {
         shown: cart([item('l1', 'First Stall'), item('l2', 'Second Stall')]),
         sheet: sheet,
       );
-      expect(find.text('Card Payment accepted'), findsNWidgets(2));
+      expect(find.text('Card Payment Accepted'), findsNWidgets(2));
 
       // The method is chosen in the pinned bottom bar.
       final bar = find.byKey(const ValueKey('checkout-bar-method'));
@@ -1381,7 +1384,7 @@ void main() {
           ], cardNote: note),
           sheet: _FakeSheet(const CardSheetResult(CardSheetOutcome.completed)),
         );
-        expect(find.text('Card Payment accepted'), findsOneWidget);
+        expect(find.text('Card Payment Accepted'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('checkout-bar-card-note')),
           findsOneWidget,
@@ -1492,8 +1495,8 @@ void main() {
     });
 
     test('the first step reads as paying until the sheet is done', () {
-      expect(processingPayingLabel, 'Secure card payment');
-      expect(processingStepLabels.first, 'Payment received');
+      expect(processingPayingLabel, 'Secure Card Payment');
+      expect(processingStepLabels.first, 'Payment Received');
     });
 
     testWidgets('card that can\'t be used looks off in the picker', (
@@ -1751,7 +1754,7 @@ void main() {
           find.byKey(const ValueKey('payment-held-until')),
           findsOneWidget,
         );
-        expect(find.textContaining('3:45 PM'), findsOneWidget);
+        expect(find.textContaining('3:45\u00a0PM'), findsOneWidget);
         // Back can't leave it while the order is confirmed.
         await tester.binding.handlePopRoute();
         await tester.pump();
@@ -1856,7 +1859,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your card was declined.'), findsOneWidget);
       // No hold end time here, so it reads as not ordered.
-      expect(find.textContaining('Your cart is as it was.'), findsOneWidget);
+      expect(find.textContaining("Your cart hasn't changed."), findsOneWidget);
     });
 
     testWidgets('with room, the cart bar is one short row', (tester) async {
@@ -1882,8 +1885,9 @@ void main() {
       );
       expect(find.byKey(const ValueKey('checkout-bar-row')), findsOneWidget);
       expect(
+        // The method pill is a 48 dp tap target.
         tester.getSize(find.byKey(const ValueKey('checkout-bar'))).height,
-        lessThan(90),
+        lessThan(100),
       );
     });
 
@@ -1925,6 +1929,18 @@ void main() {
           // Floats inside the page's side margins, like the nav bar.
           expect(bar.left, AppSpacing.md);
           expect(bar.right, width - AppSpacing.md);
+          final beside = find.byKey(const ValueKey('checkout-bar-summary-row'));
+          if (beside.evaluate().isNotEmpty) {
+            final total = tester.getRect(
+              find.byKey(const ValueKey('cart-total')),
+            );
+            final method = tester.getRect(
+              find.byKey(const ValueKey('checkout-bar-change')),
+            );
+            expect(method.left, greaterThan(total.right));
+            expect(method.top, lessThan(total.center.dy));
+            expect(method.bottom, greaterThan(total.center.dy));
+          }
           final row = find.byKey(const ValueKey('checkout-bar-row'));
           if (row.evaluate().isNotEmpty) {
             expect(bar.height, lessThan(90 * scale));

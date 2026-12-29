@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/utils/money_format.dart';
 import 'package:savespoon/core/widgets/page_messages.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
 import 'package:savespoon/features/listings/domain/listing.dart';
@@ -491,7 +492,7 @@ void main() {
           );
           // The note is under the timeline; long text needs a scroll.
           await tester.scrollUntilVisible(
-            find.textContaining('3:45 PM'),
+            find.textContaining('3:45\u00a0PM'),
             200,
             scrollable: find
                 .descendant(
@@ -500,7 +501,7 @@ void main() {
                 )
                 .first,
           );
-          expect(find.textContaining('3:45 PM'), findsOneWidget);
+          expect(find.textContaining('3:45\u00a0PM'), findsOneWidget);
           expect(find.text('You can try 2 more times.'), findsOneWidget);
         });
       }
@@ -541,14 +542,14 @@ void main() {
     });
   });
 
-  group('Order Summary in two columns', () {
-    test('a big price per item is shortened', () {
-      expect(compactMoneyLabel(4.5), 'RM 4.50');
-      expect(compactMoneyLabel(999.99), 'RM 999.99');
-      expect(compactMoneyLabel(1000), 'RM 1k');
-      expect(compactMoneyLabel(1250), 'RM 1.3k');
-      expect(compactMoneyLabel(125000), 'RM 125k');
-      expect(compactMoneyLabel(3000000), 'RM 3M');
+  group('Order Summary', () {
+    test('a big price is shown in full with separators', () {
+      expect(formatMoney(4.5), 'RM 4.50');
+      expect(formatMoney(999.99), 'RM 999.99');
+      expect(formatMoney(1000), 'RM 1,000.00');
+      expect(formatMoney(1250), 'RM 1,250.00');
+      expect(formatMoney(1299.5), 'RM 1,299.50');
+      expect(formatMoney(3000000), 'RM 3,000,000.00');
     });
 
     for (final width in const [320.0, 360.0, 411.0]) {
@@ -589,7 +590,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           expect(find.text('999'), findsOneWidget);
-          expect(find.text('RM 1.3k'), findsOneWidget);
+          expect(find.text('RM 1,250.00'), findsOneWidget);
+          expect(find.text('RM 1,248,750.00'), findsOneWidget);
           final payment = find.byKey(const ValueKey('details-payment'));
           expect(payment, findsOneWidget);
           expect(
@@ -599,12 +601,17 @@ void main() {
             ),
             findsOneWidget,
           );
-          // Total and Payment share a row.
+          // Total and Payment share a row from 360 dp at normal text;
+          // otherwise Payment goes under Total.
           final total = tester.getRect(find.text('Total Price'));
           final label = tester.getRect(
             find.descendant(of: payment, matching: find.text('Payment')),
           );
-          expect((total.top - label.top).abs(), lessThan(2));
+          if (width >= 360 && scale < 1.3) {
+            expect((total.top - label.top).abs(), lessThan(2));
+          } else {
+            expect(label.top, greaterThan(total.bottom));
+          }
           // The status has its own field; Payment is just the card.
           final status = find.byKey(const ValueKey('details-payment-status'));
           expect(
@@ -642,7 +649,7 @@ void main() {
           );
           await tester.pump(const Duration(seconds: 1));
           expect(tester.takeException(), isNull);
-          expect(find.text('Pay RM 12345.67'), findsOneWidget);
+          expect(find.text('Pay RM 12,345.67'), findsOneWidget);
           // Change beside the card, a red Cancel Payment.
           expect(find.text('Change'), findsOneWidget);
           expect(find.text('Cancel Payment'), findsOneWidget);
@@ -736,7 +743,7 @@ void main() {
         'be paid', (tester) async {
       await tester.pumpWidget(panelFor('unionpay'));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('UnionPay •••• 0005'), findsOneWidget);
+      expect(find.text('UnionPay ••••\u00a00005'), findsOneWidget);
       expect(find.byKey(const ValueKey('card-pay-plain-mark')), findsOneWidget);
       expect(find.byKey(const ValueKey('card-brand-refused')), findsNothing);
       final pay = tester.widget<AppButton>(
@@ -750,7 +757,7 @@ void main() {
     ) async {
       await tester.pumpWidget(panelFor('amex'));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('American Express •••• 0005'), findsOneWidget);
+      expect(find.text('American Express ••••\u00a00005'), findsOneWidget);
       expect(find.text(cardBrandRefusedText), findsOneWidget);
       final pay = tester.widget<AppButton>(
         find.byKey(const ValueKey('card-pay')),

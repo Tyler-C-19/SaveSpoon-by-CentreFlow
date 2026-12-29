@@ -3,10 +3,15 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../seller_profile/presentation/widgets/stall_rating.dart';
 import '../../data/order_repository.dart';
 import 'fold_switcher.dart';
 import 'order_card.dart';
+import 'order_text.dart';
 
 const int maxStars = 5;
 
@@ -40,23 +45,33 @@ class RatingStars extends StatelessWidget {
     final filled = value ?? 0;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final pick = onPick;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var star = 1; star <= maxStars; star++)
-          _Star(
-            key: ValueKey('rating-star-$star'),
-            filled: star <= filled,
-            size: size,
-            animate: !reduceMotion,
-            label: pick == null
-                ? null
-                : '$star ${star == 1 ? 'star' : 'stars'}',
-            selected: star == value,
-            padded: padded,
-            onTap: pick == null ? null : () => pick(star),
-          ),
-      ],
+    // Stars grow with the text size, up to what fits five in a row.
+    final scaled = MediaQuery.textScalerOf(context).scale(size);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final fits = box.maxWidth.isFinite
+            ? box.maxWidth / maxStars / 1.3
+            : scaled;
+        final starSize = scaled < fits ? scaled : fits;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var star = 1; star <= maxStars; star++)
+              _Star(
+                key: ValueKey('rating-star-$star'),
+                filled: star <= filled,
+                size: starSize,
+                animate: !reduceMotion,
+                label: pick == null
+                    ? null
+                    : '$star ${star == 1 ? 'star' : 'stars'}',
+                selected: star == value,
+                padded: padded,
+                onTap: pick == null ? null : () => pick(star),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -92,8 +107,10 @@ class _Star extends StatelessWidget {
         color: filled ? ratingStarColor : AppColors.textMuted,
       ),
     );
+    // A tappable star is at least 48 dp across.
+    final pad = size * 0.15 > (48 - size) / 2 ? size * 0.15 : (48 - size) / 2;
     final icon = padded
-        ? Padding(padding: EdgeInsets.all(size * 0.15), child: star)
+        ? Padding(padding: EdgeInsets.all(pad), child: star)
         : star;
     final tap = onTap;
     if (tap == null) return ExcludeSemantics(child: icon);
@@ -151,7 +168,6 @@ class _StallRatingBoxState extends State<StallRatingBox> {
     final stars = _picked;
     if (stars == null || _saving) return;
     setState(() => _saving = true);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final result = await context.read<OrderRepository>().rateOrder(
         widget.orderId,
@@ -166,15 +182,19 @@ class _StallRatingBoxState extends State<StallRatingBox> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't save your rating.",
+        reason: e.message,
+        onRetry: _submit,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final now = DateTime.now();
     final until = widget.rateUntil;
     final given = _given;
@@ -185,18 +205,30 @@ class _StallRatingBoxState extends State<StallRatingBox> {
     final hint = given != null
         ? 'Thanks for your rating.'
         : open
-        ? 'Tap a star, then Submit. You can rate until '
-              '${orderPlacedLabel(context, until, now: now)}.'
+        ? keepTimes(
+            'Tap a star, then Submit Rating. You can rate until '
+            '${orderPlacedLabel(context, until, now: now)}.',
+          )
         : 'Ratings can only be given for 3 days after collection.';
     final muted = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.textMuted,
+      color: colors.onSurfaceVariant,
     );
 
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Rate Your Order', style: theme.textTheme.titleSmall),
+        if (widget.framed)
+          Semantics(
+            header: true,
+            child: Text('Rate Your Order', style: theme.textTheme.titleSmall),
+          )
+        else
+          SheetHeading(
+            'Rate Your Order',
+            key: const ValueKey('rate-sheet-heading'),
+            padding: EdgeInsets.zero,
+          ),
         const SizedBox(height: AppSpacing.xs),
         _SwapText(
           key: const ValueKey('rating-question'),
@@ -212,17 +244,24 @@ class _StallRatingBoxState extends State<StallRatingBox> {
         ),
         const SizedBox(height: AppSpacing.sm),
         _SwapText(key: const ValueKey('rating-hint'), text: hint, style: muted),
-        // In a card it folds in once a star is picked; in a sheet it is
-        // always there, greyed until then. It folds away once submitted.
+        // Greyed until a star is picked; it folds away once submitted.
         FoldSwitcher(
-          child: open && (_picked != null || !widget.framed)
+          child: open
               ? Padding(
                   key: const ValueKey('rating-submit-shown'),
                   padding: const EdgeInsets.only(top: AppSpacing.md),
                   child: FilledButton(
                     key: const ValueKey('rating-submit'),
+                    // Greyed but still easy to read before a star is picked.
+                    style: FilledButton.styleFrom(
+                      disabledBackgroundColor: colors.surfaceContainerHighest,
+                      disabledForegroundColor: colors.onSurfaceVariant,
+                    ),
                     onPressed: _saving || _picked == null ? null : _submit,
-                    child: const Text('Submit Rating'),
+                    child: const Text(
+                      'Submit Rating',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 )
               : const SizedBox(
@@ -246,8 +285,8 @@ class _StallRatingBoxState extends State<StallRatingBox> {
   }
 }
 
-// New words cross-fade over the old ones in one place while the height
-// glides, clipped to it, so there is never a second copy below.
+// New words fold in as the old ones fold away, clipped, so the height
+// glides.
 class _SwapText extends StatelessWidget {
   const _SwapText({super.key, required this.text, this.style});
 
@@ -255,30 +294,16 @@ class _SwapText extends StatelessWidget {
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) {
-    final words = Text(text, key: ValueKey(text), style: style);
-    if (MediaQuery.disableAnimationsOf(context)) return words;
-    return ClipRect(
-      child: AnimatedSize(
-        duration: FoldSwitcher.duration,
-        curve: Curves.easeInOut,
-        alignment: Alignment.topLeft,
-        child: AnimatedSwitcher(
-          duration: FoldSwitcher.duration,
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topLeft,
-            clipBehavior: Clip.none,
-            children: [
-              for (final old in previous)
-                Positioned(top: 0, left: 0, right: 0, child: old),
-              ?current,
-            ],
-          ),
-          child: words,
-        ),
+  Widget build(BuildContext context) => ClipRect(
+    child: FoldSwitcher(
+      // Full width, so short words start on the left like long ones.
+      child: SizedBox(
+        key: ValueKey(text),
+        width: double.infinity,
+        child: Text(text, style: style),
       ),
-    );
-  }
+    ),
+  );
 }
 
 // Opens the stars for a visit over the nav bar. It closes once the rating
@@ -297,24 +322,27 @@ Future<void> showRateStallSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (sheetContext) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg,
-          0,
-          AppSpacing.lg,
-          AppSpacing.md,
-        ),
-        child: StallRatingBox(
-          key: const ValueKey('rate-sheet-box'),
-          orderId: orderId,
-          stallName: stallName,
-          rating: rating,
-          rateUntil: rateUntil,
-          onRated: (result) {
-            onRated?.call(result);
-            Navigator.of(sheetContext).pop();
-          },
-          framed: false,
+      child: ScrollEdgeFade(
+        maskKey: const ValueKey('rate-sheet-fade'),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
+          child: StallRatingBox(
+            key: const ValueKey('rate-sheet-box'),
+            orderId: orderId,
+            stallName: stallName,
+            rating: rating,
+            rateUntil: rateUntil,
+            onRated: (result) {
+              onRated?.call(result);
+              Navigator.of(sheetContext).pop();
+            },
+            framed: false,
+          ),
         ),
       ),
     ),
@@ -401,8 +429,12 @@ class CardRatingLine extends StatelessWidget {
         excludeSemantics: true,
         child: Row(
           children: [
-            const Icon(Icons.star_rounded, size: 16, color: ratingStarColor),
-            const SizedBox(width: AppSpacing.xs),
+            Icon(
+              Icons.star_rounded,
+              size: LargeText.icon(context, 16),
+              color: ratingStarColor,
+            ),
+            SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
             Text(
               '$rating/$maxStars',
               key: const ValueKey('card-rating-value'),

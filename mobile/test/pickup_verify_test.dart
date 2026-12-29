@@ -181,8 +181,7 @@ void main() {
       tester,
       _Server(),
       const Scaffold(body: VendorOrdersPage()),
-      width: 320,
-      scale: 1.3,
+      width: 600,
     );
 
     final title = tester.getRect(find.text('All Orders'));
@@ -190,10 +189,13 @@ void main() {
     expect(find.text('Scan QR'), findsOneWidget);
     expect(button.left, greaterThan(title.right));
     expect(button.center.dy, moreOrLessEquals(title.center.dy, epsilon: 6));
-    expect(320 - button.right, lessThan(24));
+    expect(600 - button.right, lessThan(24));
+    expect(button.height, greaterThanOrEqualTo(48));
     expect(tester.takeException(), isNull);
   });
 
+  // Scan QR stays on the title's line, as just its icon when the title needs
+  // the room; the title never breaks inside a word.
   testWidgets('the Orders tab catches up while a page covers it', (
     tester,
   ) async {
@@ -242,7 +244,7 @@ void main() {
     expect(find.text('Aisyah'), findsOneWidget);
     expect(find.text('Nasi Lemak'), findsOneWidget);
     expect(find.text('× 2'), findsOneWidget);
-    expect(find.text('2 items · RM 9.00'), findsOneWidget);
+    expect(find.text('2 items · RM\u00A09.00'), findsOneWidget);
     expect(find.text('Collect RM 9.00 before handing over.'), findsOneWidget);
     expect(find.text('Mark Collected'), findsOneWidget);
     expect(find.byKey(const ValueKey('pickup-sheet-confirms')), findsNothing);
@@ -297,8 +299,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('20 items · RM 60.00'), findsOneWidget);
-        expect(find.text('Confirm & Collect All (20)'), findsOneWidget);
+        expect(find.text('20 items · RM\u00A060.00'), findsOneWidget);
+        expect(find.text('Mark All Collected\u00A0(20)'), findsOneWidget);
         for (final key in [
           'pickup-sheet-collect',
           'pickup-sheet-view',
@@ -362,7 +364,7 @@ void main() {
     expect(results, isEmpty, reason: 'the scanner stays open');
   });
 
-  testWidgets('a pending order says Confirm & Collect; Not Yet sends nothing', (
+  testWidgets('a pending order says Mark Collected; Not Yet sends nothing', (
     tester,
   ) async {
     final server = _Server(
@@ -375,7 +377,7 @@ void main() {
     camera.scan!('K7MQ4P');
     await tester.pumpAndSettle();
 
-    expect(find.text('Confirm & Collect'), findsOneWidget);
+    expect(find.text('Mark Collected'), findsOneWidget);
     expect(find.text('This also confirms the order.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pickup-sheet-not-yet')));
     await tester.pumpAndSettle();
@@ -924,10 +926,10 @@ void main() {
       await _pump(tester, server, const VendorOrderDetailsPage(orderId: 'o1'));
 
       await tester.scrollUntilVisible(
-        find.text('Confirm & Collect All (2)'),
+        find.text('Mark All Collected\u00A0(2)'),
         200,
       );
-      expect(find.text('Confirm & Collect All (2)'), findsOneWidget);
+      expect(find.text('Mark All Collected\u00A0(2)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('vendor-item-collect-o2')),
         -200,
@@ -964,12 +966,12 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Confirm & Collect All (2)'),
+        find.text('Mark All Collected\u00A0(2)'),
         200,
       );
-      await tester.ensureVisible(find.text('Confirm & Collect All (2)'));
+      await tester.ensureVisible(find.text('Mark All Collected\u00A0(2)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm & Collect All (2)'));
+      await tester.tap(find.text('Mark All Collected\u00A0(2)'));
       await tester.pumpAndSettle();
       expect(
         find.text('Collect RM 10.50 before handing over.'),

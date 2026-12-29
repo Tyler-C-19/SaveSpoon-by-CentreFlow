@@ -469,7 +469,7 @@ void main() {
     expect(asked.any((url) => url.queryParameters['listing'] == 'l1'), isTrue);
 
     // Removing the chip goes back to every item, also without an error.
-    await tester.tap(find.byTooltip('Show all items'));
+    await tester.tap(find.byTooltip('Show All Items'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('vendor-order-items')), findsOneWidget);

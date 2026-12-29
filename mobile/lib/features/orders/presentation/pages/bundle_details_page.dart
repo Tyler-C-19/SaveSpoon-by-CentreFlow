@@ -5,9 +5,11 @@ import 'package:provider/provider.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../../core/widgets/auto_refresh.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/load_error.dart';
-import '../../../listings/domain/listing.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
@@ -15,7 +17,6 @@ import '../../../payments/domain/payment.dart';
 import '../../../payments/presentation/widgets/card_brand_mark.dart';
 import '../../../reports/domain/report_options.dart';
 import '../../../reports/presentation/widgets/report_sheet.dart';
-import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../domain/order_bundle.dart';
@@ -27,6 +28,7 @@ import '../widgets/fold_switcher.dart';
 import '../widgets/order_card.dart';
 import '../widgets/order_fields.dart';
 import '../widgets/order_status_chip.dart';
+import '../widgets/order_text.dart';
 import '../widgets/pickup_qr.dart';
 import '../widgets/stall_rating_box.dart';
 import 'order_cancelled_page.dart';
@@ -55,6 +57,7 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
   bool _loaded = false;
   bool _cancelling = false;
   bool _savingArrival = false;
+  bool _loading = false;
   int? _seenVersion;
   // Still to collect when shown, so a collect now plays the Collected tick.
   late bool _wasOpen = _anyOpen(widget.initial);
@@ -99,6 +102,7 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
   }
 
   Future<void> _load() async {
+    _loading = true;
     try {
       final bundle = await context.read<OrderRepository>().fetchBundle(
         widget.orderId,
@@ -126,12 +130,15 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       if (_bundle == null) setState(() => _error = e.message);
+    } finally {
+      _loading = false;
     }
   }
 
   @override
   Future<void> autoRefresh() async {
-    if (!_cancelling && !_savingArrival) await _load();
+    // A timed refresh never stacks on a load still waiting for its answer.
+    if (!_cancelling && !_savingArrival && !_loading) await _load();
   }
 
   void _watchPushes() {
@@ -189,11 +196,22 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _cancelling = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't cancel.",
+        reason: e.message,
+        onRetry: () => _cancel(orders),
+      );
       _load();
     }
   }
+
+  void _report(Order order) => showReportSheet(
+    context,
+    types: const [ReportType.listing, ReportType.vendor],
+    orderId: order.id,
+    subject: reportSubject(order.itemName, order.stallName),
+  );
 
   // One arrival time covers the whole bundle on the server.
   Future<void> _setArrival(Order order) async {
@@ -220,8 +238,12 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _savingArrival = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showFailureSnackBar(
+        context,
+        what: "Couldn't save your arrival time.",
+        reason: e.message,
+        onRetry: () => _setArrival(order),
+      );
       _load();
     }
   }
@@ -234,19 +256,15 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
     final shown = bundle?.orders[_indexOf(bundle, _shownId)];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Bundle Order Details'),
+        // The same title as while the order is found and as a single order's.
+        title: const Text('Order Details'),
         actions: [
           if (shown != null)
             IconButton(
               key: const ValueKey('order-report'),
               tooltip: 'Report a Problem',
               icon: const Icon(Icons.outlined_flag),
-              onPressed: () => showReportSheet(
-                context,
-                types: const [ReportType.listing, ReportType.vendor],
-                orderId: shown.id,
-                subject: reportSubject(shown.itemName, shown.stallName),
-              ),
+              onPressed: () => _report(shown),
             ),
         ],
       ),
@@ -280,13 +298,19 @@ class _BundleDetailsPageState extends State<BundleDetailsPage>
               onCancel: _cancel,
               onSetArrival: _setArrival,
               onRated: _load,
+              onReport: _report,
             )
           : Center(
               child: error == null
                   ? const CircularProgressIndicator()
-                  : Padding(
+                  : SingleChildScrollView(
                       padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: LoadError(message: error, onRetry: _retry),
+                      child: LoadError(
+                        key: const ValueKey('bundle-load-error'),
+                        title: "Couldn't load this order",
+                        message: error,
+                        onRetry: _retry,
+                      ),
                     ),
             ),
     );
@@ -306,6 +330,7 @@ class _BundleBody extends StatelessWidget {
     required this.onCancel,
     required this.onSetArrival,
     required this.onRated,
+    required this.onReport,
   });
 
   final OrderBundle bundle;
@@ -320,6 +345,7 @@ class _BundleBody extends StatelessWidget {
   final void Function(List<Order>) onCancel;
   final void Function(Order) onSetArrival;
   final VoidCallback onRated;
+  final void Function(Order) onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -334,283 +360,327 @@ class _BundleBody extends StatelessWidget {
     final others = bundle.orders.length - 1;
     final address = lead.pickupAddress;
     final cancellable = loaded ? bundle.cancellableAt(now) : const <Order>[];
+    final shownStage = shown.stageAt(now);
+    final shownCancelled = shown.status == 'cancelled';
+    final shownEnded = shownStage == OrderStage.pickupEnded;
     final qrItems = [
       for (final order in bundle.orders)
         if (order.showsPickupQrAt(now))
           QrItem(itemName: order.itemName, quantity: order.quantity),
     ];
 
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      children: [
-        _Photos(bundle: bundle, shown: shown, controller: photos),
-        const SizedBox(height: AppSpacing.md),
-        // The shown item's name and status, folding from one to the next as
-        // it swipes, so a name on two lines grows and shrinks smoothly.
-        FoldSwitcher(
-          child: Wrap(
-            key: ValueKey('bundle-item-${shown.id}-${shown.stageAt(now)}'),
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
+    return ScrollEdgeFade(
+      maskKey: const ValueKey('bundle-details-fade'),
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          _Photos(bundle: bundle, shown: shown, controller: photos),
+          const SizedBox(height: AppSpacing.md),
+          // The shown item's name and status, folding from one to the next as
+          // it swipes, so a name on two lines grows and shrinks smoothly.
+          FoldSwitcher(
+            child: Wrap(
+              key: ValueKey('bundle-item-${shown.id}-$shownStage'),
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                // "+ 1 more" always shows: the name is shortened instead.
+                NameWithMore(
+                  name: shown.itemName,
+                  more: others > 0 ? ' +\u00a0$others\u00a0more' : '',
+                  moreStyle: TextStyle(color: AppColors.textMuted),
+                  textKey: const ValueKey('order-details-name'),
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                OrderStatusChip(
+                  key: const ValueKey('order-status-banner'),
+                  stage: shownStage,
+                ),
+              ],
+            ),
+          ),
+          OrderStallRow(
+            key: const ValueKey('bundle-stall-name'),
+            stallName: bundle.stallName,
+            listingId: shown.listingId,
+            itemName: shown.itemName,
+          ),
+          FoldSwitcher(
+            child: shown.isOpen && pickupOnLaterDay(shown.pickupStart, now)
+                ? Padding(
+                    key: ValueKey('bundle-pickup-day-${shown.pickupStart}'),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: PickupDayNote(
+                      start: shown.pickupStart,
+                      end: shown.pickupEnd,
+                    ),
+                  )
+                : const SizedBox(
+                    key: ValueKey('bundle-pickup-today'),
+                    width: double.infinity,
+                  ),
+          ),
+          // One QR for every item still to collect.
+          FoldSwitcher(
+            child: qrOrder != null
+                ? Padding(
+                    key: ValueKey('pickup-qr-shown-${qrOrder.pickupCode}'),
+                    padding: const EdgeInsets.only(
+                      bottom: OrderStallRow.gapBelow,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // One item left: the QR says which, like a single
+                        // order's pickup QR; several are listed in the card.
+                        FoldSwitcher(
+                          child: qrItems.length == 1
+                              ? Padding(
+                                  key: const ValueKey('bundle-qr-single'),
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.sm,
+                                  ),
+                                  child: Text(
+                                    'This QR is for ${qrItems.single.itemName} · '
+                                    'Quantity:\u00a0${qrItems.single.quantity}',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox(
+                                  key: ValueKey('bundle-qr-several'),
+                                  width: double.infinity,
+                                ),
+                        ),
+                        PickupQrCard(
+                          code: qrOrder.pickupCode!,
+                          stallName: bundle.stallName,
+                          items: qrItems,
+                        ),
+                      ],
+                    ),
+                  )
+                : collectedLive
+                ? const Padding(
+                    key: ValueKey('pickup-qr-collected'),
+                    padding: EdgeInsets.only(bottom: OrderStallRow.gapBelow),
+                    child: CollectedTick(),
+                  )
+                : const SizedBox(
+                    key: ValueKey('pickup-qr-none'),
+                    width: double.infinity,
+                  ),
+          ),
+          // One rating for the visit, once an item is collected.
+          FoldSwitcher(
+            child:
+                rateOrder != null &&
+                    showsStallRating(
+                      rating: bundle.rating,
+                      rateUntil: bundle.rateUntil,
+                      now: now,
+                    )
+                ? Padding(
+                    key: const ValueKey('stall-rating-shown'),
+                    padding: const EdgeInsets.only(
+                      bottom: OrderStallRow.gapBelow,
+                    ),
+                    child: StallRatingBox(
+                      key: const ValueKey('bundle-stall-rating'),
+                      orderId: rateOrder.id,
+                      stallName: bundle.stallName,
+                      rating: bundle.rating,
+                      rateUntil: bundle.rateUntil,
+                      onRated: (_) => onRated(),
+                    ),
+                  )
+                : const SizedBox(
+                    key: ValueKey('stall-rating-none'),
+                    width: double.infinity,
+                  ),
+          ),
+          const SizedBox(height: OrderStallRow.gapAfter),
+          // A cancelled item says who cancelled it and why where its pickup
+          // details would be, as on a single order. Only one box shows: it
+          // changes at once and its height glides, so the page below slides.
+          FoldSwitcher(
+            child: shownCancelled
+                ? KeyedSubtree(
+                    key: const ValueKey('bundle-cancelled'),
+                    child: OrderCancelledBox(
+                      order: shown,
+                      stallReason: shown.stallReasonLabel,
+                      now: now,
+                      smooth: true,
+                    ),
+                  )
+                : KeyedSubtree(
+                    key: const ValueKey('pickup-details'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FoldSwitcher(
+                          child: shownEnded
+                              ? Padding(
+                                  key: const ValueKey('bundle-ended'),
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.md,
+                                  ),
+                                  child: PickupEndedBox(
+                                    order: shown,
+                                    onReport: () => onReport(shown),
+                                  ),
+                                )
+                              : const SizedBox(
+                                  key: ValueKey('bundle-not-ended'),
+                                  width: double.infinity,
+                                ),
+                        ),
+                        OrderSectionCard(
+                          title: 'Pickup Details',
+                          children: [
+                            if (address != null)
+                              OrderField(
+                                icon: Icons.location_on_outlined,
+                                label: 'Address',
+                                value: address,
+                              ),
+                            // Items with their own pickup times: the field changes
+                            // with the item showing, its words cross-fading while
+                            // its height glides.
+                            _SmoothSwap(
+                              swapKey: bundle.sharesPickup
+                                  ? 'shared'
+                                  : shown.id,
+                              child: OrderField(
+                                key: const ValueKey('bundle-pickup-time'),
+                                icon: Icons.schedule,
+                                label: bundle.sharesPickup
+                                    ? 'Pickup Time'
+                                    : 'Pickup Time (${shown.itemName})',
+                                value: keepTimes(
+                                  pickupRangeLabel(
+                                    context,
+                                    shown.pickupStart,
+                                    shown.pickupEnd,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (loaded && lead.canSetArrivalAt(now))
+                              ArrivalField(
+                                order: lead,
+                                busy: savingArrival,
+                                onChange: () => onSetArrival(lead),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          OrderSectionCard(
+            title: 'Order Summary',
             children: [
-              Text.rich(
-                TextSpan(
-                  text: shown.itemName,
-                  children: [
-                    if (others > 0)
-                      TextSpan(
-                        text: ' + $others more',
-                        style: TextStyle(color: AppColors.textMuted),
-                      ),
-                  ],
-                ),
-                key: const ValueKey('order-details-name'),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+              _SummaryList(
+                controller: photos,
+                shownIndex: bundle.orders.indexOf(shown),
+                rows: [
+                  for (final order in bundle.orders)
+                    _SummaryItem(
+                      key: ValueKey('bundle-summary-${order.id}'),
+                      order: order,
+                      now: now,
+                      onTap: () => onPick(order),
+                      busy: cancelling,
+                      onCancel: cancellable.contains(order)
+                          ? () => onCancel([order])
+                          : null,
+                    ),
+                ],
               ),
-              OrderStatusChip(
-                key: const ValueKey('order-status-banner'),
-                stage: shown.stageAt(now),
+              const Divider(height: AppSpacing.lg),
+              if (placed != null || paidByCard)
+                OrderFieldPair(
+                  placed == null
+                      ? null
+                      : OrderField(
+                          icon: Icons.event_outlined,
+                          label: 'Ordered',
+                          value: keepTimes(
+                            orderPlacedLabel(context, placed, now: now),
+                          ),
+                        ),
+                  paidByCard
+                      ? OrderField(
+                          key: const ValueKey('details-payment-status'),
+                          icon: Icons.verified_outlined,
+                          label: 'Payment Status',
+                          value: payment.paymentLabelText,
+                        )
+                      : null,
+                ),
+              const Divider(height: AppSpacing.lg),
+              OrderFieldPair(
+                OrderField(
+                  key: const ValueKey('bundle-total'),
+                  icon: Icons.receipt_long_outlined,
+                  label: 'Total (${bundleItemCount(bundle, inTotal: true)})',
+                  value: formatMoney(bundle.totalPrice),
+                  highlight: true,
+                ),
+                OrderField(
+                  key: const ValueKey('details-payment'),
+                  icon: Icons.payments_outlined,
+                  label: 'Payment',
+                  value: payment.paymentLineText,
+                  valueWidget: PaymentMethodText(
+                    method: payment.paymentMethod,
+                    status: payment.paymentStatus,
+                    cardBrand: payment.cardBrand,
+                    cardLast4: payment.cardLast4,
+                    maxLines: 2,
+                    showStatus: false,
+                    logoHeight: paymentLogoHeight(context),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        StallNameLink(
-          key: const ValueKey('bundle-stall-name'),
-          stallName: bundle.stallName,
-          listingId: shown.listingId,
-          itemName: shown.itemName,
-          center: true,
-          style: theme.textTheme.bodyMedium,
-        ),
-        // One QR for every item still to collect.
-        FoldSwitcher(
-          child: qrOrder != null
-              ? Padding(
-                  key: ValueKey('pickup-qr-shown-${qrOrder.pickupCode}'),
-                  padding: const EdgeInsets.only(top: AppSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // One item left: the QR says which, like a single
-                      // order's pickup QR; several are listed in the card.
-                      FoldSwitcher(
-                        child: qrItems.length == 1
-                            ? Padding(
-                                key: const ValueKey('bundle-qr-single'),
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.sm,
-                                ),
-                                child: Text(
-                                  'This QR is for ${qrItems.single.itemName} · '
-                                  'Quantity: ${qrItems.single.quantity}',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              )
-                            : const SizedBox(
-                                key: ValueKey('bundle-qr-several'),
-                                width: double.infinity,
-                              ),
-                      ),
-                      PickupQrCard(
-                        code: qrOrder.pickupCode!,
-                        stallName: bundle.stallName,
-                        items: qrItems,
-                      ),
-                    ],
-                  ),
-                )
-              : collectedLive
-              ? const Padding(
-                  key: ValueKey('pickup-qr-collected'),
-                  padding: EdgeInsets.only(top: AppSpacing.md),
-                  child: CollectedTick(),
-                )
-              : const SizedBox(
-                  key: ValueKey('pickup-qr-none'),
-                  width: double.infinity,
-                ),
-        ),
-        // One rating for the visit, once an item is collected.
-        FoldSwitcher(
-          child:
-              rateOrder != null &&
-                  showsStallRating(
-                    rating: bundle.rating,
-                    rateUntil: bundle.rateUntil,
-                    now: now,
+          FoldSwitcher(
+            child: loaded && (cancellable.isNotEmpty || shown.isOpen)
+                ? Padding(
+                    key: ValueKey(
+                      'bundle-cancel-${shown.id}-${cancellable.length}',
+                    ),
+                    padding: const EdgeInsets.only(top: AppSpacing.lg),
+                    child: _CancelSection(
+                      shown: shown,
+                      cancellable: cancellable,
+                      now: now,
+                      busy: cancelling,
+                      onCancel: onCancel,
+                    ),
                   )
-              ? Padding(
-                  key: const ValueKey('stall-rating-shown'),
-                  padding: const EdgeInsets.only(top: AppSpacing.md),
-                  child: StallRatingBox(
-                    key: const ValueKey('bundle-stall-rating'),
-                    orderId: rateOrder.id,
-                    stallName: bundle.stallName,
-                    rating: bundle.rating,
-                    rateUntil: bundle.rateUntil,
-                    onRated: (_) => onRated(),
+                : const SizedBox(
+                    key: ValueKey('bundle-cancel-none'),
+                    width: double.infinity,
                   ),
-                )
-              : const SizedBox(
-                  key: ValueKey('stall-rating-none'),
-                  width: double.infinity,
-                ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        // A cancelled item says who cancelled it and why where its pickup
-        // details would be, as on a single order. Only one box shows: it
-        // changes at once and its height glides, so the page below slides.
-        _GlideHeight(
-          kind: shown.status == 'cancelled' ? 'cancelled' : 'pickup',
-          child: shown.status == 'cancelled'
-              ? KeyedSubtree(
-                  key: const ValueKey('bundle-cancelled'),
-                  child: OrderCancelledBox(
-                    order: shown,
-                    stallReason: shown.stallReasonLabel,
-                    now: now,
-                    smooth: true,
-                  ),
-                )
-              : KeyedSubtree(
-                  key: const ValueKey('pickup-details'),
-                  child: OrderSectionCard(
-                    title: 'Pickup Details',
-                    children: [
-                      if (address != null)
-                        OrderField(
-                          icon: Icons.location_on_outlined,
-                          label: 'Address',
-                          value: address,
-                        ),
-                      // Items with their own pickup times: the field changes
-                      // with the item showing, its words cross-fading while
-                      // its height glides.
-                      _SmoothSwap(
-                        swapKey: bundle.sharesPickup ? 'shared' : shown.id,
-                        child: OrderField(
-                          key: const ValueKey('bundle-pickup-time'),
-                          icon: Icons.schedule,
-                          label: bundle.sharesPickup
-                              ? 'Pickup Time'
-                              : 'Pickup Time (${shown.itemName})',
-                          value: pickupRangeLabel(
-                            context,
-                            shown.pickupStart,
-                            shown.pickupEnd,
-                          ),
-                        ),
-                      ),
-                      if (loaded && lead.canSetArrivalAt(now))
-                        ArrivalField(
-                          order: lead,
-                          busy: savingArrival,
-                          onChange: () => onSetArrival(lead),
-                        ),
-                    ],
-                  ),
-                ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        OrderSectionCard(
-          title: 'Order Summary',
-          children: [
-            _SummaryList(
-              controller: photos,
-              shownIndex: bundle.orders.indexOf(shown),
-              rows: [
-                for (final order in bundle.orders)
-                  _SummaryItem(
-                    key: ValueKey('bundle-summary-${order.id}'),
-                    order: order,
-                    now: now,
-                    onTap: () => onPick(order),
-                    busy: cancelling,
-                    onCancel: cancellable.contains(order)
-                        ? () => onCancel([order])
-                        : null,
-                  ),
-              ],
-            ),
-            const Divider(height: AppSpacing.lg),
-            if (placed != null || paidByCard)
-              OrderFieldPair(
-                placed == null
-                    ? null
-                    : OrderField(
-                        icon: Icons.event_outlined,
-                        label: 'Ordered',
-                        value: orderPlacedLabel(context, placed, now: now),
-                      ),
-                paidByCard
-                    ? OrderField(
-                        key: const ValueKey('details-payment-status'),
-                        icon: Icons.verified_outlined,
-                        label: 'Payment Status',
-                        value: payment.paymentLabelText,
-                      )
-                    : null,
-              ),
-            const Divider(height: AppSpacing.lg),
-            OrderFieldPair(
-              OrderField(
-                key: const ValueKey('bundle-total'),
-                icon: Icons.receipt_long_outlined,
-                label: 'Total (${bundleItemCount(bundle)})',
-                value: moneyLabel(bundle.totalPrice),
-                highlight: true,
-              ),
-              OrderField(
-                key: const ValueKey('details-payment'),
-                icon: Icons.payments_outlined,
-                label: 'Payment',
-                value: payment.paymentLineText,
-                valueWidget: PaymentMethodText(
-                  method: payment.paymentMethod,
-                  status: payment.paymentStatus,
-                  cardBrand: payment.cardBrand,
-                  cardLast4: payment.cardLast4,
-                  maxLines: 2,
-                  showStatus: false,
-                  logoHeight: 18,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        FoldSwitcher(
-          child: loaded && (cancellable.isNotEmpty || shown.isOpen)
-              ? Padding(
-                  key: ValueKey(
-                    'bundle-cancel-${shown.id}-${cancellable.length}',
-                  ),
-                  padding: const EdgeInsets.only(top: AppSpacing.lg),
-                  child: _CancelSection(
-                    shown: shown,
-                    cancellable: cancellable,
-                    now: now,
-                    busy: cancelling,
-                    onCancel: onCancel,
-                  ),
-                )
-              : const SizedBox(
-                  key: ValueKey('bundle-cancel-none'),
-                  width: double.infinity,
-                ),
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -755,7 +825,7 @@ class _SummaryItem extends StatelessWidget {
     final card = order.paymentMethod == PaymentMethod.card.value;
     final unitPrice = order.unitPrice;
     final detail = [
-      if (unitPrice != null) '${compactMoneyLabel(unitPrice)} each',
+      if (unitPrice != null) '${formatMoney(unitPrice)} each',
       stage,
       if (card && order.status == 'cancelled') order.paymentLabelText,
     ].join(' · ');
@@ -766,10 +836,18 @@ class _SummaryItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs + 2,
-          ),
+          // Cancel's tap area already leaves room under the words.
+          padding: onCancel == null
+              ? const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs + 2,
+                )
+              : const EdgeInsets.fromLTRB(
+                  AppSpacing.sm,
+                  AppSpacing.sm + 2,
+                  AppSpacing.sm,
+                  0,
+                ),
           // The name with its price on the first line; the status under it
           // with the Cancel at the right, lined up with the price, however
           // many lines a long name takes.
@@ -789,7 +867,7 @@ class _SummaryItem extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Text(
-                    compactMoneyLabel(order.totalPrice),
+                    formatMoney(order.totalPrice),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -813,12 +891,13 @@ class _SummaryItem extends StatelessWidget {
                       key: ValueKey('bundle-cancel-${order.id}'),
                       style: TextButton.styleFrom(
                         foregroundColor: Theme.of(context).colorScheme.error,
+                        overlayColor: Colors.transparent,
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.only(left: AppSpacing.sm),
                         minimumSize: const Size(0, 32),
                       ),
                       onPressed: busy ? null : cancel,
-                      child: const Text('Cancel'),
+                      child: const Text('Cancel', textAlign: TextAlign.center),
                     ),
                   ],
                 ],
@@ -831,9 +910,8 @@ class _SummaryItem extends StatelessWidget {
   }
 }
 
-// Changes [child] when [swapKey] changes by cross-fading the old words into
-// the new while the height glides, clipped to that gliding height, so one
-// field of one line or several never jumps or shows twice.
+// Changes [child] when [swapKey] changes: the old words fold away as the
+// new ones fold in, clipped, so the field's height glides.
 class _SmoothSwap extends StatelessWidget {
   const _SmoothSwap({required this.swapKey, required this.child});
 
@@ -841,72 +919,11 @@ class _SmoothSwap extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return ClipRect(
-      child: AnimatedSize(
-        duration: FoldSwitcher.duration,
-        curve: Curves.easeInOut,
-        alignment: Alignment.topLeft,
-        child: AnimatedSwitcher(
-          duration: FoldSwitcher.duration,
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topLeft,
-            clipBehavior: Clip.none,
-            children: [
-              for (final old in previous)
-                Positioned(top: 0, left: 0, right: 0, child: old),
-              ?current,
-            ],
-          ),
-          child: KeyedSubtree(key: ValueKey(swapKey), child: child),
-        ),
-      ),
-    );
-  }
-}
-
-// Shows [child] at once and glides its height from the old to the new when
-// it changes [kind] (Pickup Details to a cancelled box and back), so the
-// content below slides instead of jumping. Only one copy ever shows. Within
-// one kind the child animates itself, so this only follows its height.
-// With reduced motion the height changes at once (a zero-length AnimatedSize
-// throws when its size changes).
-class _GlideHeight extends StatefulWidget {
-  const _GlideHeight({required this.kind, required this.child});
-
-  final String kind;
-  final Widget child;
-
-  @override
-  State<_GlideHeight> createState() => _GlideHeightState();
-}
-
-class _GlideHeightState extends State<_GlideHeight> {
-  DateTime? _gliding;
-
-  @override
-  void didUpdateWidget(_GlideHeight old) {
-    super.didUpdateWidget(old);
-    if (old.kind != widget.kind) _gliding = DateTime.now();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final since = _gliding == null
-        ? null
-        : DateTime.now().difference(_gliding!);
-    final gliding = since != null && since < FoldSwitcher.duration;
-    return AnimatedSize(
-      duration: gliding
-          ? FoldSwitcher.duration
-          : const Duration(milliseconds: 1),
-      curve: Curves.easeInOut,
-      alignment: Alignment.topCenter,
-      child: widget.child,
-    );
-  }
+  Widget build(BuildContext context) => ClipRect(
+    child: FoldSwitcher(
+      child: KeyedSubtree(key: ValueKey(swapKey), child: child),
+    ),
+  );
 }
 
 // The items' photos, one per page, with dots under them. A cancelled item's
@@ -930,14 +947,13 @@ class _Photos extends StatefulWidget {
 }
 
 class _PhotosState extends State<_Photos> with AutomaticKeepAliveClientMixin {
-  static const double _size = 160;
-
   @override
   bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final size = detailPhotoSize(context);
     final bundle = widget.bundle;
     final shown = widget.shown;
     final controller = widget.controller;
@@ -947,18 +963,24 @@ class _PhotosState extends State<_Photos> with AutomaticKeepAliveClientMixin {
     return Column(
       children: [
         SizedBox(
-          height: _size,
+          height: size,
           child: PageView.builder(
             key: const ValueKey('bundle-photos'),
             controller: controller,
             itemCount: orders.length,
             itemBuilder: (context, page) => Center(
-              child: FoodThumbnail(
-                key: ValueKey('bundle-photo-${orders[page].id}'),
-                category: orders[page].category,
-                imageUrl: orders[page].imageThumbUrl,
-                available: orders[page].status != 'cancelled',
-                size: _size,
+              child: Semantics(
+                image: true,
+                label: 'Photo of ${orders[page].itemName}',
+                child: ExcludeSemantics(
+                  child: FoodThumbnail(
+                    key: ValueKey('bundle-photo-${orders[page].id}'),
+                    category: orders[page].category,
+                    imageUrl: orders[page].imageThumbUrl,
+                    available: orders[page].status != 'cancelled',
+                    size: size,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1029,15 +1051,11 @@ class _CancelSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final untils = [for (final order in cancellable) ?order.cancelUntil]
       ..sort();
     final until = untils.isEmpty ? null : untils.first;
     final closed = shown.cancelClosedReason(now);
-    final style = OutlinedButton.styleFrom(
-      foregroundColor: colors.error,
-      side: BorderSide(color: colors.error),
-    );
+    final style = AppButtonStyles.danger(context);
     Widget label(String text) => busy
         ? const SizedBox.square(
             dimension: 22,
@@ -1050,11 +1068,11 @@ class _CancelSection extends StatelessWidget {
       children: [
         if (until != null)
           OrderNote(
-            cancellable.length == 1
-                ? 'You can cancel ${cancellable.single.itemName} until '
-                      '${cancelUntilLabel(context, until, now)}.'
-                : 'You can cancel items until '
-                      '${cancelUntilLabel(context, until, now)}.',
+            keepTimes(
+              cancellable.length == 1
+                  ? 'You can cancel ${cancellable.single.itemName} until ${cancelUntilLabel(context, until, now)}.'
+                  : 'You can cancel items until ${cancelUntilLabel(context, until, now)}.',
+            ),
             key: const ValueKey('cancel-note'),
           )
         else if (closed != null)

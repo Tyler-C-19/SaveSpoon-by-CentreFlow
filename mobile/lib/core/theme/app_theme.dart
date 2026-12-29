@@ -132,6 +132,11 @@ abstract final class AppTheme {
       borderRadius: BorderRadius.circular(AppRadius.lg),
     );
     const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
+    // Labels that wrap to two lines keep a gap to the button's edges.
+    const buttonPadding = EdgeInsets.symmetric(
+      horizontal: AppSpacing.lg,
+      vertical: AppSpacing.sm,
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -182,6 +187,7 @@ abstract final class AppTheme {
           minimumSize: const Size.fromHeight(56),
           shape: buttonShape,
           textStyle: buttonText,
+          padding: buttonPadding,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -189,6 +195,7 @@ abstract final class AppTheme {
           minimumSize: const Size.fromHeight(56),
           shape: buttonShape,
           textStyle: buttonText,
+          padding: buttonPadding,
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),

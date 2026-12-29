@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../listings/domain/listing.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
+import '../../../../core/utils/money_format.dart';
 import '../../../payments/domain/payment.dart';
 import '../../../payments/presentation/widgets/info_bubble.dart';
 import '../../../payments/presentation/widgets/payment_method_picker.dart';
 
-// The Cart's bottom bar: how the customer will pay, the total and Place Order,
-// always in view. A floating rounded card like the nav bar under it, on one row
-// when it fits: the total with the method under it, and a pill Place Order. On
-// a narrow screen or with large text the button goes under. Without [card] (the
-// app has no Stripe key) there is no method.
+// The Cart's bottom bar: how the customer will pay, the total and Place Order.
+// A floating rounded card like the nav bar under it. On phones a full-width
+// Place Order goes under the total and the method, which share one line when
+// they fit; on a wide screen everything shares one row when it fits.
+// Without [card] (the app has no Stripe key) there is no method.
 class CheckoutBar extends StatelessWidget {
   const CheckoutBar({
     super.key,
@@ -19,15 +22,25 @@ class CheckoutBar extends StatelessWidget {
     required this.onPlaceOrder,
     required this.placing,
     this.card,
+    this.showMethod = true,
     this.onMethodChanged,
   });
 
   final double total;
   final PaymentMethod method;
   final CardChoice? card;
+  // False when the page shows the method itself, in a [CheckoutMethod].
+  final bool showMethod;
   final ValueChanged<PaymentMethod>? onMethodChanged;
   final VoidCallback? onPlaceOrder;
   final bool placing;
+
+  // Below this width the bar always stacks, so phones share one layout.
+  static const double rowFrom = 600;
+
+  // "RM 12.50" never breaks between the currency and the amount.
+  static String moneyText(double value) =>
+      formatMoney(value).replaceAll(' ', '\u00A0');
 
   // Whether the total, the method and the button fit on one row, measured
   // with the phone's own text size rather than guessed from the width.
@@ -56,32 +69,37 @@ class CheckoutBar extends StatelessWidget {
     final buttonStyle =
         theme.filledButtonTheme.style?.textStyle?.resolve(const {}) ??
         theme.textTheme.labelLarge;
+    if (MediaQuery.sizeOf(context).width < rowFrom) return false;
     final button = measure('Place Order', buttonStyle) + 2 * AppSpacing.md;
-    // The method line: icon, gap, name and the drop-down arrow.
     final summary = hasMethod
-        ? measure(
-                method.label,
-                theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ) +
-              16 +
-              AppSpacing.xs +
-              20 +
-              // A locked one has its (i) where the arrow is.
-              2 * _MethodButton.sidePadding
+        ? _MethodButton.widthFor(context, method)
         : measure('Total RM 0.00', theme.textTheme.titleLarge);
     return width >= button + AppSpacing.sm + summary;
   }
 
+  // The amount on one line, after its [label] if given.
+  static double _totalWidth(BuildContext context, Text? label, Text amount) {
+    final painter = TextPainter(
+      text: TextSpan(
+        children: [
+          if (label != null) ...[
+            TextSpan(text: label.data, style: label.style),
+            const TextSpan(text: '  '),
+          ],
+          TextSpan(text: amount.data, style: amount.style),
+        ],
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
   Future<void> _change(BuildContext context, CardChoice card) async {
-    final picked = await showModalBottomSheet<PaymentMethod>(
-      context: context,
-      // Above the nav bar, like every sheet opened from a tab.
-      useRootNavigator: true,
-      showDragHandle: true,
-      builder: (context) => _MethodSheet(selected: method, card: card),
-    );
+    final picked = await _pickMethod(context, method, card);
     if (picked != null) onMethodChanged?.call(picked);
   }
 
@@ -89,46 +107,93 @@ class CheckoutBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final choice = card;
+    final choice = showMethod ? card : null;
+
+    final totalLabel = Text(
+      'Total',
+      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+    );
+    final amount = Text(
+      moneyText(this.total),
+      key: const ValueKey('cart-total'),
+      style: theme.textTheme.titleLarge?.copyWith(
+        color: colors.primary,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+    // "Total" goes above the amount when the two don't fit on one line, so
+    // the amount is never split.
+    final total = LayoutBuilder(
+      builder: (context, box) {
+        if (_totalWidth(context, totalLabel, amount) > box.maxWidth) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [totalLabel, amount],
+          );
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            totalLabel,
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(child: amount),
+          ],
+        );
+      },
+    );
+    final methodButton = choice == null
+        ? null
+        : _MethodButton(
+            method: method,
+            note: choice.available ? null : choice.note,
+            onTap: placing ? null : () => _change(context, choice),
+          );
+    // Over the button: the total with the method beside it ("Total" goes above
+    // the amount when that makes room), or the method filling the next line
+    // when the two don't fit.
+    Widget stackedSummary(double width) {
+      if (methodButton == null) return total;
+      final beside =
+          _totalWidth(context, null, amount) +
+              AppSpacing.sm +
+              _MethodButton.widthFor(context, method) <=
+          width;
+      if (beside) {
+        return Row(
+          key: const ValueKey('checkout-bar-summary-row'),
+          children: [
+            Expanded(child: total),
+            const SizedBox(width: AppSpacing.sm),
+            _MethodButton(
+              method: method,
+              note: choice!.available ? null : choice.note,
+              gapAbove: false,
+              onTap: placing ? null : () => _change(context, choice),
+            ),
+          ],
+        );
+      }
+      return Column(
+        key: const ValueKey('checkout-bar-summary-stacked'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          total,
+          _MethodButton(
+            method: method,
+            note: choice!.available ? null : choice.note,
+            fill: true,
+            onTap: placing ? null : () => _change(context, choice),
+          ),
+        ],
+      );
+    }
 
     final summary = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              'Total',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  moneyLabel(total),
-                  key: const ValueKey('cart-total'),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (choice != null)
-          _MethodButton(
-            method: method,
-            note: choice.available ? null : choice.note,
-            onTap: placing ? null : () => _change(context, choice),
-          ),
-      ],
+      children: [total, ?methodButton],
     );
     final button = FilledButton(
       key: const ValueKey('checkout-bar-place'),
@@ -163,11 +228,10 @@ class CheckoutBar extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.sm,
-            AppSpacing.sm,
+          // Even on all sides; one row stays short.
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm + AppSpacing.xs,
+            vertical: AppSpacing.sm,
           ),
           child: LayoutBuilder(
             builder: (context, box) =>
@@ -186,14 +250,19 @@ class CheckoutBar extends StatelessWidget {
                       button,
                     ],
                   )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      summary,
-                      const SizedBox(height: AppSpacing.xs),
-                      button,
-                    ],
+                : Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xs,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        stackedSummary(box.maxWidth),
+                        const SizedBox(height: AppSpacing.xs),
+                        button,
+                      ],
+                    ),
                   ),
           ),
         ),
@@ -202,19 +271,91 @@ class CheckoutBar extends StatelessWidget {
   }
 }
 
+Future<PaymentMethod?> _pickMethod(
+  BuildContext context,
+  PaymentMethod method,
+  CardChoice card,
+) => showModalBottomSheet<PaymentMethod>(
+  context: context,
+  // Above the nav bar, like every sheet opened from a tab.
+  useRootNavigator: true,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (context) => _MethodSheet(selected: method, card: card),
+);
+
+// The payment method on its own line, for a page that scrolls it with the
+// items instead of keeping it in the bar.
+class CheckoutMethod extends StatelessWidget {
+  const CheckoutMethod({
+    super.key,
+    required this.method,
+    required this.card,
+    required this.onChanged,
+  });
+
+  final PaymentMethod method;
+  final CardChoice card;
+  final ValueChanged<PaymentMethod>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => _MethodButton(
+    method: method,
+    note: card.available ? null : card.note,
+    fill: true,
+    onTap: onChanged == null
+        ? null
+        : () async {
+            final picked = await _pickMethod(context, method, card);
+            if (picked != null) onChanged!(picked);
+          },
+  );
+}
+
 // "Card Payment ▾" under the total: a tinted pill that opens the method
 // sheet (big, so it is easy to tap). When card can't be
 // used there is nothing to change: the pill turns grey without the arrow and
 // an (i) beside it holds the reason in a small bubble.
 class _MethodButton extends StatelessWidget {
-  const _MethodButton({required this.method, required this.onTap, this.note});
+  const _MethodButton({
+    required this.method,
+    required this.onTap,
+    this.note,
+    this.fill = false,
+    this.gapAbove = true,
+  });
 
-  // The pill's padding either side, counted in [CheckoutBar.fitsOneRow].
+  // The pill's padding either side.
   static const double sidePadding = 10;
+
+  // The pill's width: icon, gap, name and the drop-down arrow (a locked one
+  // has its (i) where the arrow is).
+  static double widthFor(BuildContext context, PaymentMethod method) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: method.label,
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width +
+        LargeText.icon(context, 16) +
+        LargeText.gap(context, AppSpacing.xs) +
+        LargeText.icon(context, 20) +
+        2 * sidePadding;
+  }
 
   final PaymentMethod method;
   final VoidCallback? onTap;
   final String? note;
+  // Fills its own line, its words centred.
+  final bool fill;
+  final bool gapAbove;
 
   @override
   Widget build(BuildContext context) {
@@ -234,10 +375,10 @@ class _MethodButton extends StatelessWidget {
             method == PaymentMethod.card
                 ? Icons.credit_card
                 : Icons.payments_outlined,
-            size: 16,
+            size: LargeText.icon(context, 16),
             color: color,
           ),
-          const SizedBox(width: AppSpacing.xs),
+          SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
           Flexible(
             child: Text(
               method.label,
@@ -253,26 +394,35 @@ class _MethodButton extends StatelessWidget {
             ),
           ),
           if (!locked)
-            Icon(Icons.arrow_drop_down, size: 20, color: color)
+            Icon(
+              Icons.arrow_drop_down,
+              size: LargeText.icon(context, 20),
+              color: color,
+            )
           else
             Padding(
               padding: const EdgeInsets.only(left: 2),
-              child: Icon(Icons.info_outline, size: 18, color: color),
+              child: Icon(
+                Icons.info_outline,
+                size: LargeText.icon(context, 18),
+                color: color,
+              ),
             ),
         ],
       ),
     );
     final sized = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 36),
-      child: Align(widthFactor: 1, heightFactor: 1, child: pill),
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Align(widthFactor: fill ? null : 1, heightFactor: 1, child: pill),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      padding: EdgeInsets.only(top: gapAbove ? AppSpacing.xs : 0),
       child: Row(
         key: const ValueKey('checkout-bar-method'),
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Flexible(
+            fit: fill ? FlexFit.tight : FlexFit.loose,
             child: Material(
               color: AppColors.primaryPale,
               shape: const StadiumBorder(),
@@ -311,27 +461,33 @@ class _MethodSheetState extends State<_MethodSheet> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.lg,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PaymentMethodPicker(
-            selected: _method,
-            card: widget.card,
-            onChanged: (method) {
-              setState(() => _method = method);
-              Navigator.of(context).pop(method);
-            },
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SheetHeading('Payment Method'),
+        Flexible(
+          child: ScrollEdgeFade(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.lg,
+              ),
+              child: PaymentMethodPicker(
+                selected: _method,
+                card: widget.card,
+                showTitle: false,
+                onChanged: (method) {
+                  setState(() => _method = method);
+                  Navigator.of(context).pop(method);
+                },
+              ),
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
 }

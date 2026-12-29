@@ -9,12 +9,14 @@ import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/routing/app_router.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/core/widgets/info_box.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_cancelled_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_confirmation_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_details_page.dart';
 import 'package:savespoon/features/orders/presentation/widgets/order_card.dart';
+import 'package:savespoon/features/orders/presentation/widgets/order_text.dart';
 
 import 'helpers.dart';
 import 'order_repository_test.dart' show orderJson;
@@ -186,9 +188,9 @@ void main() {
       await tester.tap(_button);
       await tester.pumpAndSettle();
 
-      expect(find.text('Cancel this order?'), findsOneWidget);
+      expect(find.text('Cancel This Order?'), findsOneWidget);
       expect(find.textContaining('go back on sale'), findsNothing);
-      expect(find.text('Choose a reason (optional)'), findsOneWidget);
+      expect(find.text('Choose a reason'), findsOneWidget);
       expect(find.textContaining('ordered together'), findsNothing);
       expect(find.text('Cancel This Order Only'), findsNothing);
       await _chooseReason(tester, "Can't Make the Pickup Time");
@@ -300,7 +302,7 @@ void main() {
       // Who, why and when sit together in the Order Cancelled box.
       expect(find.byKey(const ValueKey('order-cancelled-box')), findsOneWidget);
       expect(find.byKey(const ValueKey('order-cancelled-on')), findsOneWidget);
-      expect(find.text('You cancelled this order'), findsOneWidget);
+      expect(find.text('You cancelled this\u00a0order'), findsOneWidget);
     });
 
     testWidgets('a refused cancel shows the server message', (tester) async {
@@ -399,7 +401,7 @@ void main() {
               );
               expect(
                 date.right,
-                moreOrLessEquals(box.right - AppSpacing.md, epsilon: 0.5),
+                moreOrLessEquals(box.right - InfoBox.padding, epsilon: 0.5),
               );
               final title = tester.getRect(find.text('Order Cancelled'));
               expect(date.left, greaterThanOrEqualTo(title.left));
@@ -447,10 +449,10 @@ void main() {
       ]);
 
       expect(result, [
-        'Today, 3:45 PM',
-        'Yesterday, 9:05 AM',
-        'Tomorrow, 5:30 PM',
-        'Nov 10, 3:45 PM',
+        'Today, 3:45\u00a0PM',
+        'Yesterday, 9:05\u00a0AM',
+        'Tomorrow, 5:30\u00a0PM',
+        'Nov\u00a010, 3:45\u00a0PM',
       ]);
     });
 
@@ -474,10 +476,10 @@ void main() {
       );
 
       await card(showDate: true);
-      expect(find.text('Placed Nov 10, 3:45 PM'), findsOneWidget);
+      expect(find.text('Placed Nov\u00a010, 3:45\u00a0PM'), findsOneWidget);
 
       await card(showDate: false);
-      expect(find.text('Placed 3:45 PM'), findsOneWidget);
+      expect(find.text('Placed 3:45\u00a0PM'), findsOneWidget);
     });
 
     testWidgets('a long item name stops at 3 lines with an ellipsis', (
@@ -562,7 +564,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('order-placed-cancel')));
       await tester.pumpAndSettle();
-      expect(find.text('Cancel this order?'), findsOneWidget);
+      expect(find.text('Cancel This Order?'), findsOneWidget);
       await tester.tap(find.text('Cancel Order').last);
       await tester.pumpAndSettle();
 
@@ -604,7 +606,7 @@ void main() {
       await tester.tap(find.text('Cancel Orders'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Cancel these orders?'), findsOneWidget);
+      expect(find.text('Cancel These Orders?'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -630,8 +632,10 @@ void main() {
       final context = tester.element(find.byType(OrderConfirmationPage));
       expect(
         find.text(
-          'You can cancel these orders until '
-          '${cancelUntilLabel(context, until, DateTime.now())}.',
+          keepTimes(
+            'You can cancel these orders until '
+            '${cancelUntilLabel(context, until, DateTime.now())}.',
+          ),
         ),
         findsOneWidget,
       );

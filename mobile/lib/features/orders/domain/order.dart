@@ -84,9 +84,7 @@ String cancelPaymentNote(List<Order> orders) {
       paid.fold<double>(0, (sum, order) => sum + order.totalPrice),
     );
   }
-  return orders.length > 1
-      ? 'No payment was taken, as these orders were pay at pickup.'
-      : noPaymentTaken;
+  return 'No payment was taken, as you chose Pay at Pickup.';
 }
 
 class Order {
@@ -258,7 +256,7 @@ class Order {
   // "Sold out", "Vendor closing early", or null for no reason.
   String? get stallReasonLabel => switch (cancelReason) {
     'sold_out' => 'Sold out',
-    'closing_early' => 'Vendor closing early',
+    'closing_early' => 'Stall closing early',
     _ => null,
   };
 

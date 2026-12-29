@@ -5,7 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/failure_snack_bar.dart';
+import '../../../../core/widgets/first_line_icon.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/page_app_bar.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../listings/presentation/widgets/food_thumbnail.dart';
@@ -21,6 +26,7 @@ import '../../domain/vendor_order.dart';
 import '../widgets/collect_dialog.dart';
 import '../widgets/today_summary.dart';
 import '../widgets/vendor_cancel_dialog.dart';
+import '../widgets/vendor_layout.dart';
 import '../widgets/vendor_order_card.dart';
 
 // One order, or everything a customer ordered together from this stall,
@@ -103,11 +109,12 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
     _slowTimer = Timer(_spinnerAfter, () {
       if (mounted) setState(() => _slow = true);
     });
-    String message;
+    String? message;
+    String? failure;
     try {
       message = await run();
     } on ApiException catch (e) {
-      message = e.message;
+      failure = e.message;
     }
     // The page reloads before the buttons come back, so the order and its
     // buttons change together, once.
@@ -119,7 +126,20 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
       _action = null;
       _slow = false;
     });
-    _say(message);
+    if (failure == null) {
+      _say(message!);
+      return;
+    }
+    showFailureSnackBar(
+      context,
+      what: switch (action) {
+        'confirm' => "Couldn't confirm.",
+        'cancel' => "Couldn't cancel.",
+        _ => "Couldn't mark it collected.",
+      },
+      reason: failure,
+      onRetry: () => _run(key, run, action: action),
+    );
   }
 
   static String _confirmed(int count) => count == 0
@@ -246,8 +266,9 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
     final group = _group;
     final error = _error;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Order Details'),
+      appBar: pageAppBar(
+        context,
+        title: 'Order Details',
         actions: [
           if (group != null && group.orders.isNotEmpty)
             IconButton(
@@ -266,25 +287,52 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
       // The page scrolls on under the buttons, fading into them.
       extendBody: true,
       body: group == null
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: LoadError(message: error, onRetry: _retry),
+          ? error == null
+                ? const Center(child: CircularProgressIndicator())
+                // Scrolls at large text, so Try Again can always be reached.
+                : LayoutBuilder(
+                    builder: (context, box) => ScrollEdgeFade(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: (box.maxHeight - AppSpacing.lg * 2)
+                                .clamp(0, double.infinity),
+                          ),
+                          child: Center(
+                            child: LoadError(
+                              title: "Couldn't load this order",
+                              message: error,
+                              onRetry: _retry,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-            )
+                  )
           : RefreshIndicator(
               onRefresh: _load,
               // Built inside the body, so its bottom padding includes the
               // button bar the page scrolls under.
-              child: Builder(builder: (context) => _details(context, group)),
+              child: Builder(
+                builder: (context) => ScrollEdgeFade(
+                  maskKey: const ValueKey('vendor-details-fade'),
+                  child: _details(context, group),
+                ),
+              ),
             ),
-      bottomNavigationBar: group == null ? null : _bottom(group),
+      bottomNavigationBar: group == null || _inlineActions(context)
+          ? null
+          : _bottom(group),
     );
   }
 
   static const double _barFade = 24;
+
+  // At large text a pinned bar would cover most of the page, so the buttons
+  // sit at the end of the details and scroll with them.
+  static bool _inlineActions(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(10) >= 13;
 
   // The button bar with a soft edge above it. When the last action goes,
   // such as when the customer cancels, the bar fades while it closes down.
@@ -294,41 +342,33 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
         ? Duration.zero
         : TodaySummaryCard.change;
     final page = Theme.of(context).scaffoldBackgroundColor;
-    return GlideSize(
+    return SizeFadeSwitcher(
       duration: duration,
-      alignment: Alignment.bottomCenter,
-      child: AnimatedSwitcher(
-        duration: duration,
-        layoutBuilder: (current, previous) => Stack(
-          alignment: Alignment.bottomCenter,
-          children: [...previous, ?current],
-        ),
-        child: bar == null
-            ? const SizedBox(
-                key: ValueKey('vendor-details-no-actions'),
-                width: double.infinity,
-              )
-            : Column(
-                key: const ValueKey('vendor-details-bar'),
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  IgnorePointer(
-                    child: Container(
-                      height: _barFade,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [page.withValues(alpha: 0), page],
-                        ),
+      child: bar == null
+          ? const SizedBox(
+              key: ValueKey('vendor-details-no-actions'),
+              width: double.infinity,
+            )
+          : Column(
+              key: const ValueKey('vendor-details-bar'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                IgnorePointer(
+                  child: Container(
+                    height: _barFade,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [page.withValues(alpha: 0), page],
                       ),
                     ),
                   ),
-                  ColoredBox(color: page, child: bar),
-                ],
-              ),
-      ),
+                ),
+                ColoredBox(color: page, child: bar),
+              ],
+            ),
     );
   }
 
@@ -336,7 +376,7 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
   // collect button: Mark Collected (or Confirm & Collect) full width, then
   // Cancel in red outline at the same height, with Confirm beside it while
   // anything is pending. A checkout's buttons act on all its open items.
-  Widget? _actionBar(OrderGroup group) {
+  Widget? _actionBar(OrderGroup group, {bool inline = false}) {
     final now = DateTime.now();
     final confirmable = group.confirmableAt(now);
     final cancellable = group.cancellableAt(now);
@@ -345,18 +385,14 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
       return null;
     }
     final ended = endedPickup(collectable, now);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final all = group.isGroup;
     final key = all ? 'all' : group.first.id;
     final running = _busy == key && _slow;
-    const spinner = SizedBox.square(
-      dimension: 18,
-      child: CircularProgressIndicator(strokeWidth: 2),
+    final spinner = SizedBox.square(
+      dimension: LargeText.buttonIcon(context),
+      child: const CircularProgressIndicator(strokeWidth: 2),
     );
-    // Labels shrink rather than wrap, so a pair keeps one height.
-    Widget label(String text) =>
-        FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
+    Widget label(String text) => Text(text, textAlign: TextAlign.center);
     final confirmLabel = all
         ? 'Confirm All (${confirmable.length})'
         : 'Confirm Order';
@@ -367,10 +403,7 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
         all ? _confirmAll(group) : _confirmOne(confirmable.first);
     final cancel = OutlinedButton(
       key: const ValueKey('vendor-details-cancel'),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: colors.error,
-        side: BorderSide(color: colors.error.withValues(alpha: 0.6)),
-      ),
+      style: AppButtonStyles.danger(context),
       onPressed: () =>
           all ? _cancelAll(group) : _cancelOne(group, cancellable.first),
       child: running && _action == 'cancel' ? spinner : label(cancelLabel),
@@ -383,14 +416,23 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
     final main = collectLabel(collectable, all: all);
     // Under the main button: Cancel, with Confirm beside it while anything is
     // still pending.
+    // Stacked at large text, so neither label is squeezed.
     final Widget? secondary = cancellable.isNotEmpty && confirmable.isNotEmpty
-        ? Row(
-            children: [
-              Expanded(child: cancel),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(child: confirm),
-            ],
-          )
+        ? inline
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    confirm,
+                    const SizedBox(height: AppSpacing.sm),
+                    cancel,
+                  ],
+                )
+              : ButtonPair(
+                  labels: [cancelLabel, confirmLabel],
+                  width: MediaQuery.sizeOf(context).width - AppSpacing.md * 2,
+                  main: confirm,
+                  other: cancel,
+                )
         : cancellable.isNotEmpty
         ? cancel
         : confirmable.isNotEmpty
@@ -412,8 +454,11 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
               : _collect(group, collectable),
           icon: _busy == 'collect' && _slow
               ? spinner
-              : const Icon(Icons.check_circle_outline),
-          label: Text(main),
+              : LargeText.buttonLead(
+                  context,
+                  const Icon(Icons.check_circle_outline),
+                ),
+          label: Text(main, textAlign: TextAlign.center),
         ),
         if (secondary != null) ...[
           const SizedBox(height: AppSpacing.sm),
@@ -426,18 +471,24 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
     return IgnorePointer(
       ignoring: _busy != null,
       child: SafeArea(
+        top: false,
+        bottom: !inline,
+        left: !inline,
+        right: !inline,
         child: Padding(
           key: ValueKey(
             all
                 ? 'vendor-details-all-actions'
                 : 'vendor-details-single-actions',
           ),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-            AppSpacing.md,
-          ),
+          padding: inline
+              ? const EdgeInsets.only(top: AppSpacing.md)
+              : const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -451,26 +502,12 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
                     : Padding(
                         key: const ValueKey('vendor-details-ended'),
                         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.info_outline,
-                              size: 16,
-                              color: AppColors.textMuted,
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: Text(
-                                'Pickup ended at '
-                                '${pickupEndLabel(context, ended)}. '
-                                'You can still mark it collected.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: IconNote(
+                          icon: Icons.info_outline,
+                          text:
+                              'Pickup ended at '
+                              '${pickupEndLabel(context, ended)}. '
+                              'You can still mark it collected.',
                         ),
                       ),
               ),
@@ -569,9 +606,8 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
                   : null,
               // Closes up once nothing is left to collect, such as when the
               // customer cancels while the page is open.
-              GlideSize(
+              SizeFadeSwitcher(
                 duration: change,
-                alignment: Alignment.topLeft,
                 child: group.orders.any((order) => order.isOpen)
                     ? _Field(
                         key: const ValueKey('vendor-details-arrival'),
@@ -581,7 +617,10 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
                             ? 'No arrival time given'
                             : arrivalLabel(context, arrive),
                       )
-                    : const SizedBox(width: double.infinity),
+                    : const SizedBox(
+                        key: ValueKey('vendor-details-no-arrival'),
+                        width: double.infinity,
+                      ),
               ),
             ),
             _Field(
@@ -589,13 +628,14 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
               icon: Icons.person_outline,
               label: 'Customer',
               value: group.customerName,
+              maxLines: 2,
             ),
             const Divider(height: AppSpacing.lg),
             _FieldPair(
               _Field(
                 key: const ValueKey('vendor-details-total'),
                 icon: Icons.receipt_long_outlined,
-                label: group.isGroup ? 'Total for All Items' : 'Total Price',
+                label: 'Total Price',
                 value: moneyLabel(group.totalPrice),
                 highlight: true,
               ),
@@ -633,6 +673,16 @@ class _VendorOrderDetailsPageState extends State<VendorOrderDetailsPage> {
             onCancel: () => _cancelOne(group, order),
             onCollect: () => _collect(group, [order]),
           ),
+        if (_inlineActions(context))
+          SizeFadeSwitcher(
+            duration: change,
+            child:
+                _actionBar(group, inline: true) ??
+                const SizedBox(
+                  key: ValueKey('vendor-details-no-actions'),
+                  width: double.infinity,
+                ),
+          ),
       ],
     );
   }
@@ -648,10 +698,8 @@ String itemsHeading(OrderGroup group) {
   return cancelled == 0 ? total : '$total · $cancelled cancelled';
 }
 
-// The height of an item's buttons line: one small button's 40 px tap area
-// (Material's 48 less compact density's 8), so the buttons are never scaled
-// down to fit it.
-const double _actionLine = orderActionHeight + 4;
+// The height of an item's buttons line: one small button's 48 dp tap area.
+const double _actionLine = 48;
 
 class _ItemTile extends StatelessWidget {
   const _ItemTile({
@@ -714,6 +762,7 @@ class _ItemTile extends StatelessWidget {
                   FoodThumbnail.fill(
                     category: order.category,
                     imageUrl: order.imageThumbUrl,
+                    stretch: true,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -740,16 +789,21 @@ class _ItemTile extends StatelessWidget {
                         OrderLine(
                           icon: Icons.shopping_bag_outlined,
                           text: showPrice
-                              ? 'Quantity: ${order.quantity} · ${moneyLabel(order.totalPrice)}'
+                              ? keepTogether(
+                                  'Quantity: ${order.quantity} · '
+                                  '${moneyLabel(order.totalPrice)}',
+                                )
                               : 'Quantity: ${order.quantity}',
                         ),
                         if (showPickup && !cancelled)
                           OrderLine(
                             icon: Icons.schedule,
-                            text: pickupRangeLabel(
-                              context,
-                              order.pickupStart,
-                              order.pickupEnd,
+                            text: keepTogether(
+                              pickupRangeLabel(
+                                context,
+                                order.pickupStart,
+                                order.pickupEnd,
+                              ),
                             ),
                           ),
                         if (cancelled && !showActions)
@@ -786,37 +840,35 @@ class _ItemTile extends StatelessWidget {
                               ),
                             )
                           else
-                            // Buttons at the right end, kept on one line
-                            // (shrunk slightly if very narrow).
-                            SizedBox(
+                            // Buttons at the right end, wrapping under each
+                            // other when narrow rather than shrinking.
+                            ConstrainedBox(
                               key: ValueKey('vendor-item-actions-${order.id}'),
-                              height: _actionLine,
-                              width: double.infinity,
+                              constraints: const BoxConstraints(
+                                minHeight: _actionLine,
+                                minWidth: double.infinity,
+                              ),
                               child: Align(
                                 alignment: Alignment.bottomRight,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.bottomRight,
-                                  child: OrderActionButtons(
-                                    busy: busy,
-                                    enabled: enabled,
-                                    onCancel: canCancel ? onCancel : null,
-                                    onConfirm: canConfirm
-                                        ? onConfirm
-                                        : canCollect
-                                        ? onCollect
-                                        : null,
-                                    confirmLabel: canConfirm
-                                        ? 'Confirm'
-                                        : 'Collect',
-                                    cancelKey: ValueKey(
-                                      'vendor-item-cancel-${order.id}',
-                                    ),
-                                    confirmKey: ValueKey(
-                                      canConfirm
-                                          ? 'vendor-item-confirm-${order.id}'
-                                          : 'vendor-item-collect-${order.id}',
-                                    ),
+                                child: OrderActionButtons(
+                                  busy: busy,
+                                  enabled: enabled,
+                                  onCancel: canCancel ? onCancel : null,
+                                  onConfirm: canConfirm
+                                      ? onConfirm
+                                      : canCollect
+                                      ? onCollect
+                                      : null,
+                                  confirmLabel: canConfirm
+                                      ? 'Confirm'
+                                      : 'Collect',
+                                  cancelKey: ValueKey(
+                                    'vendor-item-cancel-${order.id}',
+                                  ),
+                                  confirmKey: ValueKey(
+                                    canConfirm
+                                        ? 'vendor-item-confirm-${order.id}'
+                                        : 'vendor-item-collect-${order.id}',
                                   ),
                                 ),
                               ),
@@ -855,20 +907,20 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The status pill sits at the right edge, level with the title.
-          Row(
+          // The status pill sits at the right edge, level with the title,
+          // or under it when both don't fit, so neither breaks inside a word.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
             children: [
-              Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-              if (trailing != null) ...[
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Align(
-                    key: const ValueKey('vendor-details-status'),
-                    alignment: Alignment.centerRight,
-                    child: trailing!,
-                  ),
+              Text(title, style: theme.textTheme.titleSmall),
+              if (trailing != null)
+                KeyedSubtree(
+                  key: const ValueKey('vendor-details-status'),
+                  child: trailing!,
                 ),
-              ],
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -882,7 +934,8 @@ class _Section extends StatelessWidget {
 // Two fields side by side, each half the width, top-aligned so a value that
 // wraps to two lines (a long payment status, "No arrival time given") only
 // makes its own row taller. A missing field leaves its half empty, so the
-// columns stay lined up; with both missing nothing shows.
+// columns stay lined up; with both missing nothing shows. On narrow screens
+// or at large text they stack in one column, so no label or price is split.
 class _FieldPair extends StatelessWidget {
   const _FieldPair(this.first, this.second);
 
@@ -893,6 +946,24 @@ class _FieldPair extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = [?first, ?second];
     if (shown.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+        if (scale >= 1.3 || box.maxWidth < _twoColumnWidth * scale) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: shown,
+          );
+        }
+        return _row(shown);
+      },
+    );
+  }
+
+  // The Order Summary box's inner width on a 360 dp screen.
+  static const double _twoColumnWidth = 290;
+
+  Widget _row(List<Widget> shown) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -914,6 +985,7 @@ class _Field extends StatelessWidget {
     required this.value,
     this.highlight = false,
     this.strong = false,
+    this.maxLines,
   });
 
   final IconData icon;
@@ -922,6 +994,7 @@ class _Field extends StatelessWidget {
   final bool highlight;
   // Bold, for the order number read out at the counter.
   final bool strong;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -932,8 +1005,15 @@ class _Field extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: colors.primary),
-          const SizedBox(width: AppSpacing.sm),
+          // The same line height whatever the value's size, so the icons of
+          // two fields side by side stay level.
+          TwoLineIcon(
+            icon,
+            color: colors.primary,
+            titleStyle: theme.textTheme.labelLarge,
+            lineStyle: theme.textTheme.bodyMedium,
+          ),
+          SizedBox(width: LargeText.gap(context, AppSpacing.sm)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -949,8 +1029,10 @@ class _Field extends StatelessWidget {
                     children: [...previous, ?current],
                   ),
                   child: Text(
-                    value,
+                    keepTogether(value),
                     key: ValueKey(value),
+                    maxLines: maxLines,
+                    overflow: maxLines == null ? null : TextOverflow.ellipsis,
                     style: highlight
                         ? theme.textTheme.titleMedium?.copyWith(
                             color: colors.primary,

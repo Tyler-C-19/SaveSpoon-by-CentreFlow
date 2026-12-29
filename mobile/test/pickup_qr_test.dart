@@ -124,11 +124,11 @@ void main() {
     expect(qr.data, 'https://savespoon.com/p/K7MQ4P');
     expect(find.text('K7M Q4P'), findsOneWidget);
     expect(
-      find.text('Show this at Warung Pak Din when you pick up.'),
+      find.text('Show this at Warung Pak Din when you pick\u00a0up.'),
       findsOneWidget,
     );
     expect(
-      find.text("If the QR won't scan, the vendor can type this code."),
+      find.text("If the QR won't scan, the stall can type this\u00a0code."),
       findsOneWidget,
     );
   });

@@ -53,7 +53,7 @@ const String paymentCancelledMessage =
     'Payment cancelled, so nothing was ordered.';
 const String paymentStillConfirming =
     "Your payment is still being confirmed. Check My Orders in a minute; "
-    "you'll be told when the vendor confirms.";
+    "you'll be told when the stall confirms.";
 const String paymentFailedMessage =
     "The payment didn't go through, so nothing was ordered.";
 

@@ -5,13 +5,18 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../../orders/presentation/widgets/collected_tick.dart';
+import '../../../orders/presentation/widgets/order_text.dart';
 import '../../data/vendor_order_repository.dart';
 import '../../domain/order_group.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../listings/domain/listing.dart';
 import '../../domain/vendor_order.dart';
 import 'collect_dialog.dart';
+import 'vendor_layout.dart';
 
 // How the scanner's pickup sheet closed.
 enum PickupSheetResult { collected, notYet, viewOrder }
@@ -156,149 +161,183 @@ class _PickupSheetState extends State<PickupSheet> {
 
   Widget _details(BuildContext context) {
     final theme = Theme.of(context);
+    // Dark enough on the sheet's tinted surface.
+    final soft = theme.colorScheme.onSurfaceVariant;
     final group = widget.group;
     final orders = group.collectable;
-    final ended = endedPickup(orders, widget.now ?? DateTime.now());
+    final now = widget.now ?? DateTime.now();
+    final ended = endedPickup(orders, now);
+    final later = orders
+        .where((order) => pickupOnLaterDay(order.pickupStart, now))
+        .firstOrNull;
     final error = _error;
     final items = orders.fold<int>(0, (sum, order) => sum + order.quantity);
     final total = orders.fold<double>(
       0,
       (sum, order) => sum + order.totalPrice,
     );
+    // Everything above the buttons scrolls as one, with a fade at the edge
+    // that has more, so the buttons always show.
     return Column(
       key: const ValueKey('pickup-sheet'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          group.customerName,
-          key: const ValueKey('pickup-sheet-name'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          '${items == 1 ? '1 item' : '$items items'} · ${moneyLabel(total)}',
-          key: const ValueKey('pickup-sheet-summary'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: AppColors.textMuted,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        // The items to hand over, in a box that scrolls (with faded edges)
-        // when the checkout is long.
         Flexible(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              // Scrolls only when the items don't fit: one item, or a
-              // short list, doesn't move or stretch.
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context)
-                    .copyWith(overscroll: false),
-                child: ScrollEdgeFade(
-                  child: ListView.separated(
-                    key: const ValueKey('pickup-sheet-items'),
-                    shrinkWrap: true,
-                    physics: const _ScrollWhenNeeded(),
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.xs,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(overscroll: false),
+            child: ScrollEdgeFade(
+              maskKey: const ValueKey('pickup-sheet-fade'),
+              child: SingleChildScrollView(
+                key: const ValueKey('pickup-sheet-items'),
+                physics: const _ScrollWhenNeeded(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      group.customerName,
+                      key: const ValueKey('pickup-sheet-name'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: HeadingStyles.sheet(context),
                     ),
-                    itemCount: orders.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      indent: AppSpacing.md,
-                      endIndent: AppSpacing.md,
-                      color: theme.colorScheme.outlineVariant,
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      keepTogether(
+                        '${items == 1 ? '1 item' : '$items items'} · '
+                        '${moneyLabel(total)}',
+                      ),
+                      key: const ValueKey('pickup-sheet-summary'),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: soft),
                     ),
-                    itemBuilder: (context, i) => _ItemRow(order: orders[i]),
-                  ),
+                    // Scanned a day early: nothing to hand over yet.
+                    if (later != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      PickupDayNote(
+                        start: later.pickupStart,
+                        end: later.pickupEnd,
+                      ),
+                    ],
+                    // What to take, under the name, so it shows without
+                    // scrolling.
+                    const SizedBox(height: AppSpacing.sm),
+                    CollectPaymentBox(orders: orders),
+                    const SizedBox(height: AppSpacing.sm),
+                    // The items to hand over, in a box.
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xs,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (i, order) in orders.indexed) ...[
+                              if (i > 0)
+                                Divider(
+                                  height: 1,
+                                  indent: AppSpacing.md,
+                                  endIndent: AppSpacing.md,
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                              _ItemRow(order: order),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (collectConfirms(orders)) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      CollectNote(
+                        key: const ValueKey('pickup-sheet-confirms'),
+                        color: soft,
+                        icon: Icons.check_circle_outline,
+                        text: orders.length == 1
+                            ? 'This also confirms the order.'
+                            : 'This also confirms the orders.',
+                      ),
+                    ],
+                    if (ended != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      CollectNote(
+                        key: const ValueKey('pickup-sheet-ended'),
+                        color: soft,
+                        icon: Icons.info_outline,
+                        text:
+                            'Pickup ended at ${pickupEndLabel(context, ended)}. '
+                            'You can still mark it collected.',
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        CollectPaymentBox(orders: orders),
-        if (collectConfirms(orders)) ...[
-          const SizedBox(height: AppSpacing.sm),
-          CollectNote(
-            key: const ValueKey('pickup-sheet-confirms'),
-            icon: Icons.check_circle_outline,
-            text: orders.length == 1
-                ? 'This also confirms the order.'
-                : 'This also confirms the orders.',
-          ),
-        ],
-        if (ended != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          CollectNote(
-            key: const ValueKey('pickup-sheet-ended'),
-            icon: Icons.info_outline,
-            text:
-                'Pickup ended at ${pickupEndLabel(context, ended)}. '
-                'You can still mark it collected.',
-          ),
-        ],
+        // Kept by the buttons, so it shows without scrolling.
         if (error != null) ...[
           const SizedBox(height: AppSpacing.md),
-          Container(
+          InfoBox.text(
+            error,
             key: const ValueKey('pickup-sheet-error'),
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            decoration: BoxDecoration(
-              color: AppColors.lowStockPale,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Text(
-              error,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.lowStock,
-              ),
-            ),
+            icon: Icons.error_outline,
+            tone: InfoTone.danger,
           ),
         ],
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.md),
         FilledButton.icon(
           key: const ValueKey('pickup-sheet-collect'),
           onPressed: _busy ? null : _collect,
           icon: _busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? SizedBox.square(
+                  dimension: LargeText.buttonIcon(context),
+                  child: const CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.check_circle_outline),
-          label: Text(collectLabel(orders, all: group.isGroup)),
+              : LargeText.buttonLead(
+                  context,
+                  const Icon(Icons.check_circle_outline),
+                ),
+          label: Text(
+            collectLabel(orders, all: group.isGroup),
+            textAlign: TextAlign.center,
+          ),
         ),
         const SizedBox(height: AppSpacing.xs),
-        // Side by side, or stacked when there's no room (large text).
-        OverflowBar(
-          alignment: MainAxisAlignment.spaceBetween,
-          overflowAlignment: OverflowBarAlignment.center,
-          children: [
-            TextButton(
-              key: const ValueKey('pickup-sheet-view'),
-              onPressed: _busy
-                  ? null
-                  : () =>
-                        Navigator.of(context).pop(PickupSheetResult.viewOrder),
-              child: const Text('View Order Details'),
+        // Side by side while both labels fit on one line each, otherwise
+        // each fills its own row, View Order Details on top.
+        TextButtonPair(
+          main: TextButton(
+            key: const ValueKey('pickup-sheet-view'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).pop(PickupSheetResult.viewOrder),
+            child: const Text(
+              'View Order Details',
+              textAlign: TextAlign.center,
             ),
-            TextButton(
-              key: const ValueKey('pickup-sheet-not-yet'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-              onPressed: _busy
-                  ? null
-                  : () => Navigator.of(context).pop(PickupSheetResult.notYet),
-              child: const Text('Not Yet'),
+          ),
+          mainLabel: 'View Order Details',
+          other: TextButton(
+            key: const ValueKey('pickup-sheet-not-yet'),
+            style: TextButton.styleFrom(
+              foregroundColor: soft,
+              overlayColor: Colors.transparent,
+              minimumSize: const Size(48, 48),
             ),
-          ],
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).pop(PickupSheetResult.notYet),
+            child: const Text('Not Yet', textAlign: TextAlign.center),
+          ),
+          otherLabel: 'Not Yet',
         ),
       ],
     );

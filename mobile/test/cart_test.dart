@@ -92,9 +92,10 @@ class _Harness {
 
 Future<_Harness> _open(
   WidgetTester tester,
-  http.Response Function(http.Request request) respond,
-) async {
-  tester.view.physicalSize = const Size(800, 1600);
+  http.Response Function(http.Request request) respond, {
+  Size size = const Size(800, 1600),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -130,7 +131,54 @@ void main() {
     expect(find.text('Your cart is empty'), findsOneWidget);
     expect(find.text('Place Order'), findsNothing);
     expect(find.text('Clear Cart'), findsNothing);
+    expect(find.text('Browse Food').hitTestable(), findsOneWidget);
   });
+
+  testWidgets('a cart that fails to load keeps its heading', (tester) async {
+    await _open(tester, (_) => jsonResponse({'error': 'Server down'}, 500));
+    expect(find.text('My Cart'), findsOneWidget);
+    expect(
+      find.text("Items aren't held until you place your order."),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('cart-load-error')), findsOneWidget);
+    expect(find.text('Try Again').hitTestable(), findsOneWidget);
+  });
+
+  for (final (width, height, scale) in const [
+    (320.0, 640.0, 1.0),
+    (360.0, 640.0, 1.5),
+    (360.0, 640.0, 2.0),
+    (411.0, 914.0, 2.0),
+  ]) {
+    testWidgets('the cart and its bar fit at $width x$scale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _open(
+        tester,
+        (_) => jsonResponse(_cart([_item()])),
+        size: Size(width, height),
+      );
+      expect(tester.takeException(), isNull);
+      // The total and Place Order stay in view wherever the items are.
+      await tester.scrollUntilVisible(
+        find.text('Nasi Lemak'),
+        50,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Place Order').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cart-total')).hitTestable(),
+        findsOneWidget,
+      );
+      // Place Order fills its row on every phone.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('checkout-bar-place'))).width,
+        greaterThan(width * 0.7),
+      );
+    });
+  }
 
   testWidgets('an item shows its picture, location and a red remove icon', (
     tester,
@@ -147,11 +195,12 @@ void main() {
     expect(remove.color, Theme.of(context).colorScheme.error);
   });
 
-  testWidgets('a failed load offers Try again', (tester) async {
+  testWidgets('a failed load offers Try Again', (tester) async {
     await _open(tester, (_) => jsonResponse({'error': 'Server down'}, 500));
 
+    expect(find.text("Couldn't load your cart"), findsOneWidget);
     expect(find.text('Server down'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
   });
 
   testWidgets('items are grouped by stall with the held notice and warnings', (
@@ -182,7 +231,10 @@ void main() {
     );
     expect(find.text('Clear Cart'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('cart-total'))).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('cart-total')))
+          .data
+          ?.replaceAll('\u00A0', ' '),
       'RM 9.00',
     );
   });
@@ -197,12 +249,12 @@ void main() {
 
     expect(find.text('Sold out'), findsOneWidget);
 
-    await tester.tap(find.text('Remove unavailable items'));
+    await tester.tap(find.text('Remove Unavailable Items'));
     await tester.pumpAndSettle();
 
     expect(harness.requests.last.url.path, '/api/cart/unavailable');
     expect(find.text('Old Kuih'), findsNothing);
-    expect(find.text('Remove unavailable items'), findsNothing);
+    expect(find.text('Remove Unavailable Items'), findsNothing);
   });
 
   testWidgets('only unavailable items means nothing can be ordered', (
@@ -246,7 +298,10 @@ void main() {
     expect(patch.url.path, '/api/cart/items/l1');
     expect(jsonDecode(patch.body), {'quantity': 2});
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('cart-total'))).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('cart-total')))
+          .data
+          ?.replaceAll('\u00A0', ' '),
       'RM 9.00',
     );
   });
@@ -259,8 +314,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Remove Nasi Lemak'));
     await tester.pumpAndSettle();
-    expect(find.text('Remove this item?'), findsOneWidget);
-    await tester.tap(find.text('Keep item'));
+    expect(find.text('Remove This Item?'), findsOneWidget);
+    await tester.tap(find.text('Keep Item'));
     await tester.pumpAndSettle();
     expect(harness.requests.where((r) => r.method == 'DELETE'), isEmpty);
     expect(find.text('Nasi Lemak'), findsOneWidget);
@@ -283,7 +338,7 @@ void main() {
     await tester.tap(find.byTooltip('Remove Old Kuih'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Remove this item?'), findsNothing);
+    expect(find.text('Remove This Item?'), findsNothing);
     expect(harness.requests.last.url.path, '/api/cart/items/l9');
     expect(find.text('Your cart is empty'), findsOneWidget);
   });
@@ -296,13 +351,13 @@ void main() {
 
     await tester.tap(find.text('Clear Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Keep items'));
+    await tester.tap(find.text('Keep Items'));
     await tester.pumpAndSettle();
     expect(harness.requests.where((r) => r.method == 'DELETE'), isEmpty);
 
     await tester.tap(find.text('Clear Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear'));
+    await tester.tap(find.byKey(const ValueKey('clear-cart-confirm')));
     await tester.pumpAndSettle();
 
     expect(harness.requests.last.method, 'DELETE');
@@ -367,15 +422,57 @@ void main() {
 
     expect(
       find.text(
-        'Your cart changed. The new total is RM 9.00. Check it and try again.',
+        "Couldn't place your order. Your cart changed. The new total is "
+        'RM 9.00. Check it and try again.',
       ),
       findsOneWidget,
     );
     expect(harness.placed, isEmpty);
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('cart-total'))).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('cart-total')))
+          .data
+          ?.replaceAll('\u00A0', ' '),
       'RM 9.00',
     );
+  });
+
+  testWidgets('at large text a failed order says so above Place Order', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    var attempts = 0;
+    await _open(tester, (request) {
+      if (request.url.path.endsWith('/checkout')) {
+        attempts++;
+        return attempts == 1
+            ? jsonResponse({'error': 'x'}, 500)
+            : jsonResponse({
+                'orders': [_order('o1')],
+              });
+      }
+      return jsonResponse(_cart([_item()]));
+    }, size: const Size(411, 860));
+
+    await placeOrder(tester);
+
+    final note = find.byKey(const ValueKey('cart-order-failed'));
+    expect(find.byType(SnackBar), findsNothing);
+    expect(note, findsOneWidget);
+    expect(find.text('Place Order').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(note).bottom,
+      lessThanOrEqualTo(tester.getRect(find.text('Place Order')).top),
+    );
+
+    await tester.ensureVisible(find.byKey(const ValueKey('cart-order-retry')));
+    await tester.tap(find.byKey(const ValueKey('cart-order-retry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-order')));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(note, findsNothing);
   });
 
   testWidgets('a server failure retries with the same request ID', (
@@ -396,10 +493,14 @@ void main() {
 
     await placeOrder(tester);
     expect(
-      find.text("We couldn't place your order. Please try again."),
+      find.text("Couldn't place your order. The server had a problem."),
       findsOneWidget,
     );
-    await placeOrder(tester);
+    // The failure strip's Try Again opens the order dialog again.
+    await tester.tap(find.byTooltip('Try Again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-order')));
+    await tester.pumpAndSettle();
 
     final ids = [
       for (final request in harness.requests)

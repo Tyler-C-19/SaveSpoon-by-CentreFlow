@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/info_box.dart';
+import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../../core/widgets/sheet_heading.dart';
 import '../../domain/order.dart';
 
 const Duration arrivalStep = Duration(minutes: 15);
@@ -49,6 +53,7 @@ Future<ArrivalChoice?> showArrivalTimeSheet(
   Order order,
 ) => showModalBottomSheet<ArrivalChoice>(
   context: context,
+  useRootNavigator: true,
   isScrollControlled: true,
   showDragHandle: true,
   builder: (context) => _ArrivalSheet(order: order),
@@ -118,149 +123,202 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
         chosen != null && current != null && chosen.isAtSameMomentAs(current);
     final changed = chosen != null && !same;
     final muted = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.textMuted,
+      color: theme.colorScheme.onSurfaceVariant,
     );
 
+    final wheelItem = _wheelItem * LargeText.iconScale(context);
+    final large = LargeText.isLarge(context);
+
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          0,
-          AppSpacing.md,
-          AppSpacing.md,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    'When Will You Arrive?',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SheetHeading(
+            'When Will You Arrive?',
+            key: const ValueKey('arrival-heading'),
+          ),
+          Flexible(
+            child: ScrollEdgeFade(
+              maskKey: const ValueKey('arrival-sheet-fade'),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
                 ),
-                IconButton(
-                  key: const ValueKey('arrival-close'),
-                  tooltip: 'Close',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            Text(
-              'Optional. The vendor sees this time, and you can still come '
-              'any time during pickup.',
-              style: muted,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            if (left <= 0)
-              // The last change gets a clear warning, not a muted note.
-              Container(
-                key: const ValueKey('arrival-last-change'),
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                decoration: BoxDecoration(
-                  color: AppColors.warningPale,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: AppColors.onWarning,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        'This is your last change. If you arrive later than '
-                        'this, your food may not be fresh.',
-                        key: const ValueKey('arrival-saves-left'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppColors.onWarning,
-                          fontWeight: FontWeight.w600,
+                    // At large text the wheel comes first, so it is in view
+                    // without scrolling; the notes follow it.
+                    if (!large) ...[
+                      Text(
+                        'Optional. The stall sees this time, and you can still come '
+                        'any time during pickup.',
+                        style: muted,
+                      ),
+                      SizedBox(
+                        height: left <= 0
+                            ? AppSpacing.sm + AppSpacing.xs
+                            : AppSpacing.xs,
+                      ),
+                      if (left <= 0)
+                        // The last change gets a clear warning, not a muted note.
+                        InfoBox(
+                          key: const ValueKey('arrival-last-change'),
+                          tone: InfoTone.warning,
+                          icon: Icons.warning_amber_rounded,
+                          child: Text(
+                            'This is your last change. If you arrive later than '
+                            'this, your food may not be fresh.',
+                            key: const ValueKey('arrival-saves-left'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.onWarning,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          left == 1
+                              ? 'After this you can change it 1 more time.'
+                              : 'After this you can change it $left more times.',
+                          key: const ValueKey('arrival-saves-left'),
+                          style: muted,
+                        ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                    // One wheel of 15-minute times inside the pickup window.
+                    SizedBox(
+                      key: const ValueKey('arrival-wheel'),
+                      height: wheelItem * (large ? 3 : 4),
+                      // The wheel's own scrolling never moves the sheet's fade.
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (_) => true,
+                        child: NotificationListener<ScrollMetricsNotification>(
+                          onNotification: (_) => true,
+                          child: ListWheelScrollView.useDelegate(
+                            controller: _wheel,
+                            itemExtent: wheelItem,
+                            diameterRatio: 1.6,
+                            perspective: 0.004,
+                            physics: const FixedExtentScrollPhysics(),
+                            onSelectedItemChanged: (index) =>
+                                setState(() => _index = index),
+                            overAndUnderCenterOpacity: 0.45,
+                            childDelegate: ListWheelChildBuilderDelegate(
+                              childCount: _slots.length,
+                              builder: (context, index) => Center(
+                                child: Text(
+                                  arrivalTimeLabel(context, _slots[index]),
+                                  key: ValueKey(
+                                    'arrival-slot-${_slots[index].toIso8601String()}',
+                                  ),
+                                  style: index == _index
+                                      ? theme.textTheme.titleLarge?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.colorScheme.primary,
+                                        )
+                                      : theme.textTheme.titleMedium,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
+                    if (same)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Text(
+                          'Pick a different time',
+                          key: const ValueKey('arrival-same-time'),
+                          textAlign: TextAlign.center,
+                          style: muted,
+                        ),
+                      ),
+                    if (large) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Optional. The stall sees this time, and you can still come '
+                        'any time during pickup.',
+                        style: muted,
+                      ),
+                      SizedBox(
+                        height: left <= 0
+                            ? AppSpacing.sm + AppSpacing.xs
+                            : AppSpacing.xs,
+                      ),
+                      if (left <= 0)
+                        // The last change gets a clear warning, not a muted note.
+                        InfoBox(
+                          key: const ValueKey('arrival-last-change'),
+                          tone: InfoTone.warning,
+                          icon: Icons.warning_amber_rounded,
+                          child: Text(
+                            'This is your last change. If you arrive later than '
+                            'this, your food may not be fresh.',
+                            key: const ValueKey('arrival-saves-left'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.onWarning,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          left == 1
+                              ? 'After this you can change it 1 more time.'
+                              : 'After this you can change it $left more times.',
+                          key: const ValueKey('arrival-saves-left'),
+                          style: muted,
+                        ),
+                    ],
                   ],
                 ),
-              )
-            else
-              Text(
-                left == 1
-                    ? 'After this you can change it 1 more time.'
-                    : 'After this you can change it $left more times.',
-                key: const ValueKey('arrival-saves-left'),
-                style: muted,
               ),
-            const SizedBox(height: AppSpacing.sm),
-            // One wheel of 15-minute times inside the pickup window.
-            SizedBox(
-              key: const ValueKey('arrival-wheel'),
-              height: _wheelItem * 4,
-              child: ListWheelScrollView.useDelegate(
-                controller: _wheel,
-                itemExtent: _wheelItem,
-                diameterRatio: 1.6,
-                perspective: 0.004,
-                physics: const FixedExtentScrollPhysics(),
-                onSelectedItemChanged: (index) =>
-                    setState(() => _index = index),
-                overAndUnderCenterOpacity: 0.45,
-                childDelegate: ListWheelChildBuilderDelegate(
-                  childCount: _slots.length,
-                  builder: (context, index) => Center(
-                    child: Text(
-                      arrivalTimeLabel(context, _slots[index]),
-                      key: ValueKey(
-                        'arrival-slot-${_slots[index].toIso8601String()}',
-                      ),
-                      style: index == _index
-                          ? theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: theme.colorScheme.primary,
-                            )
-                          : theme.textTheme.titleMedium,
-                    ),
+            ),
+          ),
+          // The buttons stay in view under the words as they scroll.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const ValueKey('arrival-save'),
+                  onPressed: changed
+                      ? () => Navigator.pop(context, ArrivalChoice(chosen))
+                      : null,
+                  child: const Text(
+                    'Save Arrival Time',
+                    textAlign: TextAlign.center,
                   ),
                 ),
-              ),
+                if (current != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  TextButton(
+                    key: const ValueKey('arrival-clear'),
+                    onPressed: () =>
+                        Navigator.pop(context, const ArrivalChoice(null)),
+                    child: const Text(
+                      'Clear Arrival Time',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ],
             ),
-            if (same)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: Text(
-                  'Pick a different time',
-                  key: const ValueKey('arrival-same-time'),
-                  textAlign: TextAlign.center,
-                  style: muted,
-                ),
-              ),
-            const SizedBox(height: AppSpacing.md),
-            FilledButton(
-              key: const ValueKey('arrival-save'),
-              onPressed: changed
-                  ? () => Navigator.pop(context, ArrivalChoice(chosen))
-                  : null,
-              child: const Text('Save Arrival Time'),
-            ),
-            if (current != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              TextButton(
-                key: const ValueKey('arrival-clear'),
-                onPressed: () =>
-                    Navigator.pop(context, const ArrivalChoice(null)),
-                child: const Text('Clear Arrival Time'),
-              ),
-            ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
