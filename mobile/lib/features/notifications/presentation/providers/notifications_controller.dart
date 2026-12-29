@@ -210,6 +210,15 @@ class NotificationsController extends ChangeNotifier
     _notify();
   }
 
+  // Asked from the intro: counts as the one ask, so it isn't asked again.
+  Future<bool> askFromIntro() async {
+    await platform.markAsked();
+    return turnOn();
+  }
+
+  // The intro's Not Now also counts as the ask.
+  Future<void> skipAsk() => platform.markAsked();
+
   Future<bool> turnOn() async {
     _permitted = await platform.requestPermission();
     _notify();
