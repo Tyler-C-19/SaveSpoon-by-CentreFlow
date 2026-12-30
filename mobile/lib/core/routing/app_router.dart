@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/onboarding/presentation/intro_gate.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/presentation/pages/account_suspended_page.dart';
 import '../../features/auth/presentation/pages/complete_google_page.dart';
@@ -161,6 +162,21 @@ Page<void> _fadeInPage(GoRouterState state, Widget child) =>
       ),
       child: child,
     );
+
+// Home after the splash: it fades in over the splash itself, which stays
+// underneath until it has, so no blank frame shows between them.
+Page<void> _shellPage(BuildContext context, GoRouterState state, Widget child) {
+  if (state.extra != AppRoutes.splash) return _fadeInPage(state, child);
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 300),
+    transitionsBuilder: (context, animation, secondary, child) =>
+        FadeTransition(opacity: animation, child: child),
+    child: child,
+  );
+}
 
 Page<T> _slideInPage<T>(GoRouterState state, Widget child) =>
     CustomTransitionPage<T>(
@@ -450,9 +466,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ),
     ),
     StatefulShellRoute.indexedStack(
-      pageBuilder: (context, state, shell) => _fadeInPage(
+      pageBuilder: (context, state, shell) => _shellPage(
+        context,
         state,
-        RoleShell(shell: shell, tabs: RoleShell.customerTabs),
+        IntroGate(
+          role: 'customer',
+          child: RoleShell(shell: shell, tabs: RoleShell.customerTabs),
+        ),
       ),
       branches: [
         _tab(AppRoutes.customerHome, const HomePage(showBrowse: true)),
@@ -465,9 +485,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ],
     ),
     StatefulShellRoute.indexedStack(
-      pageBuilder: (context, state, shell) => _fadeInPage(
+      pageBuilder: (context, state, shell) => _shellPage(
+        context,
         state,
-        RoleShell(shell: shell, tabs: RoleShell.vendorTabs),
+        IntroGate(
+          role: 'vendor',
+          child: RoleShell(shell: shell, tabs: RoleShell.vendorTabs),
+        ),
       ),
       branches: [
         _tab(AppRoutes.vendorHome, const HomePage()),
