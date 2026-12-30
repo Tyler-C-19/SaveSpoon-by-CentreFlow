@@ -11,6 +11,7 @@ import 'core/theme/app_theme.dart';
 import 'core/widgets/server_wake_banner.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/data/google_auth_service.dart';
+import 'features/auth/data/splash_store.dart';
 import 'features/auth/data/token_storage.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/cart/data/cart_repository.dart';
@@ -36,6 +37,8 @@ import 'features/map/data/position_source.dart';
 import 'features/map/presentation/providers/user_location_provider.dart';
 import 'core/widgets/readable_width.dart';
 import 'core/widgets/scaled_icons.dart';
+import 'features/onboarding/data/intro_store.dart';
+import 'features/onboarding/presentation/intro_controller.dart';
 
 void main() {
   // Portrait only, the whole app.
@@ -44,7 +47,14 @@ void main() {
   // Card payments only when the app was given a Stripe key.
   const cardSheet = stripePublishableKey == '' ? null : StripeCardSheet();
   if (cardSheet != null) Stripe.publishableKey = stripePublishableKey;
-  runApp(SaveSpoonApp(push: FirebasePushPlatform(), cardSheet: cardSheet));
+  runApp(
+    SaveSpoonApp(
+      push: FirebasePushPlatform(),
+      cardSheet: cardSheet,
+      introStore: const SecureIntroStore(),
+      splashStore: const SecureSplashStore(),
+    ),
+  );
 }
 
 class SaveSpoonApp extends StatefulWidget {
@@ -56,6 +66,8 @@ class SaveSpoonApp extends StatefulWidget {
     this.googleAuth,
     this.positionSource,
     this.cardSheet,
+    this.introStore,
+    this.splashStore,
   });
 
   final TokenStorage? storage;
@@ -68,6 +80,12 @@ class SaveSpoonApp extends StatefulWidget {
 
   // Firebase on phones; nothing in tests.
   final PushPlatform? push;
+
+  // The intro and tour on phones; left out in most tests.
+  final IntroStore? introStore;
+
+  // Without one, every launch plays the full splash.
+  final SplashStore? splashStore;
 
   @override
   State<SaveSpoonApp> createState() => _SaveSpoonAppState();
@@ -185,6 +203,12 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
                 : null,
           )..start(),
         ),
+        if (widget.splashStore case final store?)
+          Provider<SplashStore>.value(value: store),
+        if (widget.introStore case final store?)
+          ChangeNotifierProvider<IntroController>(
+            create: (_) => IntroController(store),
+          ),
       ],
       child: MaterialApp.router(
         title: 'SaveSpoon',

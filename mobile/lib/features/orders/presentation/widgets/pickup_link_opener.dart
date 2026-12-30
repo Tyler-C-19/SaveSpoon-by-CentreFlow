@@ -7,6 +7,8 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/dialog_buttons.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../onboarding/presentation/intro_controller.dart';
 import '../../../vendor_orders/data/vendor_order_repository.dart';
 import '../../domain/pickup_links.dart';
 
@@ -25,10 +27,24 @@ class PickupLinkOpener extends StatefulWidget {
 
 class _PickupLinkOpenerState extends State<PickupLinkOpener> {
   PickupLinks? _links;
+  IntroController? _intro;
+
+  bool get _introShowing {
+    final intro = _intro;
+    final account = context.read<AuthProvider?>()?.user?.id;
+    return intro != null &&
+        account != null &&
+        intro.stage(account) != IntroStage.done;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final intro = context.read<IntroController?>();
+    if (intro != _intro) {
+      _intro?.removeListener(_openPending);
+      _intro = intro?..addListener(_openPending);
+    }
     final links = context.read<PickupLinks?>();
     if (links == _links) return;
     _links?.removeListener(_openPending);
@@ -39,7 +55,7 @@ class _PickupLinkOpenerState extends State<PickupLinkOpener> {
   void _openPending() {
     if (_links?.pending == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _links?.pending == null) return;
+      if (!mounted || _links?.pending == null || _introShowing) return;
       switch (widget.role) {
         case null:
           _askToLogIn();
@@ -98,6 +114,7 @@ class _PickupLinkOpenerState extends State<PickupLinkOpener> {
 
   @override
   void dispose() {
+    _intro?.removeListener(_openPending);
     _links?.removeListener(_openPending);
     super.dispose();
   }

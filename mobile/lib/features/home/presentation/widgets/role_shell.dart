@@ -12,6 +12,7 @@ import '../../../listings/presentation/widgets/icon_scale.dart';
 import '../../../listings/presentation/widgets/listing_image.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../notifications/presentation/widgets/notification_link_opener.dart';
+import '../../../onboarding/presentation/nav_tour.dart';
 import '../../../orders/presentation/widgets/pickup_link_opener.dart';
 import '../../../sales/domain/sales_summary.dart' show firstNameOf;
 import '../../../../core/widgets/page_messages.dart';
@@ -72,6 +73,7 @@ class RoleShell extends StatelessWidget {
         title: const _Brand(),
         actions: [
           Row(
+            key: TourKeys.header,
             mainAxisSize: MainAxisSize.min,
             children: [
               NotificationBell(role: role),
@@ -113,6 +115,7 @@ class RoleShell extends StatelessWidget {
           // The bar's colour is painted on its rounded shape rather than
           // clipped to it, so the cart count can reach past its edge.
           child: Material(
+            key: TourKeys.bar,
             color: colorScheme.surfaceContainer,
             elevation: 6,
             shape: StadiumBorder(

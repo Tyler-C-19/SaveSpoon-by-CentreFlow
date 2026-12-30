@@ -49,6 +49,21 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the splash shows the slogan before moving on', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pump();
+    await tester.pump(SplashPage.displayTime * 0.42);
+
+    expect(
+      find.text("Great food isn't wasted.\nNeither is your money."),
+      findsOneWidget,
+    );
+    expect(find.text('Save food. Save money.'), findsNothing);
+
+    await tester.pump(SplashPage.displayTime);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('the app uses the green Material 3 theme', (tester) async {
     await tester.pumpWidget(app());
     await tester.pump();
