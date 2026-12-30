@@ -1,0 +1,6 @@
+# Copy to key.properties and fill in your own release key. Never commit key.properties or the key file.
+# Use forward slashes in the path, on Windows too.
+storeFile=C:/path/to/your-release-key.jks
+storePassword=
+keyAlias=
+keyPassword=

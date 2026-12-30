@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "com.centreflow.savespoon",
       "sha256_cert_fingerprints": [
-        "3A:6D:CF:CF:7A:FD:B6:84:3C:C5:A3:C6:BA:E6:EA:B9:CD:B8:40:32:74:C2:A7:60:9E:A0:A5:B5:8F:6D:FD:94"
+        "3A:6D:CF:CF:7A:FD:B6:84:3C:C5:A3:C6:BA:E6:EA:B9:CD:B8:40:32:74:C2:A7:60:9E:A0:A5:B5:8F:6D:FD:94",
+        "BE:2E:17:5E:E4:1B:FE:B5:3D:94:43:61:88:ED:0C:D9:C5:B2:4A:46:23:94:1C:28:93:48:0F:8E:FC:88:CF:EC"
       ]
     }
   }
