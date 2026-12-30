@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const Vendor = require('../models/Vendor');
 const otpService = require('../services/otpService');
@@ -91,10 +91,7 @@ async function verifyEmail(req, res) {
   if (!user) return res.status(400).json({ error: BAD_CODE });
 
   const correct = await otpService.checkCode(user, 'verify_email', req.body.code);
-  if (!correct) {
-    await user.save();
-    return res.status(400).json({ error: BAD_CODE });
-  }
+  if (!correct) return res.status(400).json({ error: BAD_CODE });
 
   otpService.clearCode(user);
   user.emailVerified = true;
@@ -160,13 +157,12 @@ async function resetPassword(req, res) {
   if (!user) return res.status(400).json({ error: BAD_CODE });
 
   const correct = await otpService.checkCode(user, 'reset_password', code);
-  if (!correct) {
-    await user.save();
-    return res.status(400).json({ error: BAD_CODE });
-  }
+  if (!correct) return res.status(400).json({ error: BAD_CODE });
 
   otpService.clearCode(user);
   user.passwordHash = await bcrypt.hash(newPassword, 10);
+  // Logs out every phone. Whole seconds, to match the token's issued-at time.
+  user.passwordChangedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
   user.emailVerified = true;
   await user.save();
   return res.json({ message: 'Password updated. Log in with your new password.' });

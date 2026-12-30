@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Cart = require('../models/Cart');
 const Order = require('../models/Order');
 const Listing = require('../models/Listing');
@@ -5,6 +6,7 @@ const orderService = require('../services/orderService');
 const { isSuspensionScheduled, scheduledBody } = require('../models/moderationOptions');
 const payments = require('../services/paymentService');
 const notifications = require('../services/notificationService');
+const { oneAtATime } = require('../services/oneAtATime');
 const { viewCart, findOrCreateCart } = require('../services/cartService');
 const { PLACE_FAILED } = require('./orderController');
 const {
@@ -133,8 +135,8 @@ async function clearCart(req, res) {
   return sendCart(res, cart);
 }
 
-async function undoCheckout(customer, checkoutId, reserved) {
-  await Order.deleteMany({ customer, checkoutId });
+async function undoCheckout(reserved, orderIds = []) {
+  if (orderIds.length) await Order.deleteMany({ _id: { $in: orderIds } });
   await Promise.all(
     reserved.map(({ listing, quantity }) => orderService.releaseStock(listing._id, quantity))
   );
@@ -161,7 +163,11 @@ async function checkoutFailure({ item, listing }) {
   return `Only ${current.quantityAvailable} ${name} left, ${ending}`;
 }
 
-async function checkout(req, res) {
+function checkout(req, res) {
+  return oneAtATime(`checkout:${req.user._id}`, () => placeCheckout(req, res));
+}
+
+async function placeCheckout(req, res) {
   if (isSuspensionScheduled(req.user)) return res.status(403).json(scheduledBody('place new orders'));
   const { requestId, expectedTotal, paymentMethod } = req.body ?? {};
   if (!isRequestId(requestId)) return res.status(400).json({ error: REQUEST_ID_ERROR });
@@ -203,7 +209,7 @@ async function checkout(req, res) {
 
   const { reserved, failed } = await reserveAll(entries);
   if (failed) {
-    await undoCheckout(customer, requestId, reserved);
+    await undoCheckout(reserved);
     return res.status(409).json({
       code: CART_CHANGED,
       error: await checkoutFailure(failed),
@@ -211,10 +217,13 @@ async function checkout(req, res) {
   }
 
   let orders;
+  const orderIds = reserved.map(() => new mongoose.Types.ObjectId());
+  const pickupEnds = reserved.map(({ listing }) => listing.pickupEnd);
   try {
     orders = await Order.insertMany(
-      reserved.map(({ listing, vendor, quantity }) =>
+      reserved.map(({ listing, vendor, quantity }, index) =>
         ({
+          _id: orderIds[index],
           ...orderService.orderFields({
             customer,
             listing,
@@ -223,12 +232,12 @@ async function checkout(req, res) {
             checkoutId: requestId,
             requestId: `${requestId}:${listing._id}`,
           }),
-          ...payments.paymentFields(paymentMethod),
+          ...payments.paymentFields(paymentMethod, pickupEnds),
         })
       )
     );
   } catch (err) {
-    await undoCheckout(customer, requestId, reserved);
+    await undoCheckout(reserved, orderIds);
     console.error('Cart checkout failed:', err.message);
     return res.status(500).json({ error: PLACE_FAILED });
   }
@@ -240,7 +249,7 @@ async function checkout(req, res) {
       return res.status(201).json({ orders: orders.map((order) => orderService.withCancelUntil(order)), payment });
     } catch (err) {
       console.error('Starting a card payment failed:', err.message);
-      await undoCheckout(customer, requestId, reserved);
+      await undoCheckout(reserved, orderIds);
       return res.status(502).json({ code: payments.CARD_FAILED, error: payments.CARD_START_ERROR });
     }
   }

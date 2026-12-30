@@ -8,6 +8,7 @@ const Listing = require('../src/models/Listing');
 const Cart = require('../src/models/Cart');
 const SalesRecord = require('../src/models/SalesRecord');
 const User = require('../src/models/User');
+const Vendor = require('../src/models/Vendor');
 const payments = require('../src/services/paymentService');
 
 const isPlainObject = (value) => value && typeof value === 'object'
@@ -51,7 +52,8 @@ function apply(row, update) {
 }
 
 // Orders, listings, sales records and carts in memory. Returns the arrays so tests can look inside.
-function fakeStore({ orders = [], listings = [], records = [], carts = [] } = {}) {
+// An order's listing and stall are there and fine unless listed in `listings`, `gone` or `suspendedStalls`.
+function fakeStore({ orders = [], listings = [], records = [], carts = [], gone = [], suspendedStalls = [] } = {}) {
   const pick = (rows, filter) => rows.filter((row) => matches(row, filter));
   mock.method(Order, 'find', async (filter) => pick(orders, filter).map((row) => ({ ...row })));
   // My Orders' bundles: a checkout's orders at one stall together.
@@ -95,6 +97,13 @@ function fakeStore({ orders = [], listings = [], records = [], carts = [] } = {}
     return { matchedCount: found ? 1 : 0 };
   };
   mock.method(Listing, 'updateOne', updater(listings));
+  const without = (ids, removed) => ids.filter((id) => !removed.some((other) => same(other, id)));
+  mock.method(Listing, 'find', async ({ _id }) => without(_id.$in, gone)
+    .map((id) => listings.find((row) => same(row._id, id)) ?? { _id: id, status: 'active' }));
+  // Each stall's owner has the stall's own ID here.
+  mock.method(Vendor, 'find', async ({ _id }) => without(_id.$in, gone).map((id) => ({ _id: id, user: id })));
+  mock.method(User, 'find', async ({ _id, status }) => _id.$in
+    .filter((id) => status === 'suspended' && suspendedStalls.some((other) => same(other, id))).map((id) => ({ _id: id })));
   mock.method(SalesRecord, 'updateOne', updater(records));
   mock.method(Cart, 'updateOne', async (filter, update) => {
     const cart = carts.find((row) => same(row.customer, filter.customer));

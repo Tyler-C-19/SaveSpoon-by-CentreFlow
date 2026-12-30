@@ -3,7 +3,7 @@ process.env.JWT_SECRET = 'test-secret';
 
 const { test, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const User = require('../src/models/User');
 const emailService = require('../src/services/emailService');

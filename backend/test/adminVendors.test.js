@@ -222,6 +222,67 @@ test('a verified stall clears its old reason', async () => {
   assert.equal(mocks.history[0].from, 'rejected');
 });
 
+const DETAILS_CHANGED = "The vendor changed this stall's details. Cancel, check the new details, then try again.";
+
+// The version of the stall's details that the dashboard loads.
+async function versionOf(fields = {}) {
+  const { token } = signedInAs('admin');
+  mockDecision('waiting', { allowed: false });
+  mockFindById(() => stall(fields));
+  const res = await call(`/api/admin/vendors/${VENDOR_ID}`, { token });
+  mock.restoreAll();
+  return res.body.vendor.detailsVersion;
+}
+
+test('the details version changes with the name, phone, address and pin only', async () => {
+  const first = await versionOf();
+  assert.match(first, /^[a-f0-9]{16}$/);
+  assert.equal(await versionOf({ description: 'New words', acceptsCard: true, ratingAverage: 4, ratingCount: 2 }), first);
+  for (const fields of [
+    { stallName: 'Another Name' }, { phone: '013-1112222' }, { address: 'Arked Meranti' },
+    { location: { type: 'Point', coordinates: [103.61, 1.5] } },
+  ]) {
+    assert.notEqual(await versionOf(fields), first);
+  }
+});
+
+test('a decision on the current details goes through, and only while they stay the same', async () => {
+  const detailsVersion = await versionOf();
+  const { token } = signedInAs('admin');
+  const mocks = mockDecision('waiting', { allowed: true });
+  const res = await call(`/api/admin/vendors/${VENDOR_ID}/verify`, { method: 'POST', token, body: { detailsVersion } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.vendor.status, 'verified');
+  assert.deepEqual(mocks.update.mock.calls[0].arguments[0], {
+    _id: VENDOR_ID, verificationStatus: { $in: ['waiting', null, 'rejected'] },
+    stallName: 'Warung Test', phone: '012-3456789', address: 'Cafeteria A', 'location.coordinates': [103.6, 1.5],
+  });
+});
+
+test('a decision on details the vendor has since changed is refused', async () => {
+  const detailsVersion = await versionOf({ address: 'Cafeteria B' });
+  const { token } = signedInAs('admin');
+  const mocks = mockDecision('waiting', { allowed: true });
+  for (const [action, body] of [['verify', { detailsVersion }], ['reject', { detailsVersion, reason: 'wrong_pin' }]]) {
+    const res = await call(`/api/admin/vendors/${VENDOR_ID}/${action}`, { method: 'POST', token, body });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error, DETAILS_CHANGED);
+  }
+  assert.equal(mocks.update.mock.callCount(), 0);
+  assert.equal(mocks.create.mock.callCount(), 0);
+  assert.equal(mocks.sent.length, 0);
+});
+
+test('details changed at the same moment as the decision refuse it too', async () => {
+  const detailsVersion = await versionOf();
+  const { token } = signedInAs('admin');
+  const mocks = mockDecision('waiting', { allowed: false });
+  const res = await call(`/api/admin/vendors/${VENDOR_ID}/verify`, { method: 'POST', token, body: { detailsVersion } });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error, DETAILS_CHANGED);
+  assert.equal(mocks.create.mock.callCount(), 0);
+});
+
 test('an unknown or malformed vendor ID is 404', async () => {
   const { token } = signedInAs('admin');
   mock.method(Vendor, 'findOneAndUpdate', async () => null);

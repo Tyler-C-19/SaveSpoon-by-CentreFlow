@@ -134,20 +134,40 @@ function pushPlan(entry, prefs) {
   return { body: `${entry.body}${note}` };
 }
 
+// Saves the entries. One whose key another request saved first is left out; the rest still count.
+async function saveNew(docs) {
+  try {
+    return await Notification.insertMany(docs, { ordered: false });
+  } catch (err) {
+    if (!err?.insertedDocs || !onlyDuplicates(err)) throw err;
+    return err.insertedDocs;
+  }
+}
+
+function onlyDuplicates(err) {
+  return err?.writeErrors?.length
+    ? err.writeErrors.every((item) => (item.code ?? item.err?.code) === 11000)
+    : err?.code === 11000;
+}
+
 async function deliver(entries) {
   if (!entries.length) return [];
-  const plans = entries.map(({ stockNote, pushUnlessOn }) => ({ stockNote, pushUnlessOn }));
-  const docs = entries.map(({ stockNote, pushUnlessOn, ...doc }) => doc);
-  const saved = await Notification.insertMany(docs, { ordered: false });
+  const plans = new Map();
+  const docs = entries.map(({ stockNote, pushUnlessOn, ...doc }) => {
+    const _id = new mongoose.Types.ObjectId();
+    plans.set(String(_id), { stockNote, pushUnlessOn });
+    return { _id, ...doc };
+  });
+  const saved = await saveNew(docs);
   const userIds = [...new Set(saved.map((note) => String(note.user)))];
   const users = await User.find({ _id: { $in: userIds } }).select('+deviceTokens notificationPrefs');
   const byId = new Map(users.map((user) => [String(user._id), user]));
 
-  for (const [index, note] of saved.entries()) {
+  for (const note of saved) {
     const user = byId.get(String(note.user));
     if (!user?.deviceTokens?.length) continue;
     if (user.notificationPrefs?.[PREF_FOR[note.type]] === false) continue;
-    const plan = pushPlan({ ...plans[index], body: note.body }, user.notificationPrefs);
+    const plan = pushPlan({ ...plans.get(String(note._id)), body: note.body }, user.notificationPrefs);
     if (!plan) continue;
     const dead = await pushService.sendToTokens(user.deviceTokens, {
       title: note.title,
@@ -376,20 +396,20 @@ async function pickupVerified(orders) {
   const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'pickup_verified',
     title: 'Pickup verified',
-    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food! Tap to rate the stall.`,
+    body: `You collected ${itemsLabel(list)} from ${list[0].stallName}. Thanks for saving food!`,
   })));
   await resync(orders.map((order) => order.customer));
   return saved;
 }
 
 // Orders cancelled because SaveSpoon removed their listing, with the reason it was removed.
-async function saveSpoonCancelled(orders, note) {
+async function saveSpoonCancelled(orders, note, { listingRemoved = true } = {}) {
   if (!orders.length) return [];
   const reason = (note ?? '').trim().replace(/[.!]+$/, '');
   const saved = await deliver(customerEntries(orders, (list) => ({
     type: 'vendor_cancelled',
     title: list.length === 1 ? 'Order cancelled by SaveSpoon' : `${list.length} orders cancelled by SaveSpoon`,
-    body: `Your order of ${itemsLabel(list)} from ${list[0].stallName} was cancelled because SaveSpoon removed the listing`
+    body: `Your order of ${itemsLabel(list)} from ${list[0].stallName} was cancelled${listingRemoved ? ' because SaveSpoon removed the listing' : ''}`
       + `${reason ? `: ${reason}` : ''}.${refundLine(list)}`,
   })));
   await resync(orders.map((order) => order.customer));
@@ -529,7 +549,7 @@ async function addDueReminders(customer, now = new Date()) {
     await Notification.bulkWrite(operations, { ordered: false, timestamps: false });
   } catch (err) {
     // Two requests at once can race to add the same reminder; one wins.
-    if (err?.code !== 11000 && !err?.writeErrors?.every((item) => item.code === 11000)) throw err;
+    if (!onlyDuplicates(err)) throw err;
   }
 }
 

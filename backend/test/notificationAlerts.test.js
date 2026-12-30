@@ -154,6 +154,36 @@ test('stock news rides on the new order push; the inbox keeps its own entry', as
   assert.equal(saved.some((note) => 'stockNote' in note || 'pushUnlessOn' in note || 'pushNote' in note), false);
 });
 
+function refuseStockKey(code) {
+  mock.method(Notification, 'insertMany', async (docs) => {
+    const index = docs.findIndex((doc) => doc.type === 'stock_low');
+    const kept = docs.filter((doc, i) => i !== index);
+    saved.push(...kept);
+    throw Object.assign(new Error('write error'), { code, writeErrors: [{ index, code }], insertedDocs: kept });
+  });
+}
+
+test('when another order saves the stock alert first, the new order is still pushed', async () => {
+  mock.method(Notification, 'find', () => selectable([]));
+  users[2].notificationPrefs = { placedAlerts: true };
+  stockLeft({ l1: 3 });
+  refuseStockKey(11000);
+
+  const kept = await notifications.orderPlaced([order({ quantity: 3 })]);
+
+  assert.equal(kept.some((note) => note.type === 'stock_low'), false);
+  assert.deepEqual(vendorPushes().map((push) => push.message.title), ['New order from Aisyah']);
+  assert.ok(pushes.some((push) => push.message.data?.type === 'orders_changed'), 'reminders are rescheduled');
+});
+
+test('any other save error is still reported', async () => {
+  mock.method(Notification, 'find', () => selectable([]));
+  stockLeft({ l1: 3 });
+  refuseStockKey(121);
+
+  await assert.rejects(notifications.orderPlaced([order({ quantity: 3 })]), /write error/);
+});
+
 test('with order alerts off, the stock alert is pushed on its own', async () => {
   mock.method(Notification, 'find', () => selectable([]));
   users[0].notificationPrefs = { orderAlerts: false, stockAlerts: true };

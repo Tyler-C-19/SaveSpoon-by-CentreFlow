@@ -85,6 +85,13 @@ function captureBackground() {
   return tasks;
 }
 
+// Runs the last background task, which tells the stall's own phones, and returns the stalls told.
+async function stallsTold(tasks) {
+  const told = mock.method(notifications, 'stallOrdersChanged', async () => {});
+  await tasks.at(-1)();
+  return told.mock.calls.map((item) => item.arguments[0].map(String));
+}
+
 const pickupEnd = new Date(Date.now() + 3 * HOUR);
 
 function orderRow(fields = {}) {
@@ -187,7 +194,8 @@ test('a stall cancel returns the stock once and tells the customer', async () =>
   assert.equal(order.status, 'cancelled');
   assert.equal(listing.quantityAvailable, 5);
   assert.equal(listing.soldCount, 3);
-  assert.equal(tasks.length, 1, 'the customer is told in the background');
+  assert.equal(tasks.length, 2, 'the customer is told in the background');
+  assert.deepEqual(await stallsTold(tasks), [[String(vendorId)]], 'the stall\'s phones reload');
 
   const again = await call(cancelUrl(order), { method: 'POST', body: { reason: 'closing_early' }, token });
   assert.equal(again.status, 409);
@@ -356,7 +364,8 @@ test('Cancel All cancels every open order to collect today, with its reason', as
   // Stock goes back, once per order.
   assert.equal(listing.quantityAvailable, 6);
   assert.equal(listing.soldCount, 2);
-  assert.equal(tasks.length, 1, 'customers are told');
+  assert.equal(tasks.length, 2, 'customers are told');
+  assert.deepEqual(await stallsTold(tasks), [[String(vendorId)]], 'the stall\'s phones reload');
 
   const again = await call('/api/orders/vendor/cancel-all', {
     method: 'POST', body: { reason: 'closing_early' }, token,

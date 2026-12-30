@@ -3,12 +3,15 @@
 // A card checkout creates its orders as `awaiting_payment` (stock already taken, vendor not told)
 // and one PaymentIntent for their total. Stripe's webhook, or the app asking for the status, marks
 // them paid; then the vendor is told and the cart is emptied. An unpaid checkout is cancelled when
-// the customer closes the payment sheet or after 15 minutes, and its stock comes back once.
+// the customer closes the payment sheet, after 15 minutes or when pickup ends, and its stock comes back once.
+// An order that can no longer go ahead when its payment comes in is cancelled and refunded instead.
 // Cancelling a paid order refunds that order only, once.
 const Stripe = require('stripe');
 const Order = require('../models/Order');
 const Cart = require('../models/Cart');
 const User = require('../models/User');
+const Listing = require('../models/Listing');
+const Vendor = require('../models/Vendor');
 const notifications = require('./notificationService');
 
 const CURRENCY = 'myr';
@@ -71,14 +74,15 @@ function cardProblem({ vendors, total }) {
   return null;
 }
 
-// The fields a new order gets for its payment method.
-function paymentFields(method, now = new Date()) {
+// The fields a new order gets for its payment method. Card orders are held for 15 minutes, or until
+// the first pickup in the checkout ends.
+function paymentFields(method, pickupEnds = [], now = new Date()) {
   if (method !== 'card') return { paymentMethod: 'pay_at_pickup', paymentStatus: 'due_at_pickup' };
   return {
     status: 'awaiting_payment',
     paymentMethod: 'card',
     paymentStatus: 'awaiting_payment',
-    paymentExpiresAt: new Date(now.getTime() + PAYMENT_HOLD_MS),
+    paymentExpiresAt: new Date(Math.min(now.getTime() + PAYMENT_HOLD_MS, ...pickupEnds.map((end) => new Date(end).getTime()))),
   };
 }
 
@@ -282,11 +286,64 @@ async function paidCard(intent) {
   }
 }
 
+// Why each order can't go ahead although it was just paid for, by order ID. The rest are fine.
+async function refusedOrders(orders, now) {
+  const [listings, vendors] = await Promise.all([
+    Listing.find({ _id: { $in: orders.map((order) => order.listing) } }, 'status removedReason'),
+    Vendor.find({ _id: { $in: orders.map((order) => order.vendor) } }, 'user'),
+  ]);
+  const suspended = await User.find({ _id: { $in: vendors.map((vendor) => vendor.user) }, status: 'suspended' }, '_id');
+  const listingOf = new Map(listings.map((listing) => [String(listing._id), listing]));
+  const ownerOf = new Map(vendors.map((vendor) => [String(vendor._id), String(vendor.user)]));
+  const suspendedIds = new Set(suspended.map((user) => String(user._id)));
+  const refused = new Map();
+  for (const order of orders) {
+    const listing = listingOf.get(String(order.listing));
+    const owner = ownerOf.get(String(order.vendor));
+    if (listing?.status === 'removed') {
+      refused.set(String(order._id), { cancelReason: 'listing_removed', cancelNote: listing.removedReason });
+    } else if (!listing) {
+      refused.set(String(order._id), { cancelReason: 'no_longer_available', cancelNote: 'This item is no longer available' });
+    } else if (!owner || suspendedIds.has(owner)) {
+      refused.set(String(order._id), { cancelReason: 'no_longer_available', cancelNote: 'This stall is no longer available' });
+    } else if (new Date(order.pickupEnd) <= now) {
+      refused.set(String(order._id), { cancelReason: 'no_longer_available', cancelNote: 'Pickup ended before the payment went through' });
+    }
+  }
+  return refused;
+}
+
+// Paid, but it can't go ahead: cancelled without alerting the vendor, stock returned, refunded once.
+async function refuseOrder(order, why, card, now) {
+  const { returnForVendor } = require('./vendorOrderService');
+  const done = await Order.findOneAndUpdate(
+    { _id: order._id, status: 'awaiting_payment' },
+    {
+      $set: {
+        status: 'cancelled', cancelledAt: now, cancelledBy: 'admin', ...why, paymentStatus: 'paid', paidAt: now, ...card,
+      },
+      $unset: { paymentExpiresAt: '' },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!done) return;
+  await returnForVendor(done);
+  await refundOrder(done);
+  notifications.inBackground(() => notifications.saveSpoonCancelled(
+    [done], why.cancelNote, { listingRemoved: why.cancelReason === 'listing_removed' }
+  ));
+}
+
 // Marking paid only moves orders still waiting, so a repeated event changes nothing. `intent` is
 // Stripe's PaymentIntent when the caller has it, for the card's brand and last 4.
 async function markPaid(intentId, now = new Date(), intent = null) {
-  const waiting = await Order.findOne({ paymentIntentId: intentId, status: 'awaiting_payment' });
-  const card = waiting && intent ? await paidCard(intent) : {};
+  const waiting = await Order.find({ paymentIntentId: intentId, status: 'awaiting_payment' });
+  const card = waiting.length && intent ? await paidCard(intent) : {};
+  const refused = waiting.length ? await refusedOrders(waiting, now) : new Map();
+  for (const order of waiting) {
+    const why = refused.get(String(order._id));
+    if (why) await refuseOrder(order, why, card, now);
+  }
   const result = await Order.updateMany(
     { paymentIntentId: intentId, status: 'awaiting_payment' },
     { $set: { status: 'pending', paymentStatus: 'paid', paidAt: now, ...card }, $unset: { paymentExpiresAt: '' } }
@@ -312,7 +369,7 @@ async function markPaid(intentId, now = new Date(), intent = null) {
 // Unpaid orders are cancelled one at a time, each returning its stock once. `failure` says why
 // (declined, closed or timed_out) for the customer's My Orders.
 async function cancelUnpaid(filter, now = new Date(), failure = 'closed') {
-  const { returnStock } = require('./orderService');
+  const { returnForVendor } = require('./vendorOrderService');
   const waiting = await Order.find({ ...filter, status: 'awaiting_payment' });
   const cancelled = [];
   for (const order of waiting) {
@@ -332,7 +389,7 @@ async function cancelUnpaid(filter, now = new Date(), failure = 'closed') {
       { returnDocument: 'after' }
     );
     if (done) {
-      await returnStock(done);
+      await returnForVendor(done);
       cancelled.push(done);
     }
   }
@@ -365,15 +422,34 @@ async function stopIntent(intentId, now = new Date()) {
   }
 }
 
+// A listing was removed: its unpaid checkouts are stopped, so nobody can pay for it any more. One that
+// was paid meanwhile is refunded when it is marked paid.
+async function stopUnpaidFor(listingId, now = new Date()) {
+  const waiting = await Order.find({ listing: listingId, status: 'awaiting_payment', paymentIntentId: { $exists: true } });
+  for (const intentId of new Set(waiting.map((order) => order.paymentIntentId))) {
+    const stop = await stopIntent(intentId, now);
+    if (stop.outcome === 'cancelled') await cancelUnpaid({ paymentIntentId: intentId }, now, 'closed');
+  }
+}
+
 function customerOrders(customer, intentId) {
   if (typeof intentId !== 'string' || !/^pi_\w{1,250}$/.test(intentId)) return [];
   return Order.find({ customer, paymentIntentId: intentId }, null, { sort: { createdAt: 1, _id: 1 } });
 }
 
+// Paid for but cancelled and refunded by SaveSpoon.
+const wasRefused = (order) => order.status === 'cancelled' && order.cancelledBy === 'admin';
+
 function overallStatus(orders) {
   if (orders.some((order) => order.status === 'awaiting_payment')) return 'awaiting_payment';
-  if (orders.every((order) => order.paymentStatus === 'payment_failed')) return 'payment_failed';
+  if (orders.every((order) => order.paymentStatus === 'payment_failed' || wasRefused(order))) return 'payment_failed';
   return 'paid';
+}
+
+// What the app gets after paying: the orders that went ahead, or all of them when none did.
+function answerFor(orders) {
+  const placed = orders.filter((order) => !wasRefused(order));
+  return { status: overallStatus(orders), orders: placed.length ? placed : orders };
 }
 
 // For the app after the payment sheet: asks Stripe too, so a missed webhook doesn't keep the
@@ -392,7 +468,7 @@ async function paymentStatus({ customer, intentId, now = new Date() }) {
       console.error('Checking a payment failed:', err.message);
     }
   }
-  return { status: overallStatus(orders), orders };
+  return answerFor(orders);
 }
 
 // The customer closed the payment sheet without paying. `declined`: the app saw the card refused.
@@ -406,8 +482,7 @@ async function cancelPayment({ customer, intentId, declined = false, now = new D
       await cancelUnpaid({ customer, paymentIntentId: intentId }, now, failure);
     }
   }
-  const latest = await customerOrders(customer, intentId);
-  return { status: overallStatus(latest), orders: latest };
+  return answerFor(await customerOrders(customer, intentId));
 }
 
 // Sample orders (seed) have made-up payment IDs that Stripe doesn't know.
@@ -569,6 +644,7 @@ module.exports = {
   resumePayment,
   markPaid,
   cancelUnpaid,
+  stopUnpaidFor,
   paymentStatus,
   cancelPayment,
   listCards,

@@ -167,3 +167,20 @@ test('two quick loads start only one AI call', async () => {
   await taste.idle();
   assert.equal(gemini.findTasteTags.mock.callCount(), 1);
 });
+
+test('a database error while starting the AI is logged, not left to stop the server', async () => {
+  const logged = mock.method(console, 'error', () => {});
+  const taste = createTaste({
+    save: async (id, fields) => {
+      if (fields.aiAt) throw new Error('database is away');
+    },
+    gemini: { findTasteTags: async () => ['ayam'] },
+  });
+
+  const tags = await taste.tagsFor({ _id: 'user1' }, { latest: new Date(), loadNames: async () => ['Nasi Ayam'] });
+  await taste.idle();
+
+  assert.ok(tags.length);
+  assert.match(logged.mock.calls[0].arguments.join(' '), /database is away/);
+  logged.mock.restore();
+});

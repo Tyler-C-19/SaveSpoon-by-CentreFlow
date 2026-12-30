@@ -126,6 +126,16 @@ test('an AI answer keeps only allowed values and the customer\'s own words', () 
   assert.deepEqual(checkAnswer({ keyword: '', otherAvoid: ['Kacang', 'udang'] }, 'x').avoid, ['peanut', 'shellfish']);
 });
 
+test('meal words such as lunch never narrow the AI keyword', () => {
+  assert.deepEqual(
+    checkAnswer({ keyword: 'lunch', halal: true, maxPrice: 5 }, 'halal lunch under RM 5'),
+    { ...empty, halal: true, maxPrice: 5 }
+  );
+  for (const meal of ['breakfast', 'lunch', 'dinner', 'supper', 'sarapan']) {
+    assert.equal(checkAnswer({ keyword: `nasi lemak ${meal}` }, `nasi lemak for ${meal}`).keyword, 'nasi lemak');
+  }
+});
+
 test('the query only holds what the filter check accepts', () => {
   const { query, place } = toQuery(
     { ...empty, keyword: 'nasi', categories: ['Rice'], halal: true, maxPrice: 5, avoid: ['egg'], takesCard: true, sort: 'price_asc', place: 'fc' },

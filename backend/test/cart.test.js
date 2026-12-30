@@ -552,7 +552,7 @@ test('checkout returns all stock when saving the orders fails', async () => {
   const customer = makeUser('customer');
   const token = signedInAs(customer);
   const { cart } = twoItemCart(customer);
-  const { release, remove } = checkoutMocks({ insertFails: true });
+  const { release, remove, insert } = checkoutMocks({ insertFails: true });
   mock.method(console, 'error', () => {});
 
   const res = await call('POST', '/api/cart/checkout', token, checkoutBody());
@@ -561,7 +561,32 @@ test('checkout returns all stock when saving the orders fails', async () => {
   assert.equal(res.body.error, "We couldn't place your order. Please try again.");
   assert.equal(release.mock.callCount(), 2);
   assert.equal(remove.mock.callCount(), 1);
+  const tried = insert.mock.calls[0].arguments[0].map((row) => row._id);
+  assert.deepEqual(remove.mock.calls[0].arguments[0], { _id: { $in: tried } }, 'only its own orders are undone');
   assert.equal(cart.items.length, 3);
+});
+
+test('the same checkout sent three times at once places its orders once', async () => {
+  const customer = makeUser('customer');
+  const token = signedInAs(customer);
+  twoItemCart(customer);
+  const { reserve, insert, remove } = checkoutMocks();
+  const saved = [];
+  mock.method(Order, 'find', async () => [...saved]);
+  insert.mock.mockImplementation(async (rows) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    saved.push(...rows.map((row) => new Order({ ...row, pickupCode: 'ABC234' })));
+    return saved;
+  });
+
+  const replies = await Promise.all([1, 2, 3].map(() => call('POST', '/api/cart/checkout', token, checkoutBody())));
+
+  assert.deepEqual(replies.map((res) => res.status).sort(), [200, 200, 201]);
+  assert.equal(insert.mock.callCount(), 1);
+  assert.equal(reserve.mock.callCount(), 2);
+  assert.equal(remove.mock.callCount(), 0);
+  const ids = replies.map((res) => res.body.orders.map((order) => String(order._id)).sort().join());
+  assert.equal(new Set(ids).size, 1);
 });
 
 test('a repeated checkout returns the first orders without touching stock', async () => {

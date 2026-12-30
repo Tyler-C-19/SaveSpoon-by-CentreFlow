@@ -73,6 +73,13 @@ function captureBackground() {
   return tasks;
 }
 
+// Runs the last background task, which tells the stall's own phones, and returns the stalls told.
+async function stallsTold(tasks) {
+  const told = mock.method(notifications, 'stallOrdersChanged', async () => {});
+  await tasks.at(-1)();
+  return told.mock.calls.map((item) => item.arguments[0].map(String));
+}
+
 function row(fields = {}) {
   return {
     _id: newId(),
@@ -141,6 +148,9 @@ test('the list shows first names, a group total and order references, never cust
   const [group, alone] = result.groups;
   assert.equal(group.customerName, 'Aisyah');
   assert.equal(group.totalPrice, 5.5);
+  second.status = 'cancelled';
+  const after = await vendorOrders.listVendorOrders({ vendorId, tab: 'upcoming', page: 1, pageSize: 2, now: NOW });
+  assert.equal(after.groups[0].totalPrice, 3.5);
   assert.equal(group.orders.length, 2);
   assert.equal(group.orders[0].ref, `#${String(first._id).slice(-6).toUpperCase()}`);
   assert.equal(group.orders[0].canConfirm, true);
@@ -279,11 +289,12 @@ test('confirming moves a pending order on and tells the customer; doing it twice
   assert.equal(first.confirmed.length, 1);
   assert.equal(order.status, 'confirmed');
   assert.deepEqual(order.confirmedAt, NOW);
-  assert.equal(tasks.length, 1);
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(await stallsTold(tasks), [[String(vendorId)]], 'the stall\'s phones reload');
 
   const again = await vendorOrders.confirmOrder({ vendorId, orderId: String(order._id), now: NOW });
   assert.deepEqual(again, { confirmed: [] });
-  assert.equal(tasks.length, 1, 'no second push');
+  assert.equal(tasks.length, 2, 'no second push');
 });
 
 test('a cancelled, collected or ended order cannot be confirmed', async () => {

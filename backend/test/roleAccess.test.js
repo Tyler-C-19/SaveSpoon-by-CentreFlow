@@ -5,7 +5,7 @@ const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const express = require('express');
 
 const app = require('../src/app');
