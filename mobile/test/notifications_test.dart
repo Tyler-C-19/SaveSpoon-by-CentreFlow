@@ -101,6 +101,7 @@ class _Server {
   };
   List<Map<String, dynamic>> orders = [];
   bool failPrefs = false;
+  bool failDevices = false;
   List<Map<String, dynamic>> inbox = [];
   int unread = 0;
 
@@ -121,6 +122,9 @@ class _Server {
         prefs = {...prefs, ...body['prefs'] as Map<String, dynamic>};
       }
       return jsonResponse({'prefs': prefs});
+    }
+    if (path == '/api/notifications/devices' && failDevices) {
+      return jsonResponse({'error': 'Server is down'}, 500);
     }
     if (path == '/api/notifications') {
       return jsonResponse({'notifications': inbox, 'unreadCount': unread});
@@ -392,6 +396,30 @@ void main() {
       expect(jsonDecode(register.single.body), {'token': 'phone-token'});
       expect(setup.controller.unreadCount, 3);
       expect(setup.push.scheduled, hasLength(2));
+      setup.controller.dispose();
+    });
+
+    testWidgets('a phone that failed to register tries again when the app '
+        'comes back', (tester) async {
+      final setup = _controller(now: now);
+      setup.server.failDevices = true;
+      Iterable<http.Request> registers() =>
+          setup.server.called('PUT', '/api/notifications/devices');
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('vendor');
+        await _settle();
+        expect(registers(), hasLength(1));
+
+        setup.server.failDevices = false;
+        setup.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await _settle();
+        expect(registers(), hasLength(2));
+
+        // Registered now, so coming back again sends nothing.
+        setup.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await _settle();
+        expect(registers(), hasLength(2));
+      });
       setup.controller.dispose();
     });
 

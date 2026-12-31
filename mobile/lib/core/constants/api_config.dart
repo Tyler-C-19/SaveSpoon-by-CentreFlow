@@ -18,10 +18,13 @@ abstract final class ApiConfig {
   // The free hosted server can take up to a minute to start after sleeping.
   static const Duration requestTimeout = Duration(seconds: 75);
 
+  // Any request still waiting after slowAfter shows "Waking up the server";
+  // after longWaitAfter it says the wait is taking longer than usual.
   static const Duration slowAfter = Duration(seconds: 6);
 
-  static const Duration longWaitAfter = Duration(seconds: 8);
+  static const Duration longWaitAfter = Duration(seconds: 15);
 
-  // Render sleeps after 15 minutes without a request.
-  static const Duration idleAfter = Duration(minutes: 14);
+  // The server sleeps after 15 quiet minutes. One that answered this recently is
+  // awake, so a slow request then only shows the longer-than-usual message.
+  static const Duration awakeFor = Duration(minutes: 10);
 }

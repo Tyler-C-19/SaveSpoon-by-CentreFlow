@@ -5,7 +5,10 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
+import 'package:savespoon/features/auth/domain/auth_user.dart';
+import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/listings/data/listing_repository.dart';
+import 'package:savespoon/features/listings/domain/pickup_times.dart';
 import 'package:savespoon/features/listings/presentation/pages/add_listing_page.dart';
 import 'package:savespoon/features/listings/presentation/pages/vendor_listings_page.dart';
 import 'package:savespoon/features/sales/domain/sales_summary.dart';
@@ -43,6 +46,24 @@ Future<void> _pumpAt(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class _Session extends AuthProvider {
+  bool ended = false;
+
+  @override
+  AuthStatus get status =>
+      ended ? AuthStatus.unauthenticated : AuthStatus.authenticated;
+
+  @override
+  AuthUser? get user => ended
+      ? null
+      : AuthUser.fromJson(const {
+          '_id': 'v1',
+          'name': 'Pak Din',
+          'email': 'vendor@example.com',
+          'role': 'vendor',
+        });
 }
 
 void main() {
@@ -160,6 +181,67 @@ void main() {
         expect(find.textContaining('Nope.'), findsOneWidget);
       },
     );
+
+    testWidgets('what was typed comes back after the session ends on Save', (
+      tester,
+    ) async {
+      await _pumpAt(
+        tester,
+        AddListingPage(now: () => morning),
+        client: saveFails(401),
+      );
+      await tester.ensureVisible(find.text('Tomorrow'));
+      await tester.tap(find.text('Tomorrow'));
+      await tester.pumpAndSettle();
+      await fillAndSave(tester);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpAt(tester, AddListingPage(now: () => morning));
+      Set<Object?> day() => tester
+          .widget<SegmentedButton<PickupDay>>(
+            find.byType(SegmentedButton<PickupDay>),
+          )
+          .selected;
+      expect(day(), {PickupDay.tomorrow});
+      expect(find.byKey(const ValueKey('kept-draft-note')), findsOneWidget);
+      expect(find.text('Nasi Lemak'), findsOneWidget);
+      await tester.tap(find.text('Start Over'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nasi Lemak'), findsNothing);
+      expect(day(), {PickupDay.today});
+    });
+
+    testWidgets('what was typed comes back when the session ends before Save, '
+        'but not after leaving', (tester) async {
+      final session = _Session();
+      addTearDown(session.dispose);
+      Future<void> open() => _pumpAt(
+        tester,
+        ChangeNotifierProvider<AuthProvider>.value(
+          value: session,
+          child: AddListingPage(now: () => morning),
+        ),
+      );
+      final note = find.byKey(const ValueKey('kept-draft-note'));
+
+      await open();
+      await tester.enterText(find.bySemanticsLabel('Item name'), 'Kuih Seri');
+      await tester.pumpWidget(const SizedBox());
+      await open();
+      expect(note, findsNothing);
+
+      await tester.enterText(find.bySemanticsLabel('Item name'), 'Kuih Seri');
+      await tester.ensureVisible(find.byKey(const ValueKey('repeat-switch')));
+      await tester.tap(find.byKey(const ValueKey('repeat-switch')));
+      await tester.pumpAndSettle();
+      session.ended = true;
+      await tester.pumpWidget(const SizedBox());
+      session.ended = false;
+      await open();
+      expect(note, findsOneWidget);
+      expect(find.text('Kuih Seri'), findsOneWidget);
+      final repeat = find.byKey(const ValueKey('repeat-switch'));
+      expect(tester.widget<Switch>(repeat).value, isTrue);
+    });
 
     testWidgets('tapping the description banner opens its form', (
       tester,

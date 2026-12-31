@@ -12,6 +12,7 @@ import '../../../listings/data/listing_repository.dart';
 import '../../../listings/domain/listing.dart';
 import '../../../../core/widgets/first_line_icon.dart';
 import '../../../../core/widgets/load_error.dart';
+import '../../../../core/widgets/plain_words_tap.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../../core/widgets/sheet_heading.dart';
 import '../../../listings/presentation/widgets/listing_card.dart';
@@ -146,9 +147,8 @@ class StallNameLink extends StatelessWidget {
     if (listingId == null) return Align(alignment: alignment, child: row);
     return Align(
       alignment: alignment,
-      child: InkWell(
+      child: PlainWordsTap(
         key: const ValueKey('stall-name-link'),
-        borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: () => showVendorPaneFor(
           context,
           listingId: listingId,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/plain_words_tap.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../../core/widgets/sheet_heading.dart';
 import '../../domain/verification.dart';
@@ -145,9 +146,8 @@ class VerifiedTag extends StatelessWidget {
       button: true,
       label: VerificationText.customerTitle,
       excludeSemantics: true,
-      child: InkWell(
+      child: PlainWordsTap(
         key: const ValueKey('verified-badge'),
-        borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: () => showCustomerVerification(context),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),

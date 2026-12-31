@@ -11,7 +11,10 @@ class FavouritesProvider extends ChangeNotifier {
   final FavouritesRepository _repository;
 
   Set<String> _ids = {};
+  // Hearts changed before the saved ones arrived; they win over that answer.
+  final Map<String, bool> _early = {};
   String? _accountId;
+  bool _loaded = false;
   Future<void>? _loading;
   int _changes = 0;
 
@@ -23,9 +26,15 @@ class FavouritesProvider extends ChangeNotifier {
   int get changes => _changes;
 
   // Loads once per account; a different account starts again from empty.
+  // After a failed load, the next call tries again and keeps the hearts.
   Future<void> ensureLoaded(String accountId) {
-    if (_accountId == accountId) return _loading ?? Future.value();
+    if (_accountId == accountId) {
+      if (_loaded) return Future.value();
+      return _loading ??= _load(accountId);
+    }
     _accountId = accountId;
+    _loaded = false;
+    _early.clear();
     // Pages ask while they build, so the hearts clear just after.
     if (_ids.isNotEmpty) {
       _ids = {};
@@ -38,20 +47,24 @@ class FavouritesProvider extends ChangeNotifier {
     try {
       final ids = await _repository.fetchIds();
       if (_accountId != accountId) return;
-      _ids = {...ids, ..._ids};
+      _ids = {...ids};
+      _early.forEach((id, on) => on ? _ids.add(id) : _ids.remove(id));
+      _early.clear();
+      _loaded = true;
       notifyListeners();
     } catch (_) {
       // Tried again the next time a page asks.
-      if (_accountId == accountId) _accountId = null;
     } finally {
-      if (_accountId == accountId || _accountId == null) _loading = null;
+      if (_accountId == accountId) _loading = null;
     }
   }
 
   // Changes the heart at once and puts it back if saving fails.
   Future<void> toggle(String listingId) async {
+    final accountId = _accountId;
     final adding = !_ids.contains(listingId);
     _set(listingId, adding);
+    if (!_loaded) _early[listingId] = adding;
     try {
       if (adding) {
         await _repository.add(listingId);
@@ -59,7 +72,10 @@ class FavouritesProvider extends ChangeNotifier {
         await _repository.remove(listingId);
       }
     } catch (_) {
-      _set(listingId, !adding);
+      if (_accountId == accountId) {
+        _early.remove(listingId);
+        _set(listingId, !adding);
+      }
       rethrow;
     }
   }

@@ -72,6 +72,7 @@ class NotificationsController extends ChangeNotifier
   Future<bool>? _starting;
   String? _role;
   String? _token;
+  bool _registered = false;
   int _unreadCount = 0;
   int _ordersVersion = 0;
   bool _permitted = true;
@@ -152,11 +153,13 @@ class NotificationsController extends ChangeNotifier
 
   Future<void> _registerToken([String? fresh]) async {
     if (_role == null) return;
+    _registered = false;
     final token = fresh ?? await platform.token();
     if (token == null) return;
     try {
       await repository.registerDevice(token);
       _token = token;
+      _registered = true;
     } on ApiException catch (e) {
       debugPrint('Device not registered: ${e.message}');
     }
@@ -292,6 +295,7 @@ class NotificationsController extends ChangeNotifier
   }
 
   Future<void> _onResume() async {
+    if (!_registered) unawaited(_registerToken());
     _permitted = await platform.isPermitted();
     _notify();
     await refreshUnread();

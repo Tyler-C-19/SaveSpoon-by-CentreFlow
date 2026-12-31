@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
 import '../../../../core/widgets/first_line_icon.dart';
 
@@ -65,6 +66,7 @@ class TermsAgreementTick extends StatefulWidget {
 class _TermsAgreementTickState extends State<TermsAgreementTick> {
   final _sentence = GlobalKey();
   List<_LinkArea> _areas = const [];
+  String? _pressed;
 
   Future<void> _open(Uri uri) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -119,12 +121,18 @@ class _TermsAgreementTickState extends State<TermsAgreementTick> {
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback(_measure);
-    final linkStyle = TextStyle(
-      color: Theme.of(context).colorScheme.primary,
-      fontWeight: FontWeight.w600,
-      decoration: TextDecoration.underline,
-      decorationColor: Theme.of(context).colorScheme.primary,
-    );
+    TextStyle linkStyle(String label) {
+      // A pressed link lightens, like the app's other plain-word links.
+      final color = Theme.of(context).colorScheme.primary
+          .withValues(alpha: _pressed == label ? 0.55 : 1);
+      return TextStyle(
+        color: color,
+        fontWeight: FontWeight.w600,
+        decoration: TextDecoration.underline,
+        decorationColor: color,
+      );
+    }
+
     // The box sits level with the first line when the sentence wraps.
     final firstLine = _textInset + FirstLineIcon.lineHeight(context, null) / 2;
     final checkboxDrop = firstLine > 24 ? firstLine - 24 : 0.0;
@@ -152,9 +160,9 @@ class _TermsAgreementTickState extends State<TermsAgreementTick> {
                     TextSpan(
                       text: _lead,
                       children: [
-                        TextSpan(text: _terms, style: linkStyle),
+                        TextSpan(text: _terms, style: linkStyle(_terms)),
                         const TextSpan(text: _join),
-                        TextSpan(text: _privacy, style: linkStyle),
+                        TextSpan(text: _privacy, style: linkStyle(_privacy)),
                       ],
                     ),
                   ),
@@ -169,6 +177,11 @@ class _TermsAgreementTickState extends State<TermsAgreementTick> {
                     child: InkWell(
                       key: ValueKey('${area.label} ${area.rect}'),
                       onTap: () => _open(area.uri),
+                      onHighlightChanged: (pressed) => setState(
+                        () => _pressed = pressed ? area.label : null,
+                      ),
+                      splashFactory: NoSplash.splashFactory,
+                      overlayColor: AppButtonStyles.plainWords.overlayColor,
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),

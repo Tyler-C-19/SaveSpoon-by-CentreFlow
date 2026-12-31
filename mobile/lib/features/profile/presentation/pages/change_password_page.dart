@@ -5,6 +5,7 @@ import '../../../../core/widgets/info_box.dart';
 import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/close_after_save.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
@@ -55,7 +56,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
         newPassword: _password.text,
       );
       await auth.replaceToken(token);
-      if (mounted) Navigator.of(context).pop(ChangePasswordPage.doneMessage);
+      if (mounted) closeAfterSave(context, ChangePasswordPage.doneMessage);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {

@@ -57,6 +57,7 @@ MockClient fakeListingServer(
   List<SentRequest> sent,
   Map<String, dynamic> listing, {
   int activeOrders = 0,
+  bool repeatFails = false,
 }) => MockClient((request) async {
   final body = request.body.isEmpty
       ? null
@@ -76,6 +77,7 @@ MockClient fakeListingServer(
     });
   }
   if (request.method == 'PUT') {
+    if (repeatFails) return jsonReply({'error': 'Server is busy.'}, 500);
     final repeat = body!['days'] is List && (body['days'] as List).isEmpty
         ? null
         : body;

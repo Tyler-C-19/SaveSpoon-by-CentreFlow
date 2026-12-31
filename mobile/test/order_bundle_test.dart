@@ -20,6 +20,9 @@ import 'package:savespoon/features/orders/presentation/widgets/pickup_qr.dart';
 import 'helpers.dart';
 import 'order_repository_test.dart' show orderJson;
 
+// Items bought together share one pickup time.
+final _pickupEnd = DateTime.now().add(const Duration(hours: 2));
+
 Map<String, dynamic> _item(
   String id,
   String name, {
@@ -35,7 +38,7 @@ Map<String, dynamic> _item(
 }) {
   final open = status == 'pending' || status == 'confirmed';
   return {
-    ...orderJson(id: id, status: status),
+    ...orderJson(id: id, status: status, pickupEnd: _pickupEnd),
     'itemName': name,
     'quantity': quantity,
     'totalPrice': total,

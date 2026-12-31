@@ -13,6 +13,7 @@ import 'package:savespoon/features/auth/data/auth_repository.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/listings/domain/listing.dart';
 import 'package:savespoon/features/listings/presentation/widgets/listing_card.dart';
+import 'package:savespoon/features/listings/presentation/widgets/search_result_row.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_details_page.dart';
@@ -273,8 +274,43 @@ void main() {
       }
     });
 
+    testWidgets('search results show a card icon only for stalls that take '
+        'Card Payment', (tester) async {
+      for (final (accepts, count) in [(true, 1), (false, 0), (null, 0)]) {
+        await _pump(
+          tester,
+          SearchResultRow(
+            listing: Listing.fromJson(listing(acceptsCard: accepts)),
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey('card-accepted-icon')),
+          findsNWidgets(count),
+          reason: '$accepts',
+        );
+      }
+    });
+
     for (final width in const [320.0, 360.0, 411.0]) {
       for (final scale in const [1.0, 1.3, 2.0]) {
+        testWidgets('the search result icon fits at $width x $scale', (
+          tester,
+        ) async {
+          await _pump(
+            tester,
+            SearchResultRow(
+              listing: Listing.fromJson(listing(acceptsCard: true)),
+            ),
+            width: width,
+            scale: scale,
+          );
+          expect(tester.takeException(), isNull);
+          expect(
+            find.byKey(const ValueKey('card-accepted-icon')),
+            findsOneWidget,
+          );
+        });
+
         testWidgets('the card icon fits at $width x $scale', (tester) async {
           await _pump(
             tester,

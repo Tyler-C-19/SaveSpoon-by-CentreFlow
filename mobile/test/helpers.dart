@@ -14,6 +14,7 @@ import 'package:savespoon/features/auth/presentation/pages/splash_page.dart';
 import 'package:savespoon/features/listings/data/favourites_repository.dart';
 import 'package:savespoon/features/listings/presentation/providers/favourites_provider.dart';
 import 'package:savespoon/features/map/data/position_source.dart';
+import 'package:savespoon/features/notifications/data/push_platform.dart';
 import 'package:savespoon/features/seller_profile/domain/geo_point.dart';
 import 'package:savespoon/main.dart';
 
@@ -132,6 +133,7 @@ Future<void> startApp(
   GoogleAuthService? googleAuth,
   bool stubBrowse = true,
   PositionSource? positionSource,
+  PushPlatform? push,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1;
@@ -172,6 +174,7 @@ Future<void> startApp(
       }),
       googleAuth: googleAuth ?? FakeGoogleAuth(),
       positionSource: positionSource ?? FakePositionSource(),
+      push: push,
     ),
   );
   await tester.pump();

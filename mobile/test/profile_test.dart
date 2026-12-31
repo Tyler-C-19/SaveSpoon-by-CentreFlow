@@ -25,6 +25,7 @@ import 'package:savespoon/features/profile/data/photo_picker.dart';
 import 'package:savespoon/features/profile/data/profile_repository.dart';
 import 'package:savespoon/features/profile/domain/photo_crop.dart';
 import 'package:savespoon/features/profile/domain/user_profile.dart';
+import 'package:savespoon/features/profile/presentation/pages/change_password_page.dart';
 import 'package:savespoon/features/profile/presentation/pages/edit_details_page.dart';
 import 'package:savespoon/features/profile/presentation/pages/edit_picture_page.dart';
 import 'package:savespoon/features/profile/presentation/widgets/picture_framer.dart';
@@ -48,6 +49,16 @@ class _TappedPush extends NoPush {
 
   @override
   Stream<PushMessage> get opened => taps.stream;
+}
+
+class _RegisteredPush extends NoPush {
+  const _RegisteredPush();
+
+  @override
+  Future<bool> start() async => true;
+
+  @override
+  Future<String?> token() async => 'phone-token';
 }
 
 Future<void> tapButton(WidgetTester tester, String label) async {
@@ -149,6 +160,10 @@ class FakeServer {
 
   // Changes wait for this while it is set, like a slow server.
   Completer<void>? holdChanges;
+  // The listing count waits for this while it is set.
+  Completer<void>? summaryGate;
+  // Once deleted, the account's session is refused.
+  bool deleted = false;
 
   Future<http.Response> handle(http.Request request) async {
     requests.add(request);
@@ -159,8 +174,13 @@ class FakeServer {
         ? jsonDecode(request.body)
         : <String, dynamic>{};
 
+    if (deleted) return jsonResponse({'error': 'Expired'}, 401);
+    if (path == '/api/notifications/devices') return jsonResponse({'ok': true});
     if (path == '/api/auth/me') return jsonResponse({'user': user});
-    if (path == '/api/users/me/summary') return jsonResponse(summary);
+    if (path == '/api/users/me/summary') {
+      await summaryGate?.future;
+      return jsonResponse(summary);
+    }
     if (path == '/api/users/me/food-preferences' && request.method == 'PUT') {
       if (foodPrefsDown) {
         return jsonResponse({'error': "Couldn't save. Try again."}, 500);
@@ -193,6 +213,7 @@ class FakeServer {
           'code': 'TOO_MANY_TRIES',
         }, 429);
       }
+      deleted = true;
       return jsonResponse({'message': 'Your account has been deleted.'});
     }
     if (path == '/api/users/me/photo' &&
@@ -270,6 +291,7 @@ Future<FakeTokenStorage> openProfile(
   WidgetTester tester,
   FakeServer server, {
   PositionSource? positionSource,
+  PushPlatform? push,
 }) async {
   final storage = FakeTokenStorage(
     token: 'saved',
@@ -280,6 +302,7 @@ Future<FakeTokenStorage> openProfile(
     storage: storage,
     onRequest: server.handle,
     positionSource: positionSource,
+    push: push,
   );
   await tester.tap(find.byType(ProfileChip));
   await tester.pumpAndSettle();
@@ -1207,6 +1230,48 @@ void main() {
       expect(save().onPressed, isNotNull);
     });
 
+    testWidgets('Save Changes is busy while the listings are checked', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final server = FakeServer(role: 'vendor')
+        ..summary = {
+          'listingCount': 2,
+          'activeListingCount': 0,
+          'activeOrderCount': 0,
+        }
+        ..summaryGate = gate;
+      await pumpAlone(
+        tester,
+        server,
+        VendorSetupPage(
+          initial: initial,
+          mapBuilder: fakeMap,
+          locationService: NoLocation(),
+          confirmLocationChange: confirmLocationChange,
+        ),
+      );
+      await tester.tap(find.text('map'));
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(FilledButton, 'Save Changes');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pump();
+
+      expect(save, findsNothing);
+      final busy = find.ancestor(
+        of: find.byType(CircularProgressIndicator),
+        matching: find.byType(FilledButton),
+      );
+      expect(tester.widget<FilledButton>(busy).onPressed, isNull);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Change Pickup Location?'), findsOneWidget);
+      await tapButton(tester, 'Cancel');
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+    });
+
     testWidgets('cancelling the warning saves nothing', (tester) async {
       final server = FakeServer(role: 'vendor')
         ..summary = {
@@ -1390,6 +1455,97 @@ void main() {
       },
     );
 
+    testWidgets('an account with Google and a password is told which one', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final hint = find.byKey(const ValueKey('delete-account-google-hint'));
+      await openProfile(tester, FakeServer(isGoogleLinked: true));
+      await openDeleteAccount(tester);
+      await tapButton(tester, 'Continue');
+      await tapButton(tester, 'Yes, Delete Permanently');
+      expect(hint, findsOneWidget);
+      expect(field('Password'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (size, scale) in [
+      (const Size(320, 568), 1.0),
+      (const Size(320, 568), 2.0),
+      (const Size(360, 640), 1.3),
+      (const Size(360, 800), 2.0),
+      (const Size(411, 914), 1.0),
+    ]) {
+      testWidgets('the last delete step fits above the keyboard at '
+          '${size.width.toInt()}x${size.height.toInt()} x$scale', (
+        tester,
+      ) async {
+        await loadRoboto();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(411, 914);
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await openProfile(tester, FakeServer(isGoogleLinked: true));
+        await openDeleteAccount(tester);
+        await tapButton(tester, 'Continue');
+        await tapButton(tester, 'Yes, Delete Permanently');
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        void expectShown(Finder shown) {
+          final room = tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(AlertDialog),
+                  matching: find.byType(SingleChildScrollView),
+                )
+                .first,
+          );
+          final box = tester.getRect(shown);
+          expect(box.top, greaterThanOrEqualTo(room.top - 1));
+          expect(box.bottom, lessThanOrEqualTo(room.bottom + 1));
+        }
+
+        expectShown(find.byKey(const ValueKey('delete-account-google-hint')));
+        await tester.ensureVisible(field('Password'));
+        await tester.tap(field('Password'));
+        tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.4);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expectShown(field('Password'));
+
+        await tester.enterText(field('Password'), 'wrongpass1');
+        await tapButton(tester, 'Delete Permanently');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expectShown(find.text('Your password is incorrect. 2 tries left.'));
+      });
+    }
+
+    for (final (name, server) in [
+      ('only a password', () => FakeServer()),
+      (
+        'only Google',
+        () => FakeServer(hasPassword: false, isGoogleLinked: true),
+      ),
+    ]) {
+      testWidgets('an account with $name gets no password hint', (
+        tester,
+      ) async {
+        await openProfile(tester, server());
+        await openDeleteAccount(tester);
+        await tapButton(tester, 'Continue');
+        await tapButton(tester, 'Yes, Delete Permanently');
+        expect(find.text('Confirm Deletion'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('delete-account-google-hint')),
+          findsNothing,
+        );
+      });
+    }
+
     testWidgets('a Google-only account types DELETE', (tester) async {
       final server = FakeServer(hasPassword: false, isGoogleLinked: true);
       await openProfile(tester, server);
@@ -1412,6 +1568,28 @@ void main() {
   });
 
   group('AC6 delete account, more', () {
+    testWidgets('deleting on a phone with notifications does not say the '
+        'session ended', (tester) async {
+      final server = FakeServer();
+      final storage = await openProfile(
+        tester,
+        server,
+        push: const _RegisteredPush(),
+      );
+
+      await openDeleteAccount(tester);
+      await tapButton(tester, 'Continue');
+      await tapButton(tester, 'Yes, Delete Permanently');
+      await tester.enterText(field('Password'), 'secret123');
+      await tapButton(tester, 'Delete Permanently');
+
+      expect(server.last('DELETE', '/api/notifications/devices'), isNotNull);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.text(accountDeletedMessage), findsOneWidget);
+      expect(find.text(AuthProvider.sessionEndedMessage), findsNothing);
+      expect(storage.token, isNull);
+    });
+
     testWidgets('keeping the account at the second question stops', (
       tester,
     ) async {
@@ -1839,6 +2017,73 @@ void main() {
     });
   });
 
+  group('a slow save closes only its own page', () {
+    Future<void> check(
+      WidgetTester tester,
+      Widget page,
+      Future<void> Function() fill,
+      Finder save, {
+      required bool leaves,
+    }) async {
+      final server = FakeServer();
+      await pumpAloneForResult(tester, server, page);
+      await fill();
+      await tester.pump();
+      final held = server.holdChanges = Completer<void>();
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pump();
+      if (leaves) {
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Discard Changes?'), findsNothing);
+      }
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+      expect(find.byType(page.runtimeType), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final leaves in [true, false]) {
+      final when = leaves ? 'left while saving' : 'saved';
+
+      testWidgets('Edit Account Details, $when', (tester) async {
+        await check(
+          tester,
+          const EditDetailsPage(),
+          () => tester.enterText(field('Full name'), 'Someone Else'),
+          find.text('Save Changes'),
+          leaves: leaves,
+        );
+      });
+
+      testWidgets('Food Preferences, $when', (tester) async {
+        await check(
+          tester,
+          const FoodPrefsPage(),
+          () => tester.tap(find.byKey(const ValueKey('food-prefs-avoid-milk'))),
+          find.byKey(const ValueKey('food-prefs-save')),
+          leaves: leaves,
+        );
+      });
+
+      testWidgets('Change Password, $when', (tester) async {
+        await check(
+          tester,
+          const ChangePasswordPage(),
+          () async {
+            await tester.enterText(field('Current password'), 'oldpass123');
+            await tester.enterText(field('New password'), 'password456');
+            await tester.enterText(field('Confirm password'), 'password456');
+          },
+          find.widgetWithText(FilledButton, 'Change Password'),
+          leaves: leaves,
+        );
+      });
+    }
+  });
+
   group('delete account lives on Edit Account Details', () {
     for (final role in ['customer', 'vendor']) {
       testWidgets('for a $role: not on My Profile, at the bottom of Edit', (
@@ -1941,6 +2186,29 @@ void main() {
       await tapButton(tester, 'Save Changes');
       expect(find.text('Too many tries. Try again later.'), findsOneWidget);
       expect(find.byType(EditDetailsPage), findsOneWidget);
+    });
+
+    test('framing never fails on rounding, at any frame and picture size', () {
+      for (final frame in [80.0, 312.0, 552.0, 742.0]) {
+        for (final image in const [
+          Size(3, 7),
+          Size(4032, 3024),
+          Size(1080, 1081),
+          Size(999, 1000),
+        ]) {
+          final start = PicFrame.centred(image, frame);
+          expect(
+            () => start.zoomAround(1.37, Offset(frame / 3, frame / 2)),
+            returnsNormally,
+          );
+          expect(() => start.moveBy(const Offset(5, -5)), returnsNormally);
+          final crop = start.toCrop();
+          expect(
+            () => PicFrame.fromCrop(crop, image, frame).moveBy(Offset.zero),
+            returnsNormally,
+          );
+        }
+      }
     });
 
     testWidgets('My Profile fades at its edges and shows Loading… for food '

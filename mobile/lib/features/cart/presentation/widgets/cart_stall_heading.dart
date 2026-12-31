@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/external_links.dart';
 import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/plain_words_tap.dart';
 import '../../../orders/presentation/widgets/order_card.dart' show LineIcon;
 import '../../../payments/data/card_payments.dart';
 import '../../../seller_profile/presentation/widgets/text_with_action.dart';
@@ -40,12 +41,13 @@ class CartStallHeading extends StatelessWidget {
             stallName: stallName,
             itemName: items.first.itemName,
           );
-    final heading = TextWithAction(
+    Widget heading({bool lightened = false}) => TextWithAction(
       text: 'From $stallName',
       maxLines: 2,
       style: Theme.of(context).textTheme.titleSmall,
       onTextTap: openStall,
       padLink: !takesCard,
+      textLightened: lightened,
       action: location == null
           ? null
           : ActionPill(
@@ -65,20 +67,19 @@ class CartStallHeading extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: !takesCard
-          ? heading
+          ? heading()
           // Both lines together make one tap area of at least 48 dp, so the
           // lines keep their normal spacing.
-          : InkWell(
+          : PlainWordsTap.builder(
               key: ValueKey('cart-stall-heading-$stallName'),
-              borderRadius: BorderRadius.circular(AppRadius.md),
               onTap: openStall,
-              child: ConstrainedBox(
+              builder: (pressed) => ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    heading,
+                    heading(lightened: pressed),
                     Row(
                       key: ValueKey('cart-card-accepted-$stallName'),
                       crossAxisAlignment: CrossAxisAlignment.start,

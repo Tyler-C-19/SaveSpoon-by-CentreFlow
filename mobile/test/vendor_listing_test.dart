@@ -385,6 +385,17 @@ void main() {
     expect(_figure(tester, 'total-sold'), '23');
   });
 
+  test('the relisted message says when the listing is turned off', () {
+    expect(
+      relistedMessage(Listing.fromJson(_json())),
+      'Nasi Lemak is back on sale.',
+    );
+    expect(
+      relistedMessage(Listing.fromJson({..._json(), 'status': 'paused'})),
+      'Nasi Lemak is relisted but turned off.',
+    );
+  });
+
   group('Relist Item page', () {
     final fixedNow = DateTime(2026, 11, 6, 10);
     final ended = Listing.fromJson({

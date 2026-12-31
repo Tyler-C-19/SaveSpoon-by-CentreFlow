@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/routing/app_router.dart';
@@ -134,7 +136,68 @@ MockClientHandler _server({
   return jsonResponse({'listings': listings, 'hasMore': false});
 };
 
+class _CountingMaps extends GoogleMapsFlutterAndroid {
+  int warmUps = 0;
+
+  @override
+  Future<void> warmup() async => warmUps++;
+}
+
+_CountingMaps _countMapWarmUps() {
+  final before = GoogleMapsFlutterPlatform.instance;
+  final maps = _CountingMaps();
+  GoogleMapsFlutterPlatform.instance = maps;
+  addTearDown(() => GoogleMapsFlutterPlatform.instance = before);
+  return maps;
+}
+
 void main() {
+  testWidgets('Home gets the map ready once, after it has settled', (
+    tester,
+  ) async {
+    final maps = _countMapWarmUps();
+    await _pump(tester, _server(listings: [_listing()]));
+    await tester.pump(const Duration(seconds: 1));
+    expect(maps.warmUps, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(maps.warmUps, 1);
+    await tester.pump(const Duration(seconds: 10));
+    expect(maps.warmUps, 1);
+  });
+
+  testWidgets('getting the map ready waits while Home is scrolling', (
+    tester,
+  ) async {
+    final maps = _countMapWarmUps();
+    await _pump(
+      tester,
+      _server(
+        listings: [
+          for (var i = 0; i < 20; i++) _listing(id: 'l$i', title: 'Food $i'),
+        ],
+      ),
+      size: const Size(360, 700),
+    );
+    await tester.pump(const Duration(milliseconds: 1500));
+    final finger = await tester.startGesture(const Offset(180, 500));
+    await finger.moveBy(const Offset(0, -100));
+    await tester.pump(const Duration(seconds: 1));
+    expect(maps.warmUps, 0);
+    await finger.up();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    expect(maps.warmUps, 1);
+  });
+
+  testWidgets('leaving Home early never starts the map', (tester) async {
+    final maps = _countMapWarmUps();
+    await _pump(tester, _server(listings: [_listing()]));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+    expect(maps.warmUps, 0);
+  });
+
   testWidgets('Home downloads card photos before they are scrolled to', (
     tester,
   ) async {

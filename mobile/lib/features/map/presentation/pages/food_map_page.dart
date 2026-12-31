@@ -488,6 +488,8 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
     final here = context.watch<UserLocationProvider?>()?.position;
     final stalls = _stalls;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // The keyboard leaves no room for the map buttons under the search card.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureCard());
 
     return Scaffold(
@@ -592,47 +594,48 @@ class _FoodMapPageState extends State<FoodMapPage> with AutoRefresh {
             ),
             // Google's own zoom buttons can't be moved, so these replace them,
             // stacked above My Location and clear of the Google logo.
-            Positioned(
-              right: AppSpacing.md,
-              bottom: AppSpacing.xl + bottomInset,
-              child: Column(
-                key: const ValueKey('map-buttons'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FloatingActionButton.small(
-                    key: const ValueKey('zoom-in'),
-                    heroTag: null,
-                    tooltip: 'Zoom In',
-                    onPressed: () => _move(MapMove.zoomIn),
-                    child: Icon(Icons.add, size: LargeText.icon(context, 24)),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  FloatingActionButton.small(
-                    key: const ValueKey('zoom-out'),
-                    heroTag: null,
-                    tooltip: 'Zoom Out',
-                    onPressed: () => _move(MapMove.zoomOut),
-                    child: Icon(
-                      Icons.remove,
-                      size: LargeText.icon(context, 24),
-                    ),
-                  ),
-                  if (here != null) ...[
-                    const SizedBox(height: AppSpacing.md),
+            if (!typing)
+              Positioned(
+                right: AppSpacing.md,
+                bottom: AppSpacing.xl + bottomInset,
+                child: Column(
+                  key: const ValueKey('map-buttons'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     FloatingActionButton.small(
-                      key: const ValueKey('my-location'),
+                      key: const ValueKey('zoom-in'),
                       heroTag: null,
-                      tooltip: 'My Location',
-                      onPressed: () => _move(MapMove.showMe),
+                      tooltip: 'Zoom In',
+                      onPressed: () => _move(MapMove.zoomIn),
+                      child: Icon(Icons.add, size: LargeText.icon(context, 24)),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    FloatingActionButton.small(
+                      key: const ValueKey('zoom-out'),
+                      heroTag: null,
+                      tooltip: 'Zoom Out',
+                      onPressed: () => _move(MapMove.zoomOut),
                       child: Icon(
-                        Icons.my_location,
+                        Icons.remove,
                         size: LargeText.icon(context, 24),
                       ),
                     ),
+                    if (here != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      FloatingActionButton.small(
+                        key: const ValueKey('my-location'),
+                        heroTag: null,
+                        tooltip: 'My Location',
+                        onPressed: () => _move(MapMove.showMe),
+                        child: Icon(
+                          Icons.my_location,
+                          size: LargeText.icon(context, 24),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
           ],
         ),
       ),

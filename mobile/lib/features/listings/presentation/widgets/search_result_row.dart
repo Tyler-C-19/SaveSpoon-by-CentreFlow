@@ -84,6 +84,14 @@ class SearchResultRow extends StatelessWidget {
                 decoration: TextDecoration.lineThrough,
               ),
             ),
+            if (listing.acceptsCard)
+              Icon(
+                Icons.credit_card,
+                key: const ValueKey('card-accepted-icon'),
+                size: LargeText.icon(context, ListingCard.cardIconSize),
+                color: colors.primary,
+                semanticLabel: cardAcceptedLabel,
+              ),
             _Pill(
               text: 'Save ${listing.savePercent}%',
               color: AppColors.onWarning,

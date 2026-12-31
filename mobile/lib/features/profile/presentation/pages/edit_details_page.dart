@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/close_after_save.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/error_text.dart';
@@ -217,7 +218,7 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         return;
       }
       // The profile page saves the new details once this page has closed.
-      if (mounted) Navigator.of(context).pop(_closingResult());
+      if (mounted) closeAfterSave(context, _closingResult());
     } on ApiException catch (e) {
       if (!mounted) return;
       // Too many wrong passwords for an email change locks it, and the email
@@ -246,7 +247,8 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
         _code.text,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(
+      closeAfterSave(
+        context,
         _closingResult(
           '${EditDetailsPage.savedMessage} Your email is now $_codeSentTo.',
         ),
@@ -279,14 +281,14 @@ class _EditDetailsPageState extends State<EditDetailsPage> {
   Future<void> _leave() async {
     if (_codeSentTo != null) {
       await _keepCurrentEmail();
-      if (mounted) Navigator.of(context).pop(_closingResult());
+      if (mounted) closeAfterSave(context, _closingResult());
       return;
     }
     if (_hasUnsavedChanges && !_isSaving) {
       final discard = await confirmDiscardChanges(context);
       if (!discard) return;
     }
-    if (mounted) Navigator.of(context).pop(_closingResult());
+    if (mounted) closeAfterSave(context, _closingResult());
   }
 
   @override

@@ -721,7 +721,9 @@ class OrderCancelledBox extends StatelessWidget {
           Text(
             keepLastWords(
               order.cancelledBySaveSpoon
-                  ? 'Cancelled by SaveSpoon: The listing was removed'
+                  ? order.cancelReason == 'no_longer_available'
+                        ? 'Cancelled by SaveSpoon'
+                        : 'Cancelled by SaveSpoon: The listing was removed'
                   : order.cancelledByStall
                   ? 'Cancelled by the stall'
                   : 'You cancelled this order',
