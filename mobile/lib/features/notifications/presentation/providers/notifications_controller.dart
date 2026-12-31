@@ -180,7 +180,8 @@ class NotificationsController extends ChangeNotifier
     _notify();
   }
 
-  // Reschedules the phone's pickup reminders from the open orders.
+  // Reschedules the phone's reminders: pickup times from the open orders, and
+  // rating from the ones just collected.
   Future<void> syncReminders() async {
     if (_role != 'customer') return;
     try {
@@ -198,8 +199,13 @@ class NotificationsController extends ChangeNotifier
         upcoming.addAll(result.orders);
         if (!result.hasMore) break;
       }
+      final past = await orders.fetchOrders(tab: OrderTab.history);
       if (_role != 'customer') return;
-      await platform.replaceReminders(planReminders(upcoming, _clock()));
+      final now = _clock();
+      await platform.replaceReminders([
+        ...planReminders(upcoming, now),
+        ...planRatingReminders(past.bundles, now),
+      ]);
     } on ApiException catch (e) {
       debugPrint('Reminders not updated: ${e.message}');
     }
