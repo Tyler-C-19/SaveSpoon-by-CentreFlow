@@ -1644,6 +1644,10 @@ a {
   margin-top: var(--space-sm);
 }
 
+.legal td ul {
+  margin-top: 0;
+}
+
 .table-wrap {
   margin-top: var(--space-md);
   overflow-x: auto;
@@ -1681,7 +1685,7 @@ a {
 @media (max-width: 900px) {
   .bento { grid-template-columns: minmax(0, 1fr); }
   .goal { gap: 14px; min-height: 0; }
-  .team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   .legal-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -1703,7 +1707,6 @@ a {
   .how-grid { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 32px 24px; }
   .section-head { margin-bottom: 40px; }
-  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .footer-brand { grid-column: 1 / -1; }
   .cta-panel { padding: 64px 20px; border-radius: 32px; }
@@ -1945,8 +1948,8 @@ a {
   .hero-pitch { font-size: 16px; }
 }
 
-/* Team on phones: the project manager on top, the other four in two rows. */
-@media (max-width: 720px) {
+/* Team below desktop: the project manager on top, the other four in two rows. */
+@media (max-width: 900px) {
   .team-grid li:first-child {
     grid-column: 1 / -1;
   }

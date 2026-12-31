@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,9 +34,9 @@
   <a class="skip-link" href="#main">Skip to content</a>
 
   <div class="ended" id="ended" role="note" hidden>
-    <strong>SaveSpoon is no longer maintained.</strong>
-    The app may still open, but it can no longer connect: its server is not run by the
-    team any more. Please don't download it or sign in.
+    <strong>SaveSpoon has ended.</strong>
+    The app can no longer connect, and its old web address may now belong to someone else.
+    Please uninstall the app, and don't sign in.
   </div>
 
   <header class="site-header">
@@ -51,7 +51,7 @@
         </button>
         <ul class="nav-links" id="nav-links">
           <li><a href="../">Home</a></li>
-          <li><a href="../#how">How it works</a></li>
+          <li><a href="../#how">How It Works</a></li>
           <li class="nav-optional"><a href="../#goals">Goals</a></li>
           <li class="nav-optional"><a href="../#team">Team</a></li>
           <li><a href="../faq/" aria-current="page">FAQ</a></li>
@@ -72,7 +72,7 @@
       <div class="container">
         <p class="eyebrow">FAQ</p>
         <h1>Questions and Answers</h1>
-        <p class="updated">Last updated: 17 December 2026</p>
+        <p class="updated">Last updated: 2 January 2027</p>
         <p class="faq-intro">Ordering, paying, selling and installing, in short. Tap a question to see its answer.</p>
       </div>
     </div>
@@ -83,12 +83,17 @@
         <ol>
           <li><a href="#what-is-savespoon">What is SaveSpoon?</a></li>
           <li><a href="#who-can-sell">Who can sell?</a></li>
-          <li><a href="#ordering-and-pickup">Ordering and pickup</a></li>
+          <li><a href="#selling">Selling</a></li>
+          <li><a href="#ordering-and-pickup">Ordering and Pickup</a></li>
+          <li><a href="#scanning-the-qr">Scanning a Pickup QR</a></li>
+          <li><a href="#savespoon-ai">SaveSpoon AI</a></li>
           <li><a href="#paying">Paying</a></li>
-          <li><a href="#cancelling-and-refunds">Cancelling and refunds</a></li>
-          <li><a href="#halal-and-allergens">Halal and allergens</a></li>
-          <li><a href="#installing">Installing the app</a></li>
-          <li><a href="#your-data">Your data</a></li>
+          <li><a href="#cancelling-and-refunds">Cancelling and Refunds</a></li>
+          <li><a href="#ratings">Ratings</a></li>
+          <li><a href="#halal-and-allergens">Halal and Allergens</a></li>
+          <li><a href="#installing">Installing the App</a></li>
+          <li><a href="#when-it-ends">When SaveSpoon Ends</a></li>
+          <li><a href="#your-data">Your Data</a></li>
         </ol>
         <p class="toc-other" data-ended-text="SaveSpoon has stopped, and the team's email address is no longer in use.">Still have a question? Email <a href="mailto:support@savespoon.com">support@savespoon.com</a></p>
       </nav>
@@ -97,122 +102,103 @@
         <details class="faq-item" id="what-is-savespoon">
           <summary>What is SaveSpoon?</summary>
           <div class="faq-answer">
-            <p>
-              SaveSpoon is an Android app for surplus food on campus. Vendors list food they made
-              today but haven't sold yet, at a lower price. You find it by searching, filtering or
-              looking on the map, order it in the app and collect it from the stall.
-            </p>
+            <p>SaveSpoon is an Android app for surplus food on campus. Vendors list food they made today but haven't sold yet, at a lower price. You order it in the app and collect it from the stall.</p>
             <p>It is a student project by Group CentreFlow at UTM, not a registered business.</p>
+            <p>You must be 18 or older to use SaveSpoon. This comes from Google's rules, not ours: SaveSpoon AI uses Google Gemini, which Google doesn't allow in apps that people under 18 are likely to use.</p>
           </div>
         </details>
 
         <details class="faq-item" id="who-can-sell">
           <summary>Who can sell on SaveSpoon, and what is the verified badge?</summary>
           <div class="faq-answer">
-            <p>
-              Campus food vendors. Choose Vendor when you sign up, then set up your business
-              profile: your stall name, a contact number, your pickup address and its pin on the
-              map. You can add up to 3 photos of your stall, which customers see on your stall page.
-            </p>
-            <p>
-              The verified badge shows that the SaveSpoon team has checked the stall's name,
-              pickup location and contact number. It is not a check of the food. Vendors without
-              it can still sell. Every vendor is responsible for the food they list and for
-              its allergen and halal details, as the <a href="../terms/#vendors">Terms of Use</a> explain.
-            </p>
+            <p>Campus food vendors. Choose Vendor when you sign up, then set up your stall: its name, a contact number, your pickup address and its pin on the map. You can add up to 3 photos, which customers see on your stall page.</p>
+            <p>The verified badge shows that the SaveSpoon team has checked the stall's name, pickup location and contact number. It is not a check of the food. Vendors without it can still sell. Every vendor is responsible for the food they list and for its allergen and halal details, as the <a href="../terms/#vendors">Terms of Use</a> explain.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="selling">
+          <summary>How does selling work?</summary>
+          <div class="faq-answer">
+            <p>Add an item with its price, stock, pickup time, allergens and halal status. You can sell it today, take pre-orders for tomorrow, or repeat it on the weekdays you choose. Item names can have up to 50 characters and descriptions up to 200.</p>
+            <p>Confirm orders as they come in, then scan the customer's QR code, or type the code, when you hand over the food. Vendor Home and Sales History show your sales, best sellers and how much of your stock sold.</p>
           </div>
         </details>
 
         <details class="faq-item" id="ordering-and-pickup">
           <summary>How do I order and collect my food?</summary>
           <div class="faq-answer">
-            <p>
-              Search by food or stall, filter by category, halal or price, or look on the map. Open
-              an item to check its price, allergens, halal status and pickup time, then add it to
-              your cart and check out. Stock is only taken when you place the order, so an item can
-              sell out while it's in your cart.
-            </p>
-            <p>
-              The vendor confirms your order and the app lets you know. Go to the stall within the
-              pickup time and show your order's QR code. The vendor scans it to confirm you have
-              collected.
-            </p>
+            <p>Search by food or stall, use the filters or look on the map. Open an item to check its price, allergens, halal status and pickup time, then add it to your cart. A cart holds up to 10 items, from one stall or several. Stock is only taken when you place the order, so an item can sell out while it's in your cart.</p>
+            <p>Go to the stall within the pickup time and show your QR code. One code covers everything you ordered from that stall in the same checkout. The vendor scans it, or types the code, to confirm you have collected. You can also tell the stall when you'll arrive, and set that time up to 3 times.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="scanning-the-qr">
+          <summary>What happens if I scan a pickup QR with my phone's camera?</summary>
+          <div class="faq-answer">
+            <p>It opens in the SaveSpoon app if you have it. The stall sees the order, and a customer is told that the stall scans the code. Without the app, it opens a page on this website that shows the code. Only the stall can mark an order collected.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="savespoon-ai">
+          <summary>What does SaveSpoon AI do?</summary>
+          <div class="faq-answer">
+            <p>SaveSpoon AI is our name for the app's smart features, powered by Google Gemini. It understands searches in your own words, such as "halal rice under RM5". For You uses it to identify your tastes from the names of food you've ordered or favourited, then our own formula ranks the food. For vendors, it suggests allergens.</p>
+            <p>AI can be wrong. Always check the item's page, and ask the vendor if you have an allergy or a dietary need. The <a href="../privacy/#where-your-data-goes">Privacy Policy</a> lists what is sent to Google.</p>
           </div>
         </details>
 
         <details class="faq-item" id="paying">
           <summary>How do I pay?</summary>
           <div class="faq-answer">
-            <p>
-              Pay the vendor at the stall when you collect your food. Every vendor takes this.
-            </p>
-            <p>
-              Vendors can also accept card payment in the app, but it runs in Stripe's test mode, because SaveSpoon
-              is a student project: no real money is taken and real cards are declined. It is there
-              to show how online payment would work. SaveSpoon never sees or stores card numbers.
-            </p>
+            <p>Pay the vendor at the stall when you collect your food. Every vendor takes this.</p>
+            <p>Vendors can also accept card payment in the app, but it runs in Stripe's test mode, because SaveSpoon is a student project: no real money is taken and real cards are declined. Card orders start from RM 2, and every stall in your order must accept cards. It is there to show how online payment would work. Card numbers go only to Stripe, never to SaveSpoon.</p>
           </div>
         </details>
 
         <details class="faq-item" id="cancelling-and-refunds">
           <summary>Can I cancel an order, and how do refunds work?</summary>
           <div class="faq-answer">
-            <p>
-              You can cancel an order in the app until its pickup time starts. If pickup has already
-              started when you order, you still have 5 minutes. Once pickup has ended, the order can
-              no longer be cancelled. The order shows the time you can cancel until, and you can
-              cancel up to 5 times in 24 hours.
-            </p>
-            <p>
-              If you were going to pay at pickup, there is nothing to refund. A test card payment
-              is refunded in test mode when the order is cancelled, whether you or the vendor
-              cancelled it. No real money moves either way.
-            </p>
+            <p>You can cancel an order in the app until its pickup time starts. If pickup has already started when you order, you still have 5 minutes. Once pickup has ended, the order can no longer be cancelled. The order shows the time you can cancel until, and you can cancel up to 5 times in 24 hours.</p>
+            <p>If you were going to pay at pickup, there is nothing to refund. A test card payment is refunded in test mode when the order is cancelled. No real money moves either way.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="ratings">
+          <summary>How do ratings work?</summary>
+          <div class="faq-answer">
+            <p>After you collect an order, you have 3 days to give the stall 1 to 5 stars. You rate each visit once, and a rating can't be changed. A stall's average shows once it has 3 ratings. Stalls and other customers never see who rated.</p>
           </div>
         </details>
 
         <details class="faq-item" id="halal-and-allergens">
           <summary>Is the food halal? What about allergens?</summary>
           <div class="faq-answer">
-            <p>
-              Every listing shows whether it is halal and which allergens it contains. This comes
-              from the vendor. We don't check or certify it. Vendors can ask SaveSpoon AI to suggest
-              allergens, and they must check the suggestions before posting.
-            </p>
-            <p>
-              If you have an allergy or a dietary need, ask the vendor before you eat. If a listing
-              looks wrong, you can report it in the app.
-            </p>
+            <p>Every listing shows whether it is halal and which allergens it contains. This comes from the vendor. We don't check or certify it. Vendors can ask SaveSpoon AI to suggest allergens, and they must check the suggestions before posting.</p>
+            <p>If you have an allergy or a dietary need, ask the vendor before you eat. If a listing looks wrong, you can report it in the app.</p>
           </div>
         </details>
 
         <details class="faq-item" id="installing">
           <summary>How do I install the app?</summary>
           <div class="faq-answer">
-            <p data-ended-text="SaveSpoon has stopped, so the app can no longer be downloaded here.">
-              SaveSpoon is for Android only and is not on Google Play.
-              <a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest" target="_blank" rel="noopener">Download the latest version</a>
-              from GitHub and open the file. When your phone asks, allow installs from your
-              browser, then tap Install.
-            </p>
+            <p data-ended-text="SaveSpoon has ended, so the app can no longer be downloaded or used.">SaveSpoon is for Android only. It needs Android 7.0 or later and is not on Google Play. <a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest/download/SaveSpoon.apk">Download the latest version</a> and open the file. When your phone asks, allow installs from your browser, then tap Install.</p>
+            <p data-ended-text="If you still have it, please uninstall it.">If you have an older test version, uninstall it first, or the new one won't install.</p>
+          </div>
+        </details>
+
+        <details class="faq-item" id="when-it-ends">
+          <summary>How long will SaveSpoon run?</summary>
+          <div class="faq-answer">
+            <p>SaveSpoon won't get updates or support after the course ends. The app stops working on 9 November 2027, when <span data-ended-text="its web address">the savespoon.com domain</span> expires.</p>
+            <p>Please uninstall the app by then. Someone else could own the address after that date, so don't sign in. The code stays on <a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow" target="_blank" rel="noopener">GitHub</a>, with steps to run your own copy.</p>
           </div>
         </details>
 
         <details class="faq-item" id="your-data">
           <summary>What data does SaveSpoon keep?</summary>
           <div class="faq-answer">
-            <p>
-              Only what the app needs to work, such as your account details, a vendor's business
-              details and photos, listings, carts, orders, favourites, reports and notifications.
-              Your location is used only for a Nearest search and isn't stored. Test card details go
-              to Stripe, not to us.
-              We don't sell your data or show ads, and this website has no cookies or trackers.
-            </p>
-            <p>
-              You can delete your account in the app at My Profile &gt; Delete Account. Some time
-              after <span data-ended-text="its web address">the savespoon.com domain</span> expires in November 2027, the team plans to delete all stored data. The
-              <a href="../privacy/">Privacy Policy</a> has the full details.
-            </p>
+            <p>Only what the app needs to work, such as your account details, a stall's details and photos, listings, carts, orders, ratings, favourites, food preferences, reports and notifications. Your location is used only to show nearby food and isn't stored. Test card details go to Stripe, not to us.</p>
+            <p>We don't sell your data or show ads, and this website has no cookies or trackers. You can delete your account in the app at My Profile &gt; Edit Account Details &gt; Delete Account. If your account has both Google and a password, enter your SaveSpoon password to delete it. The <a href="../privacy/">Privacy Policy</a> has the full details.</p>
           </div>
         </details>
 

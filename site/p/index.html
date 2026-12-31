@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -181,9 +181,9 @@
 </head>
 <body>
   <div class="ended" id="ended" role="note" hidden>
-    <strong>SaveSpoon is no longer maintained.</strong>
-    The app may still open, but it can no longer connect: its server is not run by the
-    team any more. Please don't download it or sign in.
+    <strong>SaveSpoon has ended.</strong>
+    The app can no longer connect, and its old web address may now belong to someone else.
+    Please uninstall the app, and don't sign in.
   </div>
 
   <main>
@@ -235,6 +235,7 @@
     } catch (e) {}
     if (new Date() >= new Date('2027-11-09T00:00:00+08:00') || preview) {
       document.getElementById('ended').hidden = false;
+      document.querySelectorAll('.vendor').forEach(function (box) { box.hidden = true; });
     }
   </script>
 </body>
