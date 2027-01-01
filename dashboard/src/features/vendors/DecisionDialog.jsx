@@ -12,6 +12,8 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 export default function DecisionDialog({ action, vendor, onCancel, onDone, onStale }) {
   const { token } = useAuth()
   const text = actionText(action, vendor.status)
+  // The details as they were when the dialog opened: what the admin checked.
+  const [detailsVersion] = useState(vendor.detailsVersion)
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
@@ -65,7 +67,7 @@ export default function DecisionDialog({ action, vendor, onCancel, onDone, onSta
     setSending(true)
     setError('')
     try {
-      const body = text.needsReason ? { reason, note: reason === 'other' ? note.trim() : undefined } : undefined
+      const body = text.needsReason ? { detailsVersion, reason, note: reason === 'other' ? note.trim() : undefined } : { detailsVersion }
       const result = await apiRequest(`/api/admin/vendors/${encodeURIComponent(vendor.id)}/${action}`, { method: 'POST', token, body })
       leave(() => onDone(result))
     } catch (err) {

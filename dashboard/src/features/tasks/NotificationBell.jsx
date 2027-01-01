@@ -45,7 +45,7 @@ export function CountBadge({ count, showZero = false, className, ...rest }) {
 }
 
 export default function NotificationBell() {
-  const { tasks, refresh } = useTasks()
+  const { tasks, error, refresh } = useTasks()
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   const lines = taskLines(tasks)
@@ -74,7 +74,7 @@ export default function NotificationBell() {
 
   return (
     <div className="bell" ref={box}>
-      <button type="button" className="icon-btn bell-btn" onClick={toggle} aria-expanded={open} aria-haspopup="true" aria-label={bellLabel(total)}>
+      <button type="button" className="icon-btn bell-btn" onClick={toggle} aria-expanded={open} aria-haspopup="true" aria-label={tasks ? bellLabel(total) : 'Notifications'}>
         <Icon name="bell" />
         <CountBadge count={total} className="bell-badge" aria-hidden="true" />
       </button>
@@ -82,7 +82,9 @@ export default function NotificationBell() {
       {open && (
         <div className="bell-menu topbar-popover fade-in">
           <p className="bell-title">To Review</p>
-          {lines.length === 0 ? (
+          {!tasks ? (
+            <p className="bell-empty">{error ? `Couldn't check for tasks: ${error}` : 'Checking for tasks…'}</p>
+          ) : lines.length === 0 ? (
             <p className="bell-empty">
               <Icon name="check" />
               {NOTHING_TO_REVIEW}

@@ -22,9 +22,12 @@ export default function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    onUnauthorized(() => logout(EXPIRED))
+    // A late refusal of an older log-in's token must not end the current one.
+    onUnauthorized((token) => {
+      if (token === session?.token) logout(EXPIRED)
+    })
     return () => onUnauthorized(null)
-  }, [logout])
+  }, [session, logout])
 
   useEffect(() => {
     if (!session) return undefined

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../../core/components/Icon'
 import LoadError from '../../core/components/LoadError'
@@ -7,6 +7,7 @@ import ExportDialog, { ExportButton } from '../export/ExportDialog'
 import FilterSwitch from '../moderation/FilterSwitch'
 import { filterValue, plural } from '../moderation/moderation'
 import useModerationList from '../moderation/useModerationList'
+import { useTasks } from '../tasks/tasksContext'
 import { AnimatedList, Swap } from '../vendors/VendorList'
 import ReportPanel from './ReportPanel'
 import ReportStatus from './ReportStatus'
@@ -19,6 +20,7 @@ const reportKey = (report) => report.id
 
 // Actions and Insights add the decision tools and the AI summary to the open report's panel.
 export default function ReportsPage({ Actions, Insights }) {
+  const { refresh: refreshTasks } = useTasks()
   const [params, setParams] = useSearchParams()
   const status = statusOf(params.get('status'))
   const type = filterValue(REPORT_TYPE_FILTERS, params.get('type'))
@@ -26,7 +28,13 @@ export default function ReportsPage({ Actions, Insights }) {
   const openId = params.get('report')
   const trail = trailOf(params.get('from'))
   const list = useModerationList('/api/admin/reports', 'reports', { status, type, q })
+  const { refreshQuietly } = list
   const [exporting, setExporting] = useState(false)
+
+  const changed = useCallback(() => {
+    refreshQuietly()
+    refreshTasks()
+  }, [refreshQuietly, refreshTasks])
 
   const update = (changes, replace = true) => setParams(reportParams({ status, type, q, report: openId, from: trail.join(','), ...changes }), { replace })
   // A report opened from another one goes back to it; the first one goes back to the list.
@@ -121,7 +129,7 @@ export default function ReportsPage({ Actions, Insights }) {
           onClose={back}
           toReport={trail.length > 0}
           onOpen={openFrom}
-          onChanged={list.refreshQuietly}
+          onChanged={changed}
           Actions={Actions}
           Insights={Insights}
         />

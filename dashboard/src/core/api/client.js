@@ -54,7 +54,7 @@ export async function apiRequest(path, { method = 'GET', body, token, fetcher = 
   const data = await response.json().catch(() => null)
 
   if (!response.ok) {
-    if (response.status === 401 && token && unauthorizedHandler) unauthorizedHandler()
+    if (response.status === 401 && token && unauthorizedHandler) unauthorizedHandler(token)
     throw new ApiError(data?.error || 'Something went wrong. Try again.', response.status, data?.code, data)
   }
   return data
