@@ -120,7 +120,7 @@ test('user details show sign-in methods, counts and history, never secrets', asy
   const target = { ...customer({ googleId: 'g-1' }).toObject(), passwordHash: 'hash', createdAt: new Date('2026-11-01') };
   const token = signedInAs(ADMIN, () => target);
   mock.method(User, 'find', () => chain([]));
-  mock.method(Order, 'countDocuments', async (filter) => ({ completed: 4, cancelled: 1 }[filter.status] ?? 6));
+  const counted = mock.method(Order, 'countDocuments', async (filter) => ({ completed: 4, cancelled: 1 }[filter.status] ?? 6));
   mock.method(Order, 'findOne', () => chain({ pickupEnd: new Date('2026-12-14T07:30:00Z') }));
   quietSideEffects();
 
@@ -133,6 +133,10 @@ test('user details show sign-in methods, counts and history, never secrets', asy
   assert.deepEqual(res.body.counts, {
     orders: 6, ordersCompleted: 4, ordersCancelled: 1, activeOrders: 6, lastPickupEnd: '2026-12-14T07:30:00.000Z', listings: 0, listingsOnSale: 0,
   });
+  const filters = counted.mock.calls.map((made) => made.arguments[0]);
+  assert.deepEqual(filters[0].paymentStatus, { $ne: 'payment_failed' }, 'a failed payment is not an order placed');
+  assert.equal(filters[0].status, undefined);
+  assert.deepEqual(filters.find((filter) => filter.status === 'cancelled').paymentStatus, { $ne: 'payment_failed' });
   assert.deepEqual(res.body.reasons.map(([code]) => code), ['no_shows', 'payment_abuse', 'abuse', 'fake_account', 'other']);
 
   assert.equal((await call('/api/admin/users/not-an-id', { token })).status, 404);
@@ -339,11 +343,12 @@ function mockListing(fields = {}) {
   mock.method(Order, 'countDocuments', async () => 1);
   const cancelled = { orders: [] };
   const cancel = mock.method(vendorOrderService, 'cancelForRemovedListing', async () => cancelled.orders);
-  return { token, update, cancel, cancelled, current: () => current, ...quietSideEffects() };
+  const stop = mock.method(paymentService, 'stopUnpaidFor', async () => {});
+  return { token, update, cancel, stop, cancelled, current: () => current, ...quietSideEffects() };
 }
 
 test('removing a listing keeps its status to restore, logs it and tells the vendor why', async () => {
-  const { token, update, actions, sent, cancel, cancelled } = mockListing();
+  const { token, update, actions, sent, cancel, stop, cancelled } = mockListing();
   cancelled.orders = [{ _id: 'o1' }, { _id: 'o2' }];
 
   const res = await call(`/api/admin/listings/${LISTING_ID}/remove`, { method: 'POST', token, body: { reason: 'food_safety' } });
@@ -363,6 +368,7 @@ test('removing a listing keeps its status to restore, logs it and tells the vend
   assert.equal(actions[0].listingTitle, 'Nasi Lemak');
   assert.equal(actions[0].stallName, 'Warung Pak Din');
   assert.equal(actions[0].vendor, undefined);
+  assert.equal(String(stop.mock.calls[0].arguments[0]), String(LISTING_ID), 'its unpaid checkouts are stopped');
   assert.deepEqual(cancel.mock.calls[0].arguments[0].listingId, LISTING_ID);
   assert.equal(cancel.mock.calls[0].arguments[0].note, 'Food safety concern');
   assert.equal(res.body.cancelledOrders, 2);

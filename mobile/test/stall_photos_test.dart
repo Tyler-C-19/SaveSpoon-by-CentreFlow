@@ -473,6 +473,23 @@ void main() {
     expect(find.byType(StallPhotosPage), findsOneWidget);
   });
 
+  testWidgets('the failure strip goes when the page is taken away', (
+    tester,
+  ) async {
+    final server = _Server([]);
+    await _pump(tester, server);
+    await _addPhoto(tester);
+    server.failWith = jsonResponse({'error': 'Nope.'}, 500);
+    await _save(tester);
+    expect(find.byTooltip('Try Again'), findsOneWidget);
+
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.byTooltip('Try Again'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a failed load offers Try Again', (tester) async {
     final server = _Server(['a'])
       ..failWith = jsonResponse({'error': 'Something went wrong.'}, 500);

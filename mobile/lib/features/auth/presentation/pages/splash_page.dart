@@ -18,10 +18,10 @@ class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
   static const Duration displayTime = Duration(milliseconds: 4200);
-  // Later launches play the same sequence faster, without the slogan.
+  // Later launches play the same sequence faster.
   static const Duration shortTime = Duration(milliseconds: 2000);
-  // How long the still logo shows when animations are turned off: on the
-  // first launch, with the slogan to read, and on later ones.
+  // How long the still logo and slogan show when animations are turned off:
+  // on the first launch and on later ones.
   static const Duration stillFirstTime = Duration(milliseconds: 2500);
   static const Duration stillTime = Duration(milliseconds: 800);
   static const Key logoKey = Key('splash-logo');
@@ -51,7 +51,7 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     parent: _controller,
     curve: const Interval(0.18, 0.4, curve: Curves.easeOutBack),
   );
-  late final Animation<double> _taglineIn = CurvedAnimation(
+  late Animation<double> _taglineIn = CurvedAnimation(
     parent: _controller,
     curve: const Interval(0.34, 0.47, curve: Curves.easeOut),
   );
@@ -146,7 +146,14 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
 
   void _start({required bool short}) {
     _short = short;
-    if (short) _controller.duration = SplashPage.shortTime;
+    if (short) {
+      _controller.duration = SplashPage.shortTime;
+      // With the logo rather than after it, to leave time to read it.
+      _taglineIn = CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.18, 0.28, curve: Curves.easeOut),
+      );
+    }
     if (_animationsOff) {
       _controller.value = _decisionPoint;
       _waitThen(short ? SplashPage.stillTime : SplashPage.stillFirstTime);
@@ -247,26 +254,25 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-          if (_short != true)
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) => Transform.translate(
-                offset: Offset(0, logoSize * 0.81),
-                child: Opacity(
-                  opacity: (_taglineIn.value * (1 - _taglineOut.value)).clamp(
-                    0.0,
-                    1.0,
-                  ),
-                  child: child,
+          AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) => Transform.translate(
+              offset: Offset(0, logoSize * 0.81),
+              child: Opacity(
+                opacity: (_taglineIn.value * (1 - _taglineOut.value)).clamp(
+                  0.0,
+                  1.0,
                 ),
-              ),
-              child: Text(
-                SplashPage.slogan,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: AppColors.onBrand),
+                child: child,
               ),
             ),
+            child: Text(
+              SplashPage.slogan,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: AppColors.onBrand),
+            ),
+          ),
         ],
       ),
     );

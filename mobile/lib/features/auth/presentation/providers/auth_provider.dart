@@ -101,13 +101,20 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> replaceToken(String token) => repository.replaceToken(token);
 
+  bool _loggingOut = false;
+
   Future<void> logout() async {
+    _loggingOut = true;
     try {
       await beforeLogout?.call();
     } catch (e) {
       debugPrint('Before logout failed: $e');
     }
-    await _clearAndSignOut();
+    try {
+      await _clearAndSignOut();
+    } finally {
+      _loggingOut = false;
+    }
     try {
       await _google.signOut();
     } catch (e) {
@@ -147,7 +154,8 @@ class AuthProvider extends ChangeNotifier {
       'Your session has ended. Log in again to continue.';
 
   void handleSessionExpired() {
-    if (_status == AuthStatus.unauthenticated) return;
+    // A deleted account's session is refused while it logs out.
+    if (_status == AuthStatus.unauthenticated || _loggingOut) return;
     if (!_suspendedNotice) _signedOutMessage = sessionEndedMessage;
     _clearAndSignOut();
   }

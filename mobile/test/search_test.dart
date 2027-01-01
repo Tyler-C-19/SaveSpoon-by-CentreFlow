@@ -514,6 +514,26 @@ void main() {
     expect(store.saved, ['ayam']);
   });
 
+  testWidgets('the keyboard shows Search on Enter, not a new line', (
+    tester,
+  ) async {
+    final server = _Server(results: [_listing()]);
+    await _pump(tester, server);
+
+    await tester.tap(_box);
+    await tester.pump();
+    final args = tester.testTextInput.setClientArgs!;
+    expect(args['inputType']['name'], 'TextInputType.text');
+    expect(args['inputAction'], 'TextInputAction.search');
+
+    await tester.enterText(_box, 'nasi');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(server.searches.length, 1);
+    expect(tester.widget<TextField>(_box).controller!.text, 'nasi');
+  });
+
   testWidgets('typing alone does not save a recent search', (tester) async {
     final store = _MemoryStore();
     await _pump(tester, _Server(results: [_listing()]), store: store);
@@ -801,6 +821,19 @@ void main() {
 
     expect(server.searches.last.queryParameters['page'], '2');
     expect(find.text('Page two item'), findsOneWidget);
+  });
+
+  testWidgets('line breaks typed or pasted into the box become spaces', (
+    tester,
+  ) async {
+    await _pump(tester, _Server());
+    await tester.enterText(_box, 'halal rice\n\nunder RM6\n');
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(_box).controller!.text,
+      'halal rice under RM6 ',
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
   testWidgets('the box stops at 100 characters and searches the first 50', (

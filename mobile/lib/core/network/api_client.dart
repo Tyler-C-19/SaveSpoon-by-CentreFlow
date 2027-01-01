@@ -49,21 +49,18 @@ class ApiClient {
     this.timeout = ApiConfig.requestTimeout,
     this.slowAfter = ApiConfig.slowAfter,
     this.longWaitAfter = ApiConfig.longWaitAfter,
-    this.idleAfter = ApiConfig.idleAfter,
-    DateTime Function()? clock,
+    this.awakeFor = ApiConfig.awakeFor,
     this.tokenReader,
     this.onUnauthorized,
     this.onSuspended,
-  }) : _client = client ?? http.Client(),
-       _clock = clock ?? DateTime.now;
+  }) : _client = client ?? http.Client();
 
   final http.Client _client;
   final String baseUrl;
   final Duration timeout;
   final Duration slowAfter;
   final Duration longWaitAfter;
-  final Duration idleAfter;
-  final DateTime Function() _clock;
+  final Duration awakeFor;
   final Future<String?> Function()? tokenReader;
 
   final void Function()? onUnauthorized;
@@ -72,27 +69,26 @@ class ApiClient {
   // account was suspended while signed in.
   final void Function(String message)? onSuspended;
 
-  // waking: a request sent while the server may be asleep or starting has
-  // waited longer than slowAfter. slow: any request has waited longer than
-  // longWaitAfter.
+  // The same for every request: waking once one has waited slowAfter, slow
+  // once one has waited longWaitAfter.
   final ValueNotifier<ServerWait> serverWait = ValueNotifier(ServerWait.none);
   int _wakingRequests = 0;
   int _slowRequests = 0;
   bool _closed = false;
-  DateTime? _lastAnswer;
 
   // After a request times out, the error screens explain the outage, so the
   // banner stays hidden until a request sent after that timeout gets a reply.
   // Requests from before it no longer count at all.
   int _round = 0;
-  bool _gaveUp = false;
 
-  // The server may be asleep or starting if nothing has come back from it for
-  // idleAfter, or its host last said it was unavailable.
-  bool get _mayBeAsleep {
-    final last = _lastAnswer;
-    return last == null || _clock().difference(last) >= idleAfter;
+  DateTime? _answeredAt;
+
+  bool get _awake {
+    final answered = _answeredAt;
+    return answered != null && DateTime.now().difference(answered) < awakeFor;
   }
+
+  bool _gaveUp = false;
 
   Future<dynamic> get(String path) => _send(
     (headers) => _client.get(_uri(path), headers: headers),
@@ -167,10 +163,10 @@ class ApiClient {
     if (_closed) return;
     serverWait.value = _gaveUp
         ? ServerWait.none
-        : _wakingRequests > 0
-        ? ServerWait.waking
         : _slowRequests > 0
         ? ServerWait.slow
+        : _wakingRequests > 0
+        ? ServerWait.waking
         : ServerWait.none;
   }
 
@@ -191,13 +187,18 @@ class ApiClient {
       if (token != null) 'Authorization': 'Bearer $token',
     };
 
-    final mayBeAsleep = _mayBeAsleep;
     final round = _round;
-    var counted = false;
-    final waitTimer = Timer(mayBeAsleep ? slowAfter : longWaitAfter, () {
+    var stage = ServerWait.none;
+    final wakingTimer = Timer(slowAfter, () {
+      if (round != _round || stage != ServerWait.none || _awake) return;
+      stage = ServerWait.waking;
+      _updateWait(waking: 1);
+    });
+    final slowTimer = Timer(longWaitAfter, () {
       if (round != _round) return;
-      counted = true;
-      mayBeAsleep ? _updateWait(waking: 1) : _updateWait(slow: 1);
+      final was = stage;
+      stage = ServerWait.slow;
+      _updateWait(waking: was == ServerWait.waking ? -1 : 0, slow: 1);
     });
 
     final http.Response response;
@@ -210,16 +211,20 @@ class ApiClient {
       _slowRequests = 0;
       _updateWait();
       throw const ApiException(ServerMessages.timeout);
-    } on SocketException {
+    } on IOException {
       throw const ApiException(ServerMessages.unreachable);
     } on http.ClientException {
       throw const ApiException(ServerMessages.unreachable);
     } finally {
-      waitTimer.cancel();
-      if (counted) {
-        mayBeAsleep
-            ? _updateWait(waking: -1, round: round)
-            : _updateWait(slow: -1, round: round);
+      wakingTimer.cancel();
+      slowTimer.cancel();
+      switch (stage) {
+        case ServerWait.waking:
+          _updateWait(waking: -1, round: round);
+        case ServerWait.slow:
+          _updateWait(slow: -1, round: round);
+        case ServerWait.none:
+          break;
       }
     }
 
@@ -230,13 +235,12 @@ class ApiClient {
 
     final data = _decode(response.body);
     if (_hostUnavailable(response, data)) {
-      _lastAnswer = null;
       throw ApiException(
         ServerMessages.unavailable,
         statusCode: response.statusCode,
       );
     }
-    _lastAnswer = _clock();
+    _answeredAt = DateTime.now();
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final unreadable =

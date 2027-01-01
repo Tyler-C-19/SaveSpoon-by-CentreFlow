@@ -15,7 +15,7 @@ const payments = require('../src/services/paymentService');
 const notifications = require('../src/services/notificationService');
 const { signToken } = require('../src/services/tokenService');
 const { call } = require('./testServer');
-const { fakeStore, fakeStripe, noStripe } = require('./paymentFakes');
+const { fakeStore, fakeStripe, noStripe, matches } = require('./paymentFakes');
 
 const newId = () => new mongoose.Types.ObjectId();
 const MINUTE = 60 * 1000;
@@ -657,4 +657,125 @@ test("an order still being paid for is left out of My Orders; one never paid sho
   assert.deepEqual(ids(history), [String(failed._id), String(cancelledPaid._id)].sort());
   const cancelled = await orderService.listOrders({ customer, tab: 'cancelled', page: 1, pageSize: 20 });
   assert.deepEqual(ids(cancelled), [String(cancelledPaid._id)]);
+});
+
+// ---- Orders that can't go ahead -----------------------------------------------------------------
+
+test('a payment for an order that can no longer go ahead is refunded, and the vendor is not alerted', async () => {
+  const cases = [
+    { store: (order) => ({ listings: [{ _id: order.listing, status: 'removed', removedReason: 'Food safety concern' }] }), reason: 'listing_removed', note: 'Food safety concern' },
+    { store: (order) => ({ gone: [order.listing] }), reason: 'no_longer_available', note: 'This item is no longer available' },
+    { store: (order) => ({ gone: [order.vendor] }), reason: 'no_longer_available', note: 'This stall is no longer available' },
+    { store: (order) => ({ suspendedStalls: [order.vendor] }), reason: 'no_longer_available', note: 'This stall is no longer available' },
+    { extra: { pickupEnd: new Date(Date.now() - MINUTE) }, store: () => ({}), reason: 'no_longer_available', note: 'Pickup ended before the payment went through' },
+  ];
+  for (const { store, extra, reason, note } of cases) {
+    const stripe = fakeStripe({ status: 'succeeded' });
+    const placed = mock.method(notifications, 'orderPlaced', async () => []);
+    const told = mock.method(notifications, 'saveSpoonCancelled', async () => []);
+    tasks.length = 0;
+    const customer = newId();
+    const [order] = waitingOrders(customer, 1, extra);
+    fakeStore({ orders: [order], ...store(order) });
+
+    assert.deepEqual(await payments.markPaid('pi_test1'), [], note);
+    assert.deepEqual(await payments.markPaid('pi_test1'), [], 'a repeated event changes nothing');
+    await payments.settled();
+    await Promise.all(tasks.map((task) => task()));
+
+    assert.equal(order.status, 'cancelled', note);
+    assert.equal(order.cancelledBy, 'admin');
+    assert.equal(order.cancelReason, reason);
+    assert.equal(order.cancelNote, note);
+    assert.equal(order.paymentStatus, 'refunded');
+    assert.equal(stripe.calls.refunds.length, 1, 'refunded once');
+    assert.equal(placed.mock.callCount(), 0);
+    assert.equal(told.mock.callCount(), 1);
+    assert.equal(told.mock.calls[0].arguments[1], note);
+    assert.equal(new Order(order).validateSync()?.errors.cancelReason, undefined);
+    const status = await payments.paymentStatus({ customer, intentId: 'pi_test1' });
+    assert.equal(status.status, 'payment_failed', 'the app does not say Order Placed');
+  }
+});
+
+test('in a paid cart, only the item that can no longer go ahead is refunded', async () => {
+  const stripe = fakeStripe({ status: 'succeeded' });
+  const customer = newId();
+  const [bad, good] = waitingOrders(customer, 2);
+  const listing = { _id: bad.listing, status: 'removed', removedReason: 'Food safety concern', pickupEnd: bad.pickupEnd, soldCount: 3, quantityAvailable: 0 };
+  fakeStore({ orders: [bad, good], listings: [listing] });
+
+  const paid = await payments.markPaid('pi_test1');
+  await payments.settled();
+
+  assert.deepEqual(paid.map((order) => String(order._id)), [String(good._id)]);
+  assert.equal(good.status, 'pending');
+  assert.equal(bad.status, 'cancelled');
+  assert.equal(listing.quantityAvailable, bad.quantity, 'its stock came back');
+  assert.equal(stripe.calls.refunds.length, 1);
+  assert.equal(stripe.calls.refunds[0].params.amount, Math.round(bad.totalPrice * 100));
+  const status = await payments.paymentStatus({ customer, intentId: 'pi_test1' });
+  assert.equal(status.status, 'paid');
+  assert.deepEqual(status.orders.map((order) => String(order._id)), [String(good._id)]);
+});
+
+test('an order for a stall whose suspension waits for its orders still goes ahead once paid', async () => {
+  fakeStripe({ status: 'succeeded' });
+  const [order] = waitingOrders(newId(), 1);
+  fakeStore({ orders: [order], listings: [{ _id: order.listing, status: 'active', vendorSuspended: true }] });
+
+  assert.equal((await payments.markPaid('pi_test1')).length, 1);
+  assert.equal(order.status, 'pending');
+});
+
+test('removing a listing stops its unpaid checkouts; one paid meanwhile is refunded', async () => {
+  const stripe = fakeStripe();
+  const [open] = waitingOrders(newId(), 1);
+  const [other] = waitingOrders(newId(), 1, { paymentIntentId: 'pi_test2' });
+  fakeStore({ orders: [open, other], listings: [{ _id: open.listing, status: 'removed' }] });
+  await payments.stopUnpaidFor(open.listing);
+  assert.deepEqual(stripe.calls.cancel, ['pi_test1']);
+  assert.equal(open.status, 'cancelled');
+  assert.equal(open.paymentStatus, 'payment_failed');
+  assert.equal(other.status, 'awaiting_payment');
+
+  const paidStripe = fakeStripe({ status: 'succeeded' });
+  const [paid] = waitingOrders(newId(), 1);
+  fakeStore({ orders: [paid], listings: [{ _id: paid.listing, status: 'removed', removedReason: 'Food safety concern' }] });
+  await payments.stopUnpaidFor(paid.listing);
+  await payments.settled();
+  assert.equal(paid.status, 'cancelled');
+  assert.equal(paid.paymentStatus, 'refunded');
+  assert.equal(paidStripe.calls.refunds.length, 1);
+});
+
+test('a card order is held for 15 minutes, or until the first pickup in the checkout ends', () => {
+  const now = new Date('2026-06-01T04:00:00Z');
+  const after = (minutes) => new Date(now.getTime() + minutes * MINUTE);
+
+  assert.deepEqual(payments.paymentFields('card', [after(60), after(90)], now).paymentExpiresAt, after(15));
+  assert.deepEqual(payments.paymentFields('card', [after(60), after(5)], now).paymentExpiresAt, after(5));
+  assert.equal(payments.paymentFields('pay_at_pickup', [after(5)], now).paymentExpiresAt, undefined);
+});
+
+test('an order still being paid for counts as active, so its listing, stall and account cannot change under it', () => {
+  const { activeOrderFilter } = require('../src/services/accountService');
+  const [order] = waitingOrders(newId(), 1);
+  assert.equal(matches(order, activeOrderFilter({ listing: order.listing })), true);
+  assert.equal(matches({ ...order, status: 'cancelled' }, activeOrderFilter({ listing: order.listing })), false);
+});
+
+test('stock held by an unpaid checkout goes to the finished round when the listing was relisted meanwhile', async () => {
+  fakeStripe();
+  const customer = newId();
+  const [order] = waitingOrders(customer, 1);
+  const relisted = { _id: order.listing, status: 'active', pickupEnd: hoursFromNow(48), soldCount: 0, quantityAvailable: 9 };
+  const record = { listing: order.listing, pickupEnd: order.pickupEnd, sold: 5, leftover: 0 };
+  fakeStore({ orders: [order], listings: [relisted], records: [record] });
+
+  await payments.cancelPayment({ customer, intentId: 'pi_test1' });
+
+  assert.equal(relisted.quantityAvailable, 9);
+  assert.equal(record.sold, 5 - order.quantity);
+  assert.equal(record.leftover, order.quantity);
 });

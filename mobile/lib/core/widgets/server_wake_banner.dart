@@ -7,8 +7,9 @@ import '../utils/large_text.dart';
 import 'first_line_icon.dart';
 
 // Slides down over the top of every page, under its header, while the server
-// is starting up or slow to answer; the page underneath stays put.
-class ServerWakeBanner extends StatelessWidget {
+// is starting up or slow to answer; the page underneath stays put. A swipe
+// hides it until that wait is over, so it shows again on the next one.
+class ServerWakeBanner extends StatefulWidget {
   const ServerWakeBanner({
     super.key,
     required this.serverWait,
@@ -25,49 +26,105 @@ class ServerWakeBanner extends StatelessWidget {
   final Widget child;
 
   @override
+  State<ServerWakeBanner> createState() => _ServerWakeBannerState();
+}
+
+class _ServerWakeBannerState extends State<ServerWakeBanner> {
+  bool _dismissed = false;
+  int _waits = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.serverWait.addListener(_waitChanged);
+  }
+
+  @override
+  void didUpdateWidget(ServerWakeBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.serverWait != widget.serverWait) {
+      oldWidget.serverWait.removeListener(_waitChanged);
+      widget.serverWait.addListener(_waitChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.serverWait.removeListener(_waitChanged);
+    super.dispose();
+  }
+
+  void _waitChanged() {
+    if (widget.serverWait.value == ServerWait.none && _dismissed) {
+      setState(() {
+        _dismissed = false;
+        _waits++;
+      });
+    }
+  }
+
+  void _dismiss() => setState(() => _dismissed = true);
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        child,
+        widget.child,
         Positioned(
           top: MediaQuery.paddingOf(context).top + kToolbarHeight,
           left: 0,
           right: 0,
-          child: ValueListenableBuilder<ServerWait>(
-            valueListenable: serverWait,
-            builder: (context, wait, _) => Material(
-              type: MaterialType.transparency,
-              child: AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 300),
-                switchInCurve: Curves.easeInOutCubic,
-                switchOutCurve: Curves.easeInOutCubic,
-                transitionBuilder: (child, animation) => SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, -0.25),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: FadeTransition(opacity: animation, child: child),
+          child: _dismissed
+              ? const SizedBox(width: double.infinity)
+              : Dismissible(
+                  key: ValueKey(_waits),
+                  onDismissed: (_) => _dismiss(),
+                  child: _waitBanner(context),
                 ),
-                child: switch (wait) {
-                  ServerWait.none => const SizedBox(width: double.infinity),
-                  ServerWait.waking => const _Banner(wakingMessage),
-                  ServerWait.slow => const _Banner(slowMessage),
-                },
-              ),
-            ),
-          ),
         ),
       ],
     );
   }
+
+  Widget _waitBanner(BuildContext context) =>
+      ValueListenableBuilder<ServerWait>(
+        valueListenable: widget.serverWait,
+        builder: (context, wait, _) => Material(
+          type: MaterialType.transparency,
+          child: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            switchInCurve: Curves.easeInOutCubic,
+            switchOutCurve: Curves.easeInOutCubic,
+            transitionBuilder: (child, animation) => SlideTransition(
+              position: Tween(
+                begin: const Offset(0, -0.25),
+                end: Offset.zero,
+              ).animate(animation),
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+            child: switch (wait) {
+              ServerWait.none => const SizedBox(width: double.infinity),
+              ServerWait.waking => _Banner(
+                ServerWakeBanner.wakingMessage,
+                onDismiss: _dismiss,
+              ),
+              ServerWait.slow => _Banner(
+                ServerWakeBanner.slowMessage,
+                onDismiss: _dismiss,
+              ),
+            },
+          ),
+        ),
+      );
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner(this.message);
+  const _Banner(this.message, {required this.onDismiss});
 
   final String message;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +140,7 @@ class _Banner extends StatelessWidget {
       ),
       child: Semantics(
         liveRegion: true,
+        onDismiss: onDismiss,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: AppColors.primaryPale,

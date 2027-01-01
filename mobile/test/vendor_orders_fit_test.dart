@@ -295,4 +295,25 @@ void main() {
       'Quantity: 99 · RM\u00A0128,650.50',
     );
   });
+
+  test('pickup windows a few seconds apart count as one', () {
+    final end = DateTime.now().add(const Duration(hours: 2));
+    final group = OrderGroup.fromJson(
+      groupJson([
+        vendorOrderJson(id: 'o1', pickupEnd: end),
+        vendorOrderJson(
+          id: 'o2',
+          pickupEnd: end.add(const Duration(seconds: 2)),
+        ),
+      ]),
+    );
+    expect(group.sharesPickup, isTrue);
+    final later = OrderGroup.fromJson(
+      groupJson([
+        vendorOrderJson(id: 'o1', pickupEnd: end),
+        vendorOrderJson(id: 'o2', pickupEnd: end.add(const Duration(hours: 1))),
+      ]),
+    );
+    expect(later.sharesPickup, isFalse);
+  });
 }

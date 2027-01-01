@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../utils/large_text.dart';
+import '../utils/phone_input.dart';
 import 'field_label.dart';
 
 class AppTextField extends StatefulWidget {
@@ -119,6 +120,7 @@ class _AppTextFieldState extends State<AppTextField> {
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       validator: widget.validator,
       keyboardType: widget.keyboardType,
+      inputFormatters: PhoneInput.forType(widget.keyboardType),
       obscureText: widget.isPassword && _obscured,
       autofillHints: widget.autofillHints,
       textInputAction: widget.textInputAction,

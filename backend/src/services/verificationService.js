@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const Vendor = require('../models/Vendor');
 const Listing = require('../models/Listing');
@@ -7,6 +8,7 @@ const { VERIFICATION_REASONS, MAX_REASON_NOTE, EDITABLE_REASONS } = require('../
 const { activeListingFilter } = require('./accountService');
 
 const HISTORY_LIMIT = 50;
+const DETAILS_CHANGED = "The vendor changed this stall's details. Cancel, check the new details, then try again.";
 const FILTERS = ['all', 'waiting', 'verified', 'rejected'];
 
 // What each admin action may change. Verifying again, or rejecting twice, changes nothing.
@@ -19,6 +21,17 @@ const ACTIONS = {
 // A vendor saved before seller verification has no status, which counts as waiting.
 const statusOf = (vendor) => vendor?.verificationStatus || 'waiting';
 const statusQuery = (statuses) => ({ $in: statuses.flatMap((status) => (status === 'waiting' ? ['waiting', null] : [status])) });
+
+// The details an admin checks before deciding (see CHECKED_FIELDS), as a database filter.
+const checkedDetails = (vendor) => ({
+  stallName: vendor.stallName,
+  phone: vendor.phone ?? null,
+  address: vendor.address ?? null,
+  'location.coordinates': [...(vendor.location?.coordinates ?? [])],
+});
+
+// Changes only when one of those details does, so a decision can say which details it was made on.
+const detailsVersionOf = (vendor) => crypto.createHash('sha256').update(JSON.stringify(checkedDetails(vendor))).digest('hex').slice(0, 16);
 
 const isFilter = (value) => FILTERS.includes(value);
 
@@ -60,6 +73,7 @@ function rowOf(vendor, { onSale, orders }) {
   const [lng, lat] = vendor.location?.coordinates ?? [];
   return {
     id: String(vendor._id),
+    detailsVersion: detailsVersionOf(vendor),
     stallName: vendor.stallName,
     ownerName: vendor.user?.name ?? null,
     email: vendor.user?.email ?? null,
@@ -159,8 +173,9 @@ async function vendorsVersion() {
 }
 
 // Applies one admin decision. Only a vendor in an allowed status changes, so two taps
-// (or two admins) at once record one change.
-async function decide({ id, action, admin, reasonCode, note, now = new Date() }) {
+// (or two admins) at once record one change. With `detailsVersion`, the stall must also still have
+// the details the admin checked; older dashboard tabs don't send it.
+async function decide({ id, action, admin, reasonCode, note, detailsVersion, now = new Date() }) {
   const rule = ACTIONS[action];
   if (!mongoose.isValidObjectId(id)) return { status: 404 };
   if (rule.needsReason) {
@@ -173,8 +188,10 @@ async function decide({ id, action, admin, reasonCode, note, now = new Date() })
     ? { $set: { verificationStatus: rule.to, verificationReasonCode: reasonCode, verificationReason: reason, verificationChangedAt: now, verificationChangedBy: admin._id } }
     : { $set: { verificationStatus: rule.to, verificationChangedAt: now, verificationChangedBy: admin._id }, $unset: { verificationReasonCode: 1, verificationReason: 1 } };
 
-  const before = await Vendor.findOneAndUpdate(
-    { _id: id, verificationStatus: statusQuery(rule.from) },
+  const checked = detailsVersion == null ? null : await Vendor.findById(id);
+  const outdated = Boolean(checked) && detailsVersionOf(checked) !== detailsVersion;
+  const before = outdated ? null : await Vendor.findOneAndUpdate(
+    { _id: id, verificationStatus: statusQuery(rule.from), ...(checked ? checkedDetails(checked) : {}) },
     update,
     { returnDocument: 'before' }
   );
@@ -184,7 +201,7 @@ async function decide({ id, action, admin, reasonCode, note, now = new Date() })
     if (!current) return { status: 404 };
     const status = statusOf(current);
     if (status === rule.to) return { status: 200, changed: false, vendor: current };
-    return { status: 409, error: rule.blocked[status] };
+    return { status: 409, error: rule.blocked?.[status] ?? DETAILS_CHANGED };
   }
 
   const entry = await AdminAction.create({

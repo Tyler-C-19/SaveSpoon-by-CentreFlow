@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -163,19 +164,110 @@ Page<void> _fadeInPage(GoRouterState state, Widget child) =>
       child: child,
     );
 
-// Home after the splash: it fades in over the splash itself, which stays
+// After the splash, Home fades in over the splash itself, which stays
 // underneath until it has, so no blank frame shows between them.
-Page<void> _shellPage(BuildContext context, GoRouterState state, Widget child) {
-  if (state.extra != AppRoutes.splash) return _fadeInPage(state, child);
-  return CustomTransitionPage<void>(
-    key: state.pageKey,
-    transitionDuration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 300),
-    transitionsBuilder: (context, animation, secondary, child) =>
-        FadeTransition(opacity: animation, child: child),
-    child: child,
-  );
+Page<void> _shellPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) => _ShellPage(
+  key: state.pageKey,
+  afterSplash: state.extra == AppRoutes.splash,
+  animated: !MediaQuery.disableAnimationsOf(context),
+  child: child,
+);
+
+class _ShellPage extends Page<void> {
+  const _ShellPage({
+    required super.key,
+    required this.afterSplash,
+    required this.animated,
+    required this.child,
+  });
+
+  final bool afterSplash;
+  final bool animated;
+  final Widget child;
+
+  @override
+  Route<void> createRoute(BuildContext context) => _ShellRoute(this);
+}
+
+class _ShellRoute extends PageRoute<void> {
+  _ShellRoute(_ShellPage page)
+    : _afterSplash = page.afterSplash,
+      transitionDuration = !page.afterSplash
+          ? const Duration(milliseconds: 300)
+          : page.animated
+          ? const Duration(milliseconds: 450)
+          : Duration.zero,
+      super(settings: page);
+
+  final bool _afterSplash;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  AnimationController createAnimationController() => _afterSplash
+      ? AnimationController(
+          duration: transitionDuration,
+          vsync: const _SteadyTickers(),
+        )
+      : super.createAnimationController();
+
+  // The settings always hold the newest page.
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => (settings as _ShellPage).child;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => _afterSplash
+      ? FadeTransition(
+          opacity: animation.drive(CurveTween(curve: Curves.easeInOut)),
+          child: child,
+        )
+      : ColoredBox(
+          color: AppColors.page,
+          child: FadeTransition(opacity: animation, child: child),
+        );
+}
+
+// Moves on by two frames at most each time, so the slow frame that builds Home
+// delays the fade rather than skipping it.
+class _SteadyTickers implements TickerProvider {
+  const _SteadyTickers();
+
+  static const Duration _longestStep = Duration(milliseconds: 32);
+
+  @override
+  Ticker createTicker(TickerCallback onTick) {
+    var last = Duration.zero;
+    var shown = Duration.zero;
+    return Ticker((elapsed) {
+      final step = elapsed - last;
+      last = elapsed;
+      shown += step > _longestStep ? _longestStep : step;
+      onTick(shown);
+    });
+  }
 }
 
 Page<T> _slideInPage<T>(GoRouterState state, Widget child) =>

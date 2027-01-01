@@ -44,6 +44,49 @@ void main() {
     expect(find.byKey(ServerWakeBanner.bannerKey), findsNothing);
   });
 
+  testWidgets('a swipe hides the banner until that wait is over', (
+    tester,
+  ) async {
+    final wait = ValueNotifier(ServerWait.waking);
+    addTearDown(wait.dispose);
+    await tester.pumpWidget(bannerOver(wait));
+    await tester.pumpAndSettle();
+
+    await tester.fling(
+      find.byKey(ServerWakeBanner.bannerKey),
+      const Offset(-500, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(ServerWakeBanner.bannerKey), findsNothing);
+    expect(find.text('Page content'), findsOneWidget);
+
+    wait.value = ServerWait.slow;
+    await tester.pumpAndSettle();
+    expect(find.byKey(ServerWakeBanner.bannerKey), findsNothing);
+
+    wait.value = ServerWait.none;
+    await tester.pumpAndSettle();
+    wait.value = ServerWait.waking;
+    await tester.pumpAndSettle();
+    expect(find.text(ServerWakeBanner.wakingMessage), findsOneWidget);
+  });
+
+  testWidgets('a screen reader can dismiss the banner too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final wait = ValueNotifier(ServerWait.slow);
+    addTearDown(wait.dispose);
+    await tester.pumpWidget(bannerOver(wait));
+    await tester.pumpAndSettle();
+
+    tester.semantics.dismiss(
+      find.semantics.byLabel(ServerWakeBanner.slowMessage),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(ServerWakeBanner.bannerKey), findsNothing);
+    semantics.dispose();
+  });
+
   testWidgets('sits under the header, which stays in view', (tester) async {
     tester.view.padding = const FakeViewPadding(top: 48);
     addTearDown(tester.view.reset);

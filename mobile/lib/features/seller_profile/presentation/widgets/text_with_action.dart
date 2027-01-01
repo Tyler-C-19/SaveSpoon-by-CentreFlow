@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/large_text.dart';
+import '../../../../core/widgets/plain_words_tap.dart';
 
 // A small green button such as Directions or Call.
 class ActionPill extends StatelessWidget {
@@ -66,6 +67,26 @@ class ActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = this.icon;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(
+              icon,
+              size: LargeText.icon(context, _iconSize),
+              color: AppColors.primaryOnTint,
+            ),
+            SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
+          ],
+          Flexible(child: Text(label, style: _labelStyle(context))),
+        ],
+      ),
+    );
     // The pill keeps its small look; the area around it that takes a tap is
     // at least 48 dp tall.
     return Semantics(
@@ -82,30 +103,13 @@ class ActionPill extends StatelessWidget {
             child: Material(
               color: filled ? AppColors.primarySoft : Colors.transparent,
               borderRadius: BorderRadius.circular(AppRadius.lg),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(
-                          icon,
-                          size: LargeText.icon(context, _iconSize),
-                          color: AppColors.primaryOnTint,
-                        ),
-                        SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
-                      ],
-                      Flexible(child: Text(label, style: _labelStyle(context))),
-                    ],
-                  ),
-                ),
-              ),
+              child: filled
+                  ? InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      onTap: onTap,
+                      child: content,
+                    )
+                  : PlainWordsTap(onTap: onTap, child: content),
             ),
           ),
         ),
@@ -125,6 +129,7 @@ class TextWithAction extends StatelessWidget {
     this.action,
     this.onTextTap,
     this.padLink = true,
+    this.textLightened = false,
     this.maxLines,
   });
 
@@ -136,6 +141,8 @@ class TextWithAction extends StatelessWidget {
   final VoidCallback? onTextTap;
   // False when a larger tap area around this already reaches 48 dp.
   final bool padLink;
+  // Shows the text pressed while a larger tap area around this is.
+  final bool textLightened;
   // Longer text ends in an ellipsis.
   final int? maxLines;
 
@@ -152,10 +159,10 @@ class TextWithAction extends StatelessWidget {
     );
     final label = onTextTap == null
         ? words(style)
-        : InkWell(
+        : PlainWordsTap(
             key: const ValueKey('text-with-action-link'),
-            borderRadius: BorderRadius.circular(AppRadius.md),
             onTap: onTextTap,
+            lightened: textLightened,
             // At least 48 dp tall, so the link is easy to tap.
             child: ConstrainedBox(
               constraints: BoxConstraints(

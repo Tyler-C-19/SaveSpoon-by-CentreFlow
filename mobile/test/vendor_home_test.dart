@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import 'package:savespoon/core/network/api_client.dart';
 import 'package:savespoon/core/theme/app_theme.dart';
 import 'package:savespoon/features/auth/data/auth_repository.dart';
+import 'package:savespoon/features/auth/domain/auth_user.dart';
 import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/home/presentation/pages/home_page.dart';
 import 'package:savespoon/features/home/presentation/pages/vendor_home_page.dart';
@@ -576,6 +577,108 @@ void main() {
       expect(find.text("Couldn't load your sales"), findsOneWidget);
       expect(find.text('Warung Pak Din'), findsOneWidget);
       expect(find.byKey(const ValueKey('vendor-home-rating')), findsNothing);
+    });
+
+    testWidgets('a failed load never shows another account\'s stall name', (
+      tester,
+    ) async {
+      final server = _Server();
+      final api = ApiClient(client: MockClient(server.handle));
+      final auth = AuthProvider()
+        ..attach(
+          AuthRepository(api: api, storage: FakeTokenStorage()),
+          FakeGoogleAuth(),
+        );
+      final listings = ListingRepository(api);
+      Future<void> open(String id) async {
+        await auth.updateUser(
+          AuthUser(
+            id: id,
+            name: 'Aisyah',
+            email: '$id@example.com',
+            role: 'vendor',
+            hasVendorProfile: true,
+          ),
+        );
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthProvider>.value(value: auth),
+              Provider<ListingRepository>.value(value: listings),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              home: Scaffold(body: VendorHomePage(key: UniqueKey())),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open('u1');
+      expect(find.text('Warung Pak Din'), findsOneWidget);
+
+      server.sales['today'] = 500;
+      await open('u1');
+      expect(find.text("Couldn't load your sales"), findsOneWidget);
+      expect(find.text('Warung Pak Din'), findsOneWidget);
+
+      await open('u2');
+      expect(find.text("Couldn't load your sales"), findsOneWidget);
+      expect(find.text('Warung Pak Din'), findsNothing);
+    });
+
+    testWidgets('an ended session closes Sales History instead of offering '
+        'Try Again', (tester) async {
+      tester.view.physicalSize = const Size(411, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _Server(sales: {'today': 401});
+      final storage = FakeTokenStorage(
+        token: 'saved',
+        userJson: jsonEncode({
+          '_id': 'u1',
+          'name': server.name,
+          'email': 'vendor@example.com',
+          'role': 'vendor',
+          'hasVendorProfile': true,
+        }),
+      );
+      final auth = AuthProvider();
+      final api = ApiClient(
+        client: MockClient(server.handle),
+        tokenReader: storage.readToken,
+        onUnauthorized: auth.handleSessionExpired,
+      );
+      auth.attach(AuthRepository(api: api, storage: storage), FakeGoogleAuth());
+      await auth.restoreSession();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            Provider<ListingRepository>.value(value: ListingRepository(api)),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SalesHistoryPage(),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SalesHistoryPage), findsNothing);
+      expect(find.text('Try Again'), findsNothing);
     });
 
     testWidgets('pulling down refreshes the figures', (tester) async {

@@ -119,6 +119,9 @@ export function cancellationRows(cancellations) {
     .map(([key, label]) => ({ key, label, count: cancellations.customerByReason[key] ?? 0 }))
     .filter((row) => row.key !== 'not_given' || row.count > 0)
   rows.push({ key: 'vendor', label: 'Cancelled by Vendor', count: cancellations.byVendor })
+  if (cancellations.bySaveSpoon > 0) {
+    rows.push({ key: 'savespoon', label: 'Cancelled by SaveSpoon', count: cancellations.bySaveSpoon })
+  }
   return rows.sort((a, b) => b.count - a.count)
 }
 

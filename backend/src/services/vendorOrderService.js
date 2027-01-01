@@ -5,7 +5,7 @@ const User = require('../models/User');
 const SalesRecord = require('../models/SalesRecord');
 const notifications = require('./notificationService');
 const payments = require('./paymentService');
-const { roundMoney, PICKUP_ENDED } = require('./orderService');
+const { roundMoney, ordersTotal, PICKUP_ENDED } = require('./orderService');
 
 const { HIDDEN_FROM_VENDOR } = Order;
 
@@ -100,7 +100,7 @@ function groupView(key, orders, names, now) {
   return {
     key,
     customerName: names.get(String(first.customer)) ?? 'Customer',
-    totalPrice: roundMoney(orders.reduce((sum, order) => sum + order.totalPrice, 0)),
+    totalPrice: ordersTotal(orders),
     orders: orders.map((order) => publicOrder(order, now)),
   };
 }
@@ -241,6 +241,11 @@ function closedProblem(order, now = new Date()) {
   return null;
 }
 
+// The stall may be signed in on more than one phone: its other open pages reload too.
+function tellStallPhones(vendorId) {
+  notifications.inBackground(() => notifications.stallOrdersChanged([vendorId]));
+}
+
 function confirmOne(vendorId, orderId, now) {
   return Order.findOneAndUpdate(
     { _id: orderId, vendor: vendorId, status: 'pending', pickupEnd: { $gt: now } },
@@ -255,7 +260,10 @@ async function confirmEach(vendorId, orders, now) {
     const done = await confirmOne(vendorId, order._id, now);
     if (done) confirmed.push(done);
   }
-  if (confirmed.length) notifications.inBackground(() => notifications.orderConfirmed(confirmed));
+  if (confirmed.length) {
+    notifications.inBackground(() => notifications.orderConfirmed(confirmed));
+    tellStallPhones(vendorId);
+  }
   return confirmed;
 }
 
@@ -326,7 +334,10 @@ async function collectOrder({ vendorId, orderId, wholeGroup = false, now = new D
     const latest = (await findVendorOrder(vendorId, order._id)) ?? order;
     if (latest.status === 'cancelled') return { problem: closedProblem(latest, now) };
   }
-  if (collected.length) notifications.inBackground(() => notifications.pickupVerified(collected));
+  if (collected.length) {
+    notifications.inBackground(() => notifications.pickupVerified(collected));
+    tellStallPhones(vendorId);
+  }
   return { collected: collected.map((item) => publicOrder(item, now)) };
 }
 
@@ -388,6 +399,7 @@ async function cancelForVendor({
     return { problem: closedProblem(latest, now) ?? ORDER_NOT_FOUND };
   }
   notifications.inBackground(() => notifications.vendorCancelled(cancelled));
+  tellStallPhones(vendorId);
   return { cancelled: cancelled.map((item) => publicOrder(item, now)) };
 }
 
@@ -428,7 +440,10 @@ async function cancelAllToday({ vendorId, listingId = null, reason, now = new Da
     const done = await vendorCancelOne(vendorId, order._id, reason, now);
     if (done) cancelled.push(done);
   }
-  if (cancelled.length) notifications.inBackground(() => notifications.vendorCancelled(cancelled));
+  if (cancelled.length) {
+    notifications.inBackground(() => notifications.vendorCancelled(cancelled));
+    tellStallPhones(vendorId);
+  }
   return { cancelled: cancelled.map((item) => publicOrder(item, now)) };
 }
 

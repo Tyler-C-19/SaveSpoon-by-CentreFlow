@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/close_after_save.dart';
 import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
@@ -157,7 +158,7 @@ class _EditPicturePageState extends State<EditPicturePage> {
           onError: (_, _) {},
         ).timeout(const Duration(seconds: 10), onTimeout: () {});
       }
-      if (mounted) Navigator.of(context).pop(saved);
+      if (mounted) closeAfterSave(context, saved);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -178,7 +179,7 @@ class _EditPicturePageState extends State<EditPicturePage> {
       );
       if (!discard) return;
     }
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeAfterSave<UserProfile>(context);
   }
 
   @override

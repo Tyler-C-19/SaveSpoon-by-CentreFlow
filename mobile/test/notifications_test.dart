@@ -22,6 +22,7 @@ import 'package:savespoon/features/notifications/presentation/widgets/notificati
 import 'package:savespoon/features/notifications/presentation/widgets/account_notice_sheet.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
+import 'package:savespoon/features/orders/domain/order_bundle.dart';
 
 import 'helpers.dart';
 
@@ -100,7 +101,9 @@ class _Server {
     'favourites': true,
   };
   List<Map<String, dynamic>> orders = [];
+  List<Map<String, dynamic>> history = [];
   bool failPrefs = false;
+  bool failDevices = false;
   List<Map<String, dynamic>> inbox = [];
   int unread = 0;
 
@@ -122,11 +125,18 @@ class _Server {
       }
       return jsonResponse({'prefs': prefs});
     }
+    if (path == '/api/notifications/devices' && failDevices) {
+      return jsonResponse({'error': 'Server is down'}, 500);
+    }
     if (path == '/api/notifications') {
       return jsonResponse({'notifications': inbox, 'unreadCount': unread});
     }
     if (path == '/api/orders') {
-      return jsonResponse({'orders': orders, 'hasMore': false});
+      final past = request.url.queryParameters['tab'] == 'history';
+      return jsonResponse({
+        'orders': past ? history : orders,
+        'hasMore': false,
+      });
     }
     return jsonResponse({'ok': true});
   }
@@ -137,6 +147,8 @@ Map<String, dynamic> _order({
   String status = 'pending',
   required DateTime start,
   DateTime? created,
+  DateTime? collected,
+  int? rating,
 }) => {
   '_id': id,
   'itemName': 'Nasi Lemak',
@@ -147,6 +159,8 @@ Map<String, dynamic> _order({
   'pickupEnd': start.add(const Duration(hours: 1)).toUtc().toIso8601String(),
   'status': status,
   'createdAt': ?created?.toUtc().toIso8601String(),
+  'rateUntil': ?collected?.add(ratingWindow).toUtc().toIso8601String(),
+  'rating': ?rating,
 };
 
 Order _parsed(Map<String, dynamic> json) => Order.fromJson(json);
@@ -255,6 +269,71 @@ void main() {
       expect(reminderIdFor('abc'), reminderIdFor('abc'));
       expect(reminderIdFor('abc'), isNot(reminderIdFor('abd')));
       expect(reminderIdFor('65f0a1b2c3d4e5f6a7b8c9d0'), greaterThan(0));
+    });
+  });
+
+  group('rating reminders', () {
+    Map<String, dynamic> collected(
+      DateTime at, {
+      String id = 'o1',
+      int? rating,
+    }) => _order(
+      id: id,
+      status: 'completed',
+      start: at,
+      collected: at,
+      rating: rating,
+    );
+    List<PickupReminder> plan(List<Map<String, dynamic>> orders) =>
+        planRatingReminders([
+          for (final order in orders) OrderBundle.single(_parsed(order)),
+        ], now);
+
+    test('a collected order is asked about an hour later', () {
+      final reminder = plan([collected(now)]).single;
+      expect(reminder.at, now.add(const Duration(hours: 1)));
+      expect(reminder.title, 'How was Warung Pak Din?');
+      expect(reminder.body, 'Tap to rate your order.');
+      expect(reminder.orderId, 'o1');
+    });
+
+    test('none once rated, when the hour has passed, or if not collected', () {
+      expect(
+        plan([
+          collected(now, rating: 4),
+          collected(now.subtract(const Duration(hours: 1)), id: 'o2'),
+          _order(id: 'o3', status: 'cancelled', start: now),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('one for a stall, and one for a visit with several items', () {
+      final later = now.add(const Duration(minutes: 5));
+      expect(plan([collected(later, id: 'o2'), collected(now)]), [
+        isA<PickupReminder>().having((item) => item.orderId, 'order', 'o1'),
+      ]);
+      final visit = OrderBundle.fromJson({
+        'key': 'k1',
+        'stallName': 'Warung Pak Din',
+        'checkoutId': 'c1',
+        'totalPrice': 18,
+        'orders': [collected(later), collected(now, id: 'o2')],
+      });
+      expect(
+        planRatingReminders([visit], now).single.at,
+        now.add(const Duration(hours: 1)),
+      );
+    });
+
+    test('one due at night waits for the morning', () {
+      DateTime when(int hour, [int minute = 0]) =>
+          ratingReminderTime(DateTime(2026, 11, 20, hour, minute));
+      expect(when(20, 59), DateTime(2026, 11, 20, 21, 59));
+      expect(when(21), DateTime(2026, 11, 21, 10));
+      expect(when(23, 30), DateTime(2026, 11, 21, 10));
+      expect(when(5, 59), DateTime(2026, 11, 20, 10));
+      expect(when(6), DateTime(2026, 11, 20, 7));
     });
   });
 
@@ -392,6 +471,58 @@ void main() {
       expect(jsonDecode(register.single.body), {'token': 'phone-token'});
       expect(setup.controller.unreadCount, 3);
       expect(setup.push.scheduled, hasLength(2));
+      setup.controller.dispose();
+    });
+
+    testWidgets('a phone that failed to register tries again when the app '
+        'comes back', (tester) async {
+      final setup = _controller(now: now);
+      setup.server.failDevices = true;
+      Iterable<http.Request> registers() =>
+          setup.server.called('PUT', '/api/notifications/devices');
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('vendor');
+        await _settle();
+        expect(registers(), hasLength(1));
+
+        setup.server.failDevices = false;
+        setup.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await _settle();
+        expect(registers(), hasLength(2));
+
+        // Registered now, so coming back again sends nothing.
+        setup.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await _settle();
+        expect(registers(), hasLength(2));
+      });
+      setup.controller.dispose();
+    });
+
+    testWidgets('an order collected while the app is open is asked about, '
+        'until it is rated', (tester) async {
+      final setup = _controller(now: now);
+      Map<String, dynamic> order([int? rating]) => _order(
+        start: now,
+        status: 'completed',
+        collected: now,
+        rating: rating,
+      );
+      await tester.runAsync(() async {
+        await setup.controller.signedIn('customer');
+        await _settle();
+        expect(setup.push.scheduled, isEmpty);
+
+        setup.server.history = [order()];
+        setup.push.receivedController.add(
+          const PushMessage(data: {'type': 'orders_changed'}),
+        );
+        await _settle();
+        expect(setup.push.scheduled!.single.title, 'How was Warung Pak Din?');
+
+        setup.server.history = [order(5)];
+        await setup.controller.syncReminders();
+        expect(setup.push.scheduled, isEmpty);
+      });
       setup.controller.dispose();
     });
 

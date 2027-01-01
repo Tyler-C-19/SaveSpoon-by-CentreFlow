@@ -1,7 +1,7 @@
 // These tests replace database and email calls with mocks and never connect to the shared database.
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
 const { query, call } = require('./testServer');
@@ -25,6 +25,10 @@ function makeUser(role = 'customer', extra = {}) {
 // Signs in as the user; findById returns the same document every time.
 function signedInAs(user) {
   mock.method(User, 'findById', () => query(user));
+  mock.method(User, 'findOneAndUpdate', async () => {
+    user.otpAttempts = (user.otpAttempts ?? 0) + 1;
+    return user;
+  });
   mock.method(User, 'exists', async ({ passwordHash, email }) => {
     if (passwordHash) return user.passwordHash ? { _id: user._id } : null;
     if (email) return email === 'taken@example.com' ? { _id: 'other' } : null;

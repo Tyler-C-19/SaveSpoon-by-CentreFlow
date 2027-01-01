@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../orders/domain/order.dart';
+import '../../orders/domain/order_bundle.dart';
 
 // The same lead time the server uses to add reminders to the inbox.
 const Duration reminderLead = Duration(minutes: 30);
+
+// How long after collecting the rating is asked for.
+const Duration ratingDelay = Duration(hours: 1);
+// The same window the server gives for rating.
+const Duration ratingWindow = Duration(days: 3);
+// A rating reminder due at night waits for the morning.
+const int _nightFrom = 22;
+const int _nightUntil = 7;
+const int _morning = 10;
 
 class PickupReminder {
   const PickupReminder({
@@ -95,4 +105,48 @@ List<PickupReminder> planReminders(Iterable<Order> orders, DateTime now) {
     }
   }
   return reminders;
+}
+
+DateTime ratingReminderTime(DateTime collected) {
+  final at = collected.toLocal().add(ratingDelay);
+  if (at.hour >= _nightFrom) {
+    return DateTime(at.year, at.month, at.day + 1, _morning);
+  }
+  if (at.hour < _nightUntil) {
+    return DateTime(at.year, at.month, at.day, _morning);
+  }
+  return at;
+}
+
+// One reminder for each collected visit not rated yet, and only one for a
+// stall when several are due.
+List<PickupReminder> planRatingReminders(
+  Iterable<OrderBundle> bundles,
+  DateTime now,
+) {
+  final byStall = <String, PickupReminder>{};
+  for (final bundle in bundles) {
+    final order = bundle.rateOrder;
+    if (order == null || bundle.rating != null) continue;
+    DateTime? firstUntil;
+    for (final item in bundle.orders) {
+      final until = item.rateUntil;
+      if (item.status != 'completed' || until == null) continue;
+      if (firstUntil == null || until.isBefore(firstUntil)) firstUntil = until;
+    }
+    if (firstUntil == null) continue;
+    final at = ratingReminderTime(firstUntil.subtract(ratingWindow));
+    final planned = byStall[bundle.stallName];
+    if (!at.isAfter(now) || (planned != null && !at.isBefore(planned.at))) {
+      continue;
+    }
+    byStall[bundle.stallName] = PickupReminder(
+      id: reminderIdFor('${order.id}:rate'),
+      orderId: order.id,
+      at: at,
+      title: 'How was ${bundle.stallName}?',
+      body: 'Tap to rate your order.',
+    );
+  }
+  return byStall.values.toList();
 }

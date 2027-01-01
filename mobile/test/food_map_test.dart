@@ -285,6 +285,25 @@ Future<UserLocationProvider> _pumpSearch(
 
 void main() {
   group('Food Map page', () {
+    testWidgets('the map buttons step aside while the keyboard is open', (
+      tester,
+    ) async {
+      await _pumpMap(
+        tester,
+        _Server(),
+        FakePositionSource(),
+        width: 360,
+        height: 780,
+      );
+      expect(_key('zoom-in'), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 390);
+      await tester.pumpAndSettle();
+      expect(_key('zoom-in'), findsNothing);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(_key('zoom-in'), findsOneWidget);
+    });
+
     testWidgets(
       'never asks itself, shows one marker per stall and fits them at once',
       (tester) async {

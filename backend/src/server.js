@@ -20,7 +20,10 @@ mongoose
   .connect(process.env.MONGODB_URI)
   .then(() => {
     console.log('MongoDB connected');
-    app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+    const server = app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+    // Keeps quiet connections open for longer, so one does not close just as a request arrives on it.
+    server.keepAliveTimeout = 120000;
+    server.headersTimeout = 125000;
     // Cancels card checkouts left unpaid for 15 minutes and retries refunds.
     if (payments.isEnabled()) payments.startSweep();
     else console.log('Card payments are off: add STRIPE_SECRET_KEY to backend/.env to turn them on.');

@@ -4,6 +4,8 @@ process.env.JWT_SECRET = 'test-secret';
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 
+const mongoose = require('mongoose');
+
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Vendor = require('../src/models/Vendor');
@@ -350,4 +352,11 @@ test('the search service reports a missing API key as a search failure', async (
   await assert.rejects(placesService.suggest('skudai', 'abc'), placesService.PlacesError);
   assert.equal(request.mock.callCount(), 0);
   if (key) process.env.GOOGLE_PLACES_API_KEY = key;
+});
+
+test("a vendor's own details never say which admin changed the badge", () => {
+  const vendor = new Vendor({ user: new mongoose.Types.ObjectId(), stallName: 'Warung Pak Din', verificationChangedBy: new mongoose.Types.ObjectId() });
+  const sent = JSON.parse(JSON.stringify(vendor));
+  assert.equal(sent.stallName, 'Warung Pak Din');
+  assert.equal('verificationChangedBy' in sent, false);
 });

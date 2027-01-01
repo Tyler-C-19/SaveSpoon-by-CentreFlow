@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const passwordGuard = require('../services/passwordGuard');
 const User = require('../models/User');
 const Vendor = require('../models/Vendor');
@@ -160,10 +160,7 @@ async function verifyEmailChange(req, res) {
   if (!user.pendingEmail) return res.status(400).json({ error: BAD_CODE });
 
   const correct = await otpService.checkCode(user, 'change_email', req.body.code);
-  if (!correct) {
-    await user.save();
-    return res.status(400).json({ error: BAD_CODE });
-  }
+  if (!correct) return res.status(400).json({ error: BAD_CODE });
 
   const oldEmail = user.email;
   const newEmail = user.pendingEmail;

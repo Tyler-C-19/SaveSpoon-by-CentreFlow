@@ -43,7 +43,9 @@ int? usualStock(Listing listing, PreviouslySold previous) {
 }
 
 // The message once a listing is relisted.
-String relistedMessage(Listing listing) => '${listing.title} is back on sale.';
+String relistedMessage(Listing listing) => listing.isPaused
+    ? '${listing.title} is relisted but turned off.'
+    : '${listing.title} is back on sale.';
 
 // Puts an ended listing back on sale with new stock and pickup times.
 class RelistPage extends StatefulWidget {
@@ -193,10 +195,33 @@ class _RelistPageState extends State<RelistPage> {
         pickupEnd: _at(_end),
         paused: !_shown,
       );
-      final listing = _repeat.changedFrom(widget.listing.repeat)
-          ? await repository.setRepeat(widget.listing.id, _repeat.value)
-          : relisted.listing;
-      if (mounted) context.pop(listing);
+      var listing = relisted.listing;
+      String? repeatError;
+      if (_repeat.changedFrom(widget.listing.repeat)) {
+        try {
+          listing = await repository.setRepeat(
+            widget.listing.id,
+            _repeat.value,
+          );
+        } on ApiException catch (e) {
+          repeatError = e.message;
+        }
+      }
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      context.pop(listing);
+      if (repeatError == null) return;
+      // A frame later, so it replaces the page below's "back on sale" message.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!navigator.mounted) return;
+        showFailureSnackBar(
+          navigator.context,
+          what:
+              "${listing.title} is relisted, but its repeat settings weren't "
+              'saved.',
+          reason: repeatError!,
+        );
+      });
     } on ApiException catch (e) {
       if (!mounted) return;
       final retryable =

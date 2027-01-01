@@ -146,6 +146,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
   void _resetCartAfterLogout() {
     final signedOut = _auth.status != AuthStatus.authenticated;
     if (signedOut && _cart.cart != null) _cart.reset();
+    if (signedOut) _cardPayments?.forgetCards();
   }
 
   // Registers this phone for the signed-in user, and forgets it on sign-out.

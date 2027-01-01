@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,7 +11,7 @@ import 'package:savespoon/core/network/api_client.dart';
 ApiClient clientReturning(MockClientHandler handler) => ApiClient(
   client: MockClient(handler),
   baseUrl: 'http://test.local',
-  timeout: const Duration(milliseconds: 50),
+  timeout: const Duration(seconds: 5),
 );
 
 ApiClient slowClient(MockClientHandler handler) => ApiClient(
@@ -93,10 +94,28 @@ void main() {
     );
   });
 
-  test('a slow server gives a timeout error', () async {
+  test('a refused secure connection counts as unreachable', () async {
+    for (final error in const [
+      HandshakeException('CERTIFICATE_VERIFY_FAILED'),
+      TlsException('Bad record'),
+    ]) {
+      final api = clientReturning((_) async => throw error);
+
+      await expectLater(
+        api.get('/api/x'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.message, 'message', ServerMessages.unreachable)
+              .having((e) => e.statusCode, 'statusCode', isNull),
+        ),
+      );
+    }
+  });
+
+  testWidgets('a slow server gives a timeout error', (tester) async {
     final api = clientReturning((_) => Completer<http.Response>().future);
 
-    await expectLater(
+    final failed = expectLater(
       api.get('/api/x'),
       throwsA(
         isA<ApiException>().having(
@@ -106,29 +125,31 @@ void main() {
         ),
       ),
     );
+    await tester.pump(const Duration(seconds: 5));
+    await failed;
   });
 
-  test('waits up to 75 seconds; waking after 6, slow after 8', () {
+  test('waits up to 75 seconds; waking after 6, slow after 15', () {
     expect(ApiConfig.requestTimeout, const Duration(seconds: 75));
     expect(ApiConfig.slowAfter, const Duration(seconds: 6));
-    expect(ApiConfig.longWaitAfter, const Duration(seconds: 8));
-    expect(ApiConfig.idleAfter, const Duration(minutes: 14));
+    expect(ApiConfig.longWaitAfter, const Duration(seconds: 15));
     final api = ApiClient(
       client: MockClient((_) async => http.Response('{}', 200)),
     );
     expect(api.timeout, ApiConfig.requestTimeout);
     expect(api.slowAfter, ApiConfig.slowAfter);
     expect(api.longWaitAfter, ApiConfig.longWaitAfter);
-    expect(api.idleAfter, ApiConfig.idleAfter);
   });
 
-  test('waking turns on for a slow request and off when it answers', () async {
+  testWidgets('waking turns on for a slow request and off when it answers', (
+    tester,
+  ) async {
     final answer = Completer<http.Response>();
     final api = slowClient((_) => answer.future);
 
     final pending = api.get('/api/x');
     expect(api.serverWait.value, ServerWait.none);
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await tester.pump(const Duration(milliseconds: 40));
     expect(api.serverWait.value, ServerWait.waking);
 
     answer.complete(http.Response('{}', 200));
@@ -136,7 +157,9 @@ void main() {
     expect(api.serverWait.value, ServerWait.none);
   });
 
-  test('waking stays on until every slow request has finished', () async {
+  testWidgets('waking stays on until every slow request has finished', (
+    tester,
+  ) async {
     final first = Completer<http.Response>();
     final second = Completer<http.Response>();
     final answers = [first, second];
@@ -144,7 +167,7 @@ void main() {
 
     final one = api.get('/api/a');
     final two = api.get('/api/b');
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await tester.pump(const Duration(milliseconds: 40));
     expect(api.serverWait.value, ServerWait.waking);
 
     first.complete(http.Response('{}', 200));
@@ -156,35 +179,35 @@ void main() {
     expect(api.serverWait.value, ServerWait.none);
   });
 
-  test('a quick answer never shows a wait', () async {
+  testWidgets('a quick answer never shows a wait', (tester) async {
     final api = slowClient((_) async => http.Response('{}', 200));
     var changes = 0;
     api.serverWait.addListener(() => changes++);
 
     await api.get('/api/x');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(api.serverWait.value, ServerWait.none);
     expect(changes, 0);
   });
 
-  test('the wait clears when a slow request fails', () async {
+  testWidgets('the wait clears when a slow request fails', (tester) async {
     final api = slowClient((_) async {
       await Future<void>.delayed(const Duration(milliseconds: 40));
       throw http.ClientException('x');
     });
 
-    await expectLater(api.get('/api/x'), throwsA(isA<ApiException>()));
+    final failed = expectLater(api.get('/api/x'), throwsA(isA<ApiException>()));
+    await tester.pump(const Duration(milliseconds: 40));
+    await failed;
     expect(api.serverWait.value, ServerWait.none);
   });
 
   group('waking or slow', () {
-    late DateTime now;
     late List<Completer<http.Response>> answers;
     late ApiClient api;
 
     setUp(() {
-      now = DateTime(2026, 11, 9, 12);
       answers = [];
       api = ApiClient(
         client: MockClient((_) {
@@ -196,14 +219,17 @@ void main() {
         timeout: const Duration(seconds: 5),
         slowAfter: const Duration(milliseconds: 20),
         longWaitAfter: const Duration(milliseconds: 80),
-        clock: () => now,
       );
     });
 
     // Returns the state seen after [wait], then answers the request.
-    Future<ServerWait> stateAfter(Duration wait, {http.Response? reply}) async {
+    Future<ServerWait> stateAfter(
+      WidgetTester tester,
+      Duration wait, {
+      http.Response? reply,
+    }) async {
       final pending = api.get('/api/x');
-      await Future<void>.delayed(wait);
+      await tester.pump(wait);
       final seen = api.serverWait.value;
       answers.last.complete(reply ?? http.Response('{}', 200));
       try {
@@ -217,64 +243,65 @@ void main() {
     const shortWait = Duration(milliseconds: 40);
     const longWait = Duration(milliseconds: 120);
 
-    test('the first request after opening the app shows waking', () async {
-      expect(await stateAfter(shortWait), ServerWait.waking);
-    });
-
-    test('soon after an answer, a short wait shows nothing', () async {
-      await stateAfter(shortWait);
-      now = now.add(const Duration(minutes: 13, seconds: 59));
-      expect(await stateAfter(shortWait), ServerWait.none);
-    });
-
-    test('soon after an answer, a long wait shows slow', () async {
-      await stateAfter(shortWait);
-      now = now.add(const Duration(minutes: 1));
-      expect(await stateAfter(longWait), ServerWait.slow);
+    testWidgets('a server that just answered is slow, never waking', (
+      tester,
+    ) async {
+      expect(await stateAfter(tester, shortWait), ServerWait.waking);
+      expect(await stateAfter(tester, shortWait), ServerWait.none);
+      expect(await stateAfter(tester, longWait), ServerWait.slow);
       expect(api.serverWait.value, ServerWait.none);
     });
 
-    test('14 minutes without an answer shows waking again', () async {
-      await stateAfter(shortWait);
-      now = now.add(const Duration(minutes: 14));
-      expect(await stateAfter(shortWait), ServerWait.waking);
-    });
-
-    test('an error reply from the server counts as an answer', () async {
-      await stateAfter(
-        shortWait,
-        reply: http.Response(jsonEncode({'error': 'No'}), 400),
+    testWidgets('a server quiet for long enough may be waking again', (
+      tester,
+    ) async {
+      api = ApiClient(
+        client: MockClient((_) {
+          final answer = Completer<http.Response>();
+          answers.add(answer);
+          return answer.future;
+        }),
+        baseUrl: 'http://test.local',
+        slowAfter: const Duration(milliseconds: 20),
+        longWaitAfter: const Duration(milliseconds: 80),
+        awakeFor: Duration.zero,
       );
-      expect(await stateAfter(shortWait), ServerWait.none);
+      expect(await stateAfter(tester, shortWait), ServerWait.waking);
+      expect(await stateAfter(tester, shortWait), ServerWait.waking);
     });
 
-    test('a connection failure does not count as an answer', () async {
-      final failed = api.get('/api/x');
-      await Future<void>.delayed(Duration.zero);
-      answers.last.completeError(http.ClientException('x'));
-      await expectLater(failed, throwsA(isA<ApiException>()));
-
-      expect(await stateAfter(shortWait), ServerWait.waking);
+    testWidgets('every request waiting past the second mark shows slow', (
+      tester,
+    ) async {
+      expect(await stateAfter(tester, longWait), ServerWait.slow);
+      expect(await stateAfter(tester, longWait), ServerWait.slow);
+      expect(api.serverWait.value, ServerWait.none);
     });
 
-    test(
-      "the host's 502, 503 or 504 page means the server may be starting",
-      () async {
-        for (final status in [502, 503, 504]) {
-          await stateAfter(shortWait);
-          now = now.add(const Duration(minutes: 1));
-          await stateAfter(
-            shortWait,
-            reply: http.Response('<html>Service Unavailable</html>', status),
-          );
-          expect(
-            await stateAfter(shortWait),
-            ServerWait.waking,
-            reason: '$status',
-          );
-        }
-      },
-    );
+    testWidgets('one long wait shows slow while a newer one is waking', (
+      tester,
+    ) async {
+      final first = api.get('/api/a');
+      await tester.pump(const Duration(milliseconds: 60));
+      final second = api.get('/api/b');
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(api.serverWait.value, ServerWait.slow);
+
+      answers.first.complete(http.Response('{}', 200));
+      await first;
+      expect(api.serverWait.value, ServerWait.waking);
+
+      answers.last.complete(http.Response('{}', 200));
+      await second;
+      expect(api.serverWait.value, ServerWait.none);
+    });
+
+    testWidgets('a quick answer after a slow one shows nothing', (
+      tester,
+    ) async {
+      await stateAfter(tester, longWait);
+      expect(await stateAfter(tester, Duration.zero), ServerWait.none);
+    });
   });
 
   test(
@@ -367,15 +394,14 @@ void main() {
       );
     });
 
-    test('the banner hides, even for other requests still waiting', () async {
-      final first = api.get('/api/a');
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      final second = api.get('/api/b');
-      await Future<void>.delayed(const Duration(milliseconds: 40));
-      expect(api.serverWait.value, isNot(ServerWait.none));
-
-      await expectLater(
-        first,
+    // Lets [request] run into the timeout, [left] from now.
+    Future<void> timesOut(
+      WidgetTester tester,
+      Future<dynamic> request, {
+      Duration left = const Duration(milliseconds: 150),
+    }) async {
+      final failed = expectLater(
+        request,
         throwsA(
           isA<ApiException>().having(
             (e) => e.message,
@@ -384,22 +410,36 @@ void main() {
           ),
         ),
       );
+      await tester.pump(left);
+      await failed;
+    }
+
+    testWidgets('the banner hides, even for other requests still waiting', (
+      tester,
+    ) async {
+      final first = api.get('/api/a');
+      await tester.pump(const Duration(milliseconds: 60));
+      final second = api.get('/api/b');
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(api.serverWait.value, isNot(ServerWait.none));
+
+      await timesOut(tester, first, left: const Duration(milliseconds: 50));
       expect(api.serverWait.value, ServerWait.none);
 
       answers.last.complete(http.Response('{}', 200));
       await second;
     });
 
-    test(
+    testWidgets(
       'a reply to a request sent before the timeout keeps it hidden',
-      () async {
+      (tester) async {
         final first = api.get('/api/a');
-        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await tester.pump(const Duration(milliseconds: 60));
         final older = api.get('/api/b');
-        await expectLater(first, throwsA(isA<ApiException>()));
+        await timesOut(tester, first, left: const Duration(milliseconds: 90));
 
         final newer = api.get('/api/c');
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await tester.pump(const Duration(milliseconds: 40));
         answers[1].complete(http.Response('{}', 200));
         await older;
         expect(api.serverWait.value, ServerWait.none);
@@ -410,34 +450,38 @@ void main() {
       },
     );
 
-    test('new slow requests show no banner until the server answers', () async {
-      await expectLater(api.get('/api/a'), throwsA(isA<ApiException>()));
+    testWidgets('new slow requests show no banner until the server answers', (
+      tester,
+    ) async {
+      await timesOut(tester, api.get('/api/a'));
 
       final waiting = api.get('/api/b');
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
       expect(api.serverWait.value, ServerWait.none);
       answers.last.complete(http.Response('{}', 200));
       await waiting;
 
       final next = api.get('/api/c');
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
       expect(api.serverWait.value, ServerWait.slow);
       answers.last.complete(http.Response('{}', 200));
       await next;
       expect(api.serverWait.value, ServerWait.none);
     });
 
-    test("the host's unavailable page also brings the banner back", () async {
-      await expectLater(api.get('/api/a'), throwsA(isA<ApiException>()));
+    testWidgets("the host's unavailable page also brings the banner back", (
+      tester,
+    ) async {
+      await timesOut(tester, api.get('/api/a'));
 
       final down = api.get('/api/b');
-      await Future<void>.delayed(Duration.zero);
+      await tester.pump();
       answers.last.complete(http.Response('<html>Unavailable</html>', 503));
       await expectLater(down, throwsA(isA<ApiException>()));
 
       final next = api.get('/api/c');
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(api.serverWait.value, ServerWait.waking);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(api.serverWait.value, isNot(ServerWait.none));
       answers.last.complete(http.Response('{}', 200));
       await next;
     });

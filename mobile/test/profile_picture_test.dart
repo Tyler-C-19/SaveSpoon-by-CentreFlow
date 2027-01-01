@@ -142,6 +142,12 @@ void main() {
   ) async {
     _servePictures((_) => MemoryImage(_pixel));
     final storage = await _start(tester, fresh: {'photoUrl': _url});
+    await tester.runAsync(
+      () => precacheImage(
+        MemoryImage(_pixel),
+        tester.element(find.byType(ProfileChip)),
+      ),
+    );
     expect(_inChip(find.byType(Image)), findsNothing);
     await tester.tap(find.byType(ProfileChip));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));

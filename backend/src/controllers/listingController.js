@@ -23,7 +23,7 @@ const { createSmartSearch } = require('../services/smartSearchService');
 const { createUsageLimiter } = require('../services/usageLimiter');
 const { normaliseAllergens, LOW_STOCK_LIMIT } = require('../models/listingOptions');
 const { NO_PROFILE } = require('./vendorController');
-const { countActiveOrders } = require('../services/accountService');
+const { countActiveOrders, countUnpaidOrders } = require('../services/accountService');
 const notifications = require('../services/notificationService');
 const listingPhotos = require('../services/listingPhotoService');
 const stallPhotos = require('../services/stallPhotoService');
@@ -681,11 +681,12 @@ async function getMineOne(req, res) {
   if (await repeats.relistDue({ _id: found.listing._id })) {
     found = { ...found, listing: (await Listing.findById(found.listing._id)) ?? found.listing };
   }
-  const [pastSold, activeOrderCount] = await Promise.all([
+  const [pastSold, activeOrderCount, unpaidOrderCount] = await Promise.all([
     pastSoldFor(found.listing._id),
     countActiveOrders({ listing: found.listing._id }),
+    countUnpaidOrders({ listing: found.listing._id }),
   ]);
-  return res.json({ listing: found.listing, pastSold, activeOrderCount });
+  return res.json({ listing: found.listing, pastSold, activeOrderCount, unpaidOrderCount });
 }
 
 function stockChanged(expected, current) {

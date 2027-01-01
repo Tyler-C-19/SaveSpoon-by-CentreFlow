@@ -191,6 +191,43 @@ test('GET /api/orders/again lists available items ordered before, most recent fi
   assert.ok(filter.pickupEnd.$gt instanceof Date);
 });
 
+test('GET /api/orders/again sends what the card needs for its distance and small photo', async () => {
+  const token = signedInAs(makeUser('customer'));
+  const stall = newId();
+  const placed = listingRow(stall, {
+    imageThumbUrl: 'https://images.example.com/small.webp',
+    location: { type: 'Point', coordinates: [103.6413, 1.5595] },
+  });
+  const unplaced = listingRow(stall);
+  mock.method(Order, 'aggregate', async () => [{ _id: placed._id }, { _id: unplaced._id }]);
+  const find = mock.method(Listing, 'find', async () => [placed, unplaced]);
+  mock.method(Vendor, 'find', async () => [{ _id: stall, stallName: 'Warung Pak Din' }]);
+
+  const { body } = await call('/api/orders/again', { token });
+
+  assert.deepEqual(body.listings[0].location, [103.6413, 1.5595]);
+  assert.equal(body.listings[0].imageThumbUrl, 'https://images.example.com/small.webp');
+  assert.equal(body.listings[1].location, undefined);
+  const fields = find.mock.calls[0].arguments[1].split(' ');
+  for (const field of ['imageThumbUrl', 'location']) assert.ok(fields.includes(field), field);
+});
+
+test('GET /api/orders/again says which stalls take card, for the card icon', async () => {
+  const token = signedInAs(makeUser('customer'));
+  const [takes, cashOnly, notSet] = [newId(), newId(), newId()];
+  const listings = [takes, cashOnly, notSet].map((stall) => listingRow(stall));
+  mock.method(Order, 'aggregate', async () => listings.map(({ _id }) => ({ _id })));
+  mock.method(Listing, 'find', async () => listings);
+  const find = mock.method(Vendor, 'find', async () => [
+    { _id: takes, stallName: 'A', acceptsCard: true }, { _id: cashOnly, stallName: 'B', acceptsCard: false }, { _id: notSet, stallName: 'C' },
+  ]);
+
+  const { body } = await call('/api/orders/again', { token });
+
+  assert.deepEqual(body.listings.map((listing) => listing.acceptsCard), [true, false, false]);
+  assert.ok(find.mock.calls[0].arguments[1].split(' ').includes('acceptsCard'));
+});
+
 test('GET /api/orders/again shows at most 6 and nothing for a customer with no orders', async () => {
   const token = signedInAs(makeUser('customer'));
   const stall = newId();

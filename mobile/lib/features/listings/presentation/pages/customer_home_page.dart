@@ -27,6 +27,7 @@ import '../providers/listing_changes.dart';
 import '../widgets/listing_image.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/running_out_strip.dart';
+import '../../../seller_profile/data/map_warmup.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../widgets/favourites_strip.dart';
 import '../widgets/quick_add_button.dart';
@@ -72,6 +73,9 @@ class _CustomerHomePageState extends State<CustomerHomePage>
   // placeholders for the rest.
   static const Duration _showAnyway = Duration(milliseconds: 800);
 
+  // Late enough for Home to have settled.
+  static const Duration _warmUpMapAfter = Duration(seconds: 2);
+
   final ScrollController _scroll = ScrollController();
   late final ListingChanges _changes;
   // The food fades in and Home rises once its first load and Your Favourites
@@ -95,6 +99,7 @@ class _CustomerHomePageState extends State<CustomerHomePage>
   String? _refreshError;
   String? _loadMoreError;
   Timer? _showTimer;
+  Timer? _mapTimer;
   bool _hasMore = false;
   bool _loadingMore = false;
   int _page = 1;
@@ -110,12 +115,24 @@ class _CustomerHomePageState extends State<CustomerHomePage>
     _showTimer = Timer(_showAnyway, () {
       if (mounted) _appear.forward();
     });
+    _mapTimer = Timer(_warmUpMapAfter, _warmUpMap);
+  }
+
+  // Lets the map open faster from Search. It can hold up a frame or two, so
+  // it waits while the page is scrolling.
+  void _warmUpMap() {
+    if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) {
+      _mapTimer = Timer(_warmUpMapAfter, _warmUpMap);
+    } else {
+      warmUpMaps();
+    }
   }
 
   @override
   void dispose() {
     _changes.removeListener(_load);
     _showTimer?.cancel();
+    _mapTimer?.cancel();
     _appear.dispose();
     _scroll.dispose();
     super.dispose();

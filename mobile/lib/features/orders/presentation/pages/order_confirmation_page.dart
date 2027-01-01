@@ -181,10 +181,17 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
       setState(() => _cancelling = false);
       await Navigator.of(context).push(
         orderCancelledRoute(
-          OrderCancelledPage(
-            cancelled: result.cancelled,
-            skipped: result.skipped,
-            onDone: (context) => context.go(AppRoutes.customerOrders),
+          // Back must not return to Order Placed.
+          PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) context.go(AppRoutes.customerOrders);
+            },
+            child: OrderCancelledPage(
+              cancelled: result.cancelled,
+              skipped: result.skipped,
+              onDone: (context) => context.go(AppRoutes.customerOrders),
+            ),
           ),
         ),
       );

@@ -10,6 +10,7 @@ const {
 const { activeOrderFilter } = require('./accountService');
 const { onSaleFilter, isOnSale } = require('./onSale');
 const vendorOrderService = require('./vendorOrderService');
+const paymentService = require('./paymentService');
 const notificationService = require('./notificationService');
 const {
   SUSPENDED_STATUSES, plural, noteError, countActiveOrdersOf, lastActivePickup, applyDueSuspension, suspendUser, unsuspendUser,
@@ -146,11 +147,13 @@ async function userDetails(id, now = new Date()) {
   // A vendor's orders are the ones their stall received; a customer's are the ones they placed.
   const owner = stall ? { vendor: stall._id } : { customer: user._id };
 
+  // Like the customer's Cancelled tab: a failed card payment isn't an order they placed or cancelled.
+  const placed = { ...owner, paymentStatus: { $ne: 'payment_failed' } };
+
   const [orders, ordersCompleted, ordersCancelled, activeOrders, listings, listingsOnSale, entries] = await Promise.all([
-    Order.countDocuments(owner),
+    Order.countDocuments(placed),
     Order.countDocuments({ ...owner, status: 'completed' }),
-    // Like the customer's Cancelled tab: a failed card payment isn't a cancelled order.
-    Order.countDocuments({ ...owner, status: 'cancelled', paymentStatus: { $ne: 'payment_failed' } }),
+    Order.countDocuments({ ...placed, status: 'cancelled' }),
     countActiveOrdersOf(user, stall, now),
     stall ? Listing.countDocuments({ vendor: stall._id }) : 0,
     stall ? Listing.countDocuments({ vendor: stall._id, ...onSaleFilter(now) }) : 0,
@@ -336,6 +339,7 @@ async function removeListing({ id, admin, reasonCode, note, cancelOrders = false
     targetType: 'listing', action: 'remove_listing', admin: admin._id, adminName: admin.name,
     listing: listing._id, listingTitle: listing.title, stallName: stall?.stallName, reasonCode, reason, report: reportId,
   });
+  await paymentService.stopUnpaidFor(listing._id, now);
   const cancelled = cancelOrders || ALWAYS_CANCEL_REASONS.includes(reasonCode)
     ? await vendorOrderService.cancelForRemovedListing({ listingId: listing._id, note: reason, now })
     : [];

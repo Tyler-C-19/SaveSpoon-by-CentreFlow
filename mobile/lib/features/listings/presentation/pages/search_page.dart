@@ -683,8 +683,14 @@ class _SearchPageState extends State<SearchPage>
           key: const ValueKey('search-box'),
           controller: _controller,
           focusNode: _focus,
+          // Text, not multiline, so Enter is the Search key.
+          keyboardType: TextInputType.text,
           textInputAction: TextInputAction.search,
           inputFormatters: [
+            FilteringTextInputFormatter.deny(
+              RegExp(r'\s*\n\s*'),
+              replacementString: ' ',
+            ),
             LengthLimitingTextInputFormatter(SearchPage.maxLength),
           ],
           onChanged: _onChanged,

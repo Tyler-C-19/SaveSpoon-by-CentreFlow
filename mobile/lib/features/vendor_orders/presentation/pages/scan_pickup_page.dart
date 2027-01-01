@@ -547,7 +547,11 @@ class _LiveCameraState extends State<_LiveCamera> {
 
   Future<void> _resume() async {
     final resume = ++_resumes;
-    await _run(_controller.start);
+    // Starting a refused camera makes Android ask for it again.
+    final refused =
+        _controller.value.error?.errorCode ==
+        MobileScannerErrorCode.permissionDenied;
+    if (!refused) await _run(_controller.start);
     await _undim(resume);
   }
 

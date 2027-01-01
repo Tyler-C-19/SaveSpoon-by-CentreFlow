@@ -85,6 +85,7 @@ test('the overview adds up users, orders, meals saved and cancellations', () => 
       { _id: { by: 'customer', reason: 'changed_mind' }, count: 2 },
       { _id: { by: 'customer' }, count: 1 },
       { _id: { by: 'vendor' }, count: 1 },
+      { _id: { by: 'admin', reason: 'listing_removed' }, count: 2 },
     ],
   }, NOW, '1w');
 
@@ -101,6 +102,7 @@ test('the overview adds up users, orders, meals saved and cancellations', () => 
   assert.equal(result.cancellations.customerByReason.changed_mind, 2);
   assert.equal(result.cancellations.customerByReason.not_given, 1);
   assert.equal(result.cancellations.byVendor, 1);
+  assert.equal(result.cancellations.bySaveSpoon, 2, 'not counted as a customer who gave no reason');
 });
 
 test('a range limits orders, sign-ups and cancellations to its period', async () => {
@@ -196,4 +198,16 @@ test('the deployed commit shows in short form when Render provides it', async ()
   assert.equal((await getServerHealth({ connection: { readyState: 0 } })).commit, null);
   process.env.RENDER_GIT_COMMIT = '0ffb33d1234567890abcdef';
   assert.equal((await getServerHealth({ connection: { readyState: 0 } })).commit, '0ffb33d');
+});
+
+test('card checkouts never paid for, or still being paid, are not counted as orders', async () => {
+  const { orderCount, orderAggregate } = mockQueries();
+
+  await getOverview(NOW, '1w');
+
+  const filters = [orderCount.mock.calls[0].arguments[0], ...orderAggregate.mock.calls.map((entry) => entry.arguments[0][0].$match)];
+  assert.ok(filters.length > 5);
+  for (const filter of filters) {
+    assert.deepEqual(filter.paymentStatus, { $nin: ['awaiting_payment', 'payment_failed'] });
+  }
 });

@@ -19,8 +19,8 @@ async function details(req, res) {
 
 function decision(action) {
   return async (req, res) => {
-    const { reason, note } = req.body ?? {};
-    const result = await verificationService.decide({ id: req.params.id, action, admin: req.user, reasonCode: reason, note });
+    const { reason, note, detailsVersion } = req.body ?? {};
+    const result = await verificationService.decide({ id: req.params.id, action, admin: req.user, reasonCode: reason, note, detailsVersion });
     if (result.status === 404) return res.status(404).json(NOT_FOUND);
     if (result.status !== 200) return res.status(result.status).json({ error: result.error });
 

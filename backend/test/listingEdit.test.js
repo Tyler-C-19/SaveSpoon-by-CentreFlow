@@ -172,7 +172,7 @@ test('the pickup window is locked while the listing has active orders', async ()
   assert.equal(update.mock.callCount(), 0);
   const [filter] = count.mock.calls[0].arguments;
   assert.equal(String(filter.listing), String(listing._id));
-  assert.deepEqual(filter.status.$in, ['pending', 'confirmed']);
+  assert.deepEqual(filter.status.$in, ['awaiting_payment', 'pending', 'confirmed']);
 });
 
 test('other fields still save while the listing has active orders', async () => {
@@ -234,4 +234,18 @@ test('the vendor listing page gets the number of active orders', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.activeOrderCount, 4);
   assert.equal(String(count.mock.calls[0].arguments[0].listing), String(listing._id));
+});
+
+test('the vendor listing page also gets how many active orders are still being paid for', async () => {
+  const listing = makeListing();
+  const { token, count } = ownListing(listing);
+  count.mock.mockImplementation(async (filter) => (filter.status === 'awaiting_payment' ? 1 : 3));
+  const SalesRecord = require('../src/models/SalesRecord');
+  mock.method(SalesRecord, 'aggregate', async () => []);
+  const res = await call(`/api/listings/mine/${listing.id}`, { token });
+  assert.equal(res.body.activeOrderCount, 3);
+  assert.equal(res.body.unpaidOrderCount, 1);
+  const unpaid = count.mock.calls.map((made) => made.arguments[0]).find((filter) => filter.status === 'awaiting_payment');
+  assert.equal(String(unpaid.listing), String(listing._id));
+  assert.ok(unpaid.pickupEnd.$gt instanceof Date);
 });

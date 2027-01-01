@@ -90,6 +90,12 @@ describe('overview figures', () => {
     expect(rows.find((row) => row.key === 'not_given')).toMatchObject({ label: 'No Reason Given', count: 2 })
   })
 
+  test('orders cancelled by SaveSpoon only show when there are some', () => {
+    const rows = cancellationRows({ ...CANCELS, bySaveSpoon: 2 })
+    expect(rows.find((row) => row.key === 'savespoon')).toMatchObject({ label: 'Cancelled by SaveSpoon', count: 2 })
+    expect(cancellationRows(CANCELS).some((row) => row.key === 'savespoon')).toBe(false)
+  })
+
   test('shares are whole percentages and safe with no orders', () => {
     expect(shareOf(1, 3)).toBe(33)
     expect(shareOf(0, 0)).toBe(0)

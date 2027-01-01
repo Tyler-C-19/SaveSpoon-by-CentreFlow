@@ -224,7 +224,7 @@ class ListingCard extends StatelessWidget {
   static int _infoLines(BuildContext context, double width) =>
       _roomy(context, width) ? 3 : 2;
   static const double _infoGap = 2;
-  static const double _cardIconSize = 18;
+  static const double cardIconSize = 18;
 
   static bool _showsStall(Listing? listing, bool showBadges, bool inStall) =>
       showBadges && !inStall && (listing == null || listing.stallName != null);
@@ -369,7 +369,7 @@ class ListingCard extends StatelessWidget {
             ?.copyWith(decoration: TextDecoration.lineThrough),
       ),
     ).width;
-    final icon = LargeText.icon(context, _cardIconSize);
+    final icon = LargeText.icon(context, cardIconSize);
     return price + old + icon + AppSpacing.sm * 2 > width;
   }
 
@@ -396,7 +396,7 @@ class ListingCard extends StatelessWidget {
             ?.copyWith(decoration: TextDecoration.lineThrough),
       ),
     );
-    final iconSize = LargeText.icon(context, _cardIconSize);
+    final iconSize = LargeText.icon(context, cardIconSize);
     final icon = Size(iconSize, iconSize);
     final withIcon = listing == null || (listing.acceptsCard && showBadges);
     final first = withIcon && _cardIconFirst(context, listing, width);
@@ -736,7 +736,7 @@ class ListingCard extends StatelessWidget {
                                 Icon(
                                   Icons.credit_card,
                                   key: const ValueKey('card-accepted-icon'),
-                                  size: LargeText.icon(context, _cardIconSize),
+                                  size: LargeText.icon(context, cardIconSize),
                                   color: colors.primary,
                                   semanticLabel: cardAcceptedLabel,
                                 ),
@@ -752,7 +752,7 @@ class ListingCard extends StatelessWidget {
                                 Icon(
                                   Icons.credit_card,
                                   key: const ValueKey('card-accepted-icon'),
-                                  size: LargeText.icon(context, _cardIconSize),
+                                  size: LargeText.icon(context, cardIconSize),
                                   color: colors.primary,
                                   semanticLabel: cardAcceptedLabel,
                                 ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +9,7 @@ import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
 import '../../../../core/widgets/sheet_heading.dart';
+import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../../seller_profile/presentation/widgets/stall_rating.dart';
 import '../../data/order_repository.dart';
 import 'fold_switcher.dart';
@@ -178,6 +181,8 @@ class _StallRatingBoxState extends State<StallRatingBox> {
         _given = result.rating;
         _saving = false;
       });
+      final reminders = context.read<NotificationsController?>();
+      if (reminders != null) unawaited(reminders.syncReminders());
       widget.onRated?.call(result);
     } on ApiException catch (e) {
       if (!mounted) return;

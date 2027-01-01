@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/load_error.dart';
 import '../../data/order_repository.dart';
 import '../../domain/order.dart';
 import '../../domain/order_bundle.dart';
@@ -30,6 +32,9 @@ class _OrderRoutePageState extends State<OrderRoutePage> {
     _ => null,
   };
   bool _failed = false;
+  // Why the order couldn't be found when the server didn't answer: shown
+  // here with Try Again, rather than waiting again on the order's own page.
+  String? _error;
 
   @override
   void initState() {
@@ -43,10 +48,22 @@ class _OrderRoutePageState extends State<OrderRoutePage> {
         widget.orderId,
       );
       if (mounted) setState(() => _bundle = bundle);
-    } on ApiException {
-      // The order's own page shows why it can't be opened.
-      if (mounted) setState(() => _failed = true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      // A missing order: its own page says so. Anything else is shown here.
+      setState(() {
+        if (e.statusCode == 404) {
+          _failed = true;
+        } else {
+          _error = e.message;
+        }
+      });
     }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    _find();
   }
 
   @override
@@ -62,9 +79,22 @@ class _OrderRoutePageState extends State<OrderRoutePage> {
         initial: initial is Order ? initial : bundle?.first,
       );
     }
+    final error = _error;
     return Scaffold(
       appBar: AppBar(title: const Text('Order Details')),
-      body: const Center(child: CircularProgressIndicator()),
+      body: Center(
+        child: error == null
+            ? const CircularProgressIndicator()
+            : SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: LoadError(
+                  key: const ValueKey('order-route-load-error'),
+                  title: "Couldn't load this order",
+                  message: error,
+                  onRetry: _retry,
+                ),
+              ),
+      ),
     );
   }
 }

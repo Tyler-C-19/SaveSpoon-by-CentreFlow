@@ -4,12 +4,13 @@ const { CATEGORIES } = require('./listingOptions');
 // `awaiting_payment`: a card order waiting for Stripe. It isn't an open order yet, so
 // vendors never see it and it can't be confirmed, cancelled or given an arrival time.
 const ORDER_STATUSES = ['awaiting_payment', 'pending', 'confirmed', 'completed', 'cancelled'];
-// `system`: a card payment that was never finished. `admin`: SaveSpoon removed the listing and its orders.
+// `system`: a card payment that was never finished. `admin`: SaveSpoon removed the listing and its orders,
+// or refunded an order that could no longer go ahead when its payment came in.
 const CANCELLED_BY = ['customer', 'vendor', 'system', 'admin'];
 const CANCEL_REASONS = ['changed_mind', 'ordered_by_mistake', 'cannot_make_pickup', 'other'];
 const VENDOR_CANCEL_REASONS = ['sold_out', 'closing_early', 'other'];
 const SYSTEM_CANCEL_REASONS = ['payment_not_completed'];
-const ADMIN_CANCEL_REASONS = ['listing_removed'];
+const ADMIN_CANCEL_REASONS = ['listing_removed', 'no_longer_available'];
 
 const PAYMENT_METHODS = ['pay_at_pickup', 'card'];
 // Pay at Pickup orders stay `due_at_pickup` (paid in cash when collected). Card orders go

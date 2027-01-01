@@ -33,7 +33,12 @@ Future<bool> runDeleteListingFlow(
       try {
         final own = await repository.fetchMineOne(listing.id);
         if (context.mounted) {
-          await _showBlocked(context, own.listing, own.activeOrderCount);
+          await _showBlocked(
+            context,
+            own.listing,
+            own.activeOrderCount,
+            unpaid: own.unpaidOrderCount,
+          );
         }
         return false;
       } on ApiException {
@@ -51,12 +56,18 @@ Future<bool> runDeleteListingFlow(
   }
 }
 
-Future<void> _showBlocked(BuildContext context, Listing listing, int count) {
+Future<void> _showBlocked(
+  BuildContext context,
+  Listing listing,
+  int count, {
+  int unpaid = 0,
+}) {
   final end = keepTogether(
     MaterialLocalizations.of(context)
         .formatTimeOfDay(TimeOfDay.fromDateTime(listing.pickupEnd)),
   );
-  final orders = count == 1 ? '1 active order' : '$count active orders';
+  final placed = count - unpaid;
+  final orders = placed == 1 ? '1 active order' : '$placed active orders';
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
@@ -66,8 +77,11 @@ Future<void> _showBlocked(BuildContext context, Listing listing, int count) {
       content: ScrollEdgeFade(
         child: SingleChildScrollView(
           child: Text(
-            'You have $orders for ${listing.title}. '
-            'You can delete it after pickup ends at $end.',
+            placed > 0
+                ? 'You have $orders for ${listing.title}. '
+                      'You can delete it after pickup ends at $end.'
+                : 'A customer is paying for ${listing.title}. '
+                      'Try again in a few minutes.',
           ),
         ),
       ),

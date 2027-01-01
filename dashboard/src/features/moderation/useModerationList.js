@@ -40,7 +40,14 @@ export default function useModerationList(base, itemsKey, { q, ...filters }) {
       .then((found) => active && setState({
         rows: found[itemsKey], total: found.total, hasMore: found.hasMore, pages: 1, key: queryKey, error: '', offline: false, loading: false,
       }))
-      .catch((err) => active && setState((current) => ({ ...current, error: err.message, offline: err.status === 0, loading: false })))
+      .catch((err) => active && setState((current) => ({
+        ...current,
+        // Rows of another search or filter are not shown as this one's.
+        ...(current.key === queryKey ? {} : { rows: null, total: 0, hasMore: false, pages: 1, key: queryKey, loadingMore: false }),
+        error: err.message,
+        offline: err.status === 0,
+        loading: false,
+      })))
     return () => {
       active = false
     }
@@ -54,6 +61,7 @@ export default function useModerationList(base, itemsKey, { q, ...filters }) {
       .then((found) => {
         if (shownKey.current !== requestedKey) return
         setState((current) => {
+          if (!current.rows) return current
           const seen = new Set(current.rows.map((row) => row.id))
           return {
             ...current,
@@ -77,9 +85,20 @@ export default function useModerationList(base, itemsKey, { q, ...filters }) {
       .then((results) => {
         if (shownKey.current !== requestedKey) return
         const last = results.at(-1)
-        setState((current) => (current.loading ? current : {
-          ...current, rows: results.flatMap((found) => found[itemsKey]), total: last.total, hasMore: last.hasMore, error: '',
-        }))
+        const rows = results.flatMap((found) => found[itemsKey])
+        setState((current) => {
+          if (current.loading) return current
+          // Load More may have added a page since this check began: its rows stay.
+          const added = current.pages > pages.length && last.hasMore
+          const seen = new Set(rows.map((row) => row.id))
+          return {
+            ...current,
+            rows: added ? [...rows, ...current.rows.slice(rows.length).filter((row) => !seen.has(row.id))] : rows,
+            total: last.total,
+            hasMore: added ? current.hasMore : last.hasMore,
+            error: '',
+          }
+        })
       })
       .catch(() => {})
   }, [base, itemsKey, token, state.pages])

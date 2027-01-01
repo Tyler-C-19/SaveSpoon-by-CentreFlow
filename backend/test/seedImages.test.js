@@ -9,6 +9,8 @@ const mongoose = require('mongoose');
 const { SAMPLE_IMAGES, IMAGE_DIR, seedPhotoId, applySeedImages } = require('../seed/sampleImages');
 const { sampleListings } = require('../seed/sampleListings');
 const { sampleSearchListings } = require('../seed/sampleSearchListings');
+const { DEMO_LISTINGS } = require('../seed/sampleDemo');
+const { DAILY_LISTINGS } = require('../seed/dailyListings');
 const listingPhotos = require('../src/services/listingPhotoService');
 const realPhotoService = require('../src/services/photoService');
 
@@ -41,7 +43,7 @@ function fakeCloudinary(stored = new Set()) {
 const listing = (title, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), title, ...extra });
 
 test('every sample photo file exists, is a small JPEG and names a seeded listing', () => {
-  const titles = [...sampleListings(stalls), ...sampleSearchListings(stalls)].map((item) => item.title);
+  const titles = [...sampleListings(stalls), ...sampleSearchListings(stalls), ...DEMO_LISTINGS, ...Object.values(DAILY_LISTINGS).flat()].map((item) => item.title);
   for (const [title, file] of Object.entries(SAMPLE_IMAGES)) {
     assert.ok(titles.includes(title), `${title} is a seeded listing`);
     const bytes = fs.readFileSync(path.join(IMAGE_DIR, file));

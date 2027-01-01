@@ -3,7 +3,7 @@ process.env.JWT_SECRET = 'test-secret';
 
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
 const app = require('../src/app');
@@ -143,12 +143,15 @@ test('admin login allows 10 requests per IP an hour with its own count', async (
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   try {
+    const startedAt = Date.now();
     for (let i = 0; i < 10; i += 1) {
       assert.equal((await postFrom(server, '/api/admin/login', '203.0.113.40')).status, 400);
     }
     const blocked = await postFrom(server, '/api/admin/login', '203.0.113.40');
     assert.equal(blocked.status, 429);
-    assert.equal(blocked.retryAfter, '3600');
+    // The whole hour, less the time the ten requests took.
+    const shortest = Math.ceil((3600000 - (Date.now() - startedAt)) / 1000);
+    assert.ok(Number(blocked.retryAfter) >= shortest && Number(blocked.retryAfter) <= 3600);
     assert.equal(blocked.body.error, 'Too many requests from this network. Try again in 60 min.');
     assert.equal((await postFrom(server, '/api/admin/login', '198.51.100.40')).status, 400);
     assert.equal((await postFrom(server, '/api/auth/login', '203.0.113.40')).status, 400);

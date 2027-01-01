@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/large_text.dart';
 import '../../../../core/widgets/first_line_icon.dart';
+import '../../../../core/widgets/plain_words_tap.dart';
 import '../../../seller_profile/presentation/widgets/vendor_pane.dart';
 import '../../domain/order.dart';
 import 'arrival_time_sheet.dart';
@@ -83,9 +84,8 @@ class OrderStallRow extends StatelessWidget {
       button: true,
       label: 'Open $stallName',
       excludeSemantics: true,
-      child: InkWell(
+      child: PlainWordsTap(
         key: const ValueKey('stall-name-link'),
-        borderRadius: BorderRadius.circular(AppRadius.md),
         onTap: () => showVendorPaneFor(
           context,
           listingId: listingId,

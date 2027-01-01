@@ -679,6 +679,22 @@ void main() {
       expect(tester.getTopLeft(page).dx, 0);
     });
 
+    testWidgets('Back from Order Cancelled goes to My Orders', (tester) async {
+      await _openPlaced(tester, _Server(_order(), cancel: _cancelled), [
+        placed('o1', 'Nasi Lemak'),
+      ]);
+      await tester.tap(find.byKey(const ValueKey('order-placed-cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel Order').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(OrderCancelledPage), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Order Placed!'), findsNothing);
+      expect(find.text('My Orders list'), findsOneWidget);
+    });
+
     testWidgets('buttons only work once the tick has finished', (tester) async {
       var done = 0;
       await tester.pumpWidget(

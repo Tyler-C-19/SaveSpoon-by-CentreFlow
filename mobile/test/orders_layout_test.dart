@@ -93,6 +93,39 @@ Future<void> _pump(
 }
 
 void main() {
+
+  for (final (reason, words) in const [
+    ('listing_removed', 'Cancelled by SaveSpoon: The listing was removed'),
+    ('no_longer_available', 'Cancelled by SaveSpoon'),
+  ]) {
+    testWidgets('an order SaveSpoon cancelled ($reason) says who and why', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const OrderDetailsPage(orderId: 'o1'),
+        width: 411,
+        scale: 1,
+        details: {
+          ..._order('o1'),
+          'status': 'cancelled',
+          'cancelledBy': 'admin',
+          'cancelReason': reason,
+          'cancelNote': 'This stall is no longer available',
+        },
+      );
+      String shown(String key) => tester
+          .widget<Text>(find.byKey(ValueKey(key)))
+          .data!
+          .replaceAll('\u00a0', ' ');
+      expect(shown('order-cancelled-by'), words);
+      expect(
+        shown('order-cancelled-reason'),
+        'Reason: This stall is no longer available',
+      );
+    });
+  }
+
   for (final (width, scale) in const [(320.0, 1.0), (360.0, 2.0)]) {
     testWidgets(
       'Pickup Ended has a Report a Problem link that opens the report '

@@ -45,6 +45,7 @@ export default function ReportInsights({ data }) {
   const { target } = data.report
   const [found, setFound] = useState(null)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [offline, setOffline] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -61,8 +62,16 @@ export default function ReportInsights({ data }) {
     if (!path) return undefined
     let active = true
     apiRequest(path, { token })
-      .then((result) => active && setFound(result))
-      .catch((err) => active && setOffline(err.status === 0))
+      .then((result) => {
+        if (!active) return
+        setFound(result)
+        setLoadError('')
+      })
+      .catch((err) => {
+        if (!active) return
+        setLoadError(err.message)
+        setOffline(err.status === 0)
+      })
     return () => {
       active = false
     }
@@ -86,6 +95,7 @@ export default function ReportInsights({ data }) {
   }
 
   const latest = found?.latest
+  const shownError = error || (found ? '' : loadError)
   return (
     <section className="report-ai" aria-labelledby="report-ai-title" aria-busy={busy}>
       <NoShows noShows={found?.noShows} />
@@ -95,13 +105,13 @@ export default function ReportInsights({ data }) {
           <Icon name="sparkle" />
           AI Summary of {target.kind === 'stall' ? 'This Stall' : 'This Customer'}
         </h3>
-        <button type="button" className="btn btn-outline btn-small" onClick={generate} disabled={busy || !found}>
+        <button type="button" className="btn btn-outline btn-small" onClick={generate} disabled={busy || (!found && !loadError)}>
           {busy && <span className="spinner" aria-hidden="true" />}
           {latest ? 'Generate Again' : 'Generate'}
         </button>
       </div>
 
-      <Swap swapKey={busy ? 'busy' : `${latest?.generatedAt ?? 'none'}-${error}`} className="swap-block">
+      <Swap swapKey={busy ? 'busy' : `${latest?.generatedAt ?? 'none'}-${shownError}`} className="swap-block">
         {busy ? (
           <div className="report-ai-loading" aria-hidden="true">
             <span className="skeleton" />
@@ -110,7 +120,7 @@ export default function ReportInsights({ data }) {
           </div>
         ) : (
           <div>
-            {error && <p className="message-error" role="alert">{error}</p>}
+            {shownError && <p className="message-error" role="alert">{shownError}</p>}
             {latest
               ? <SummaryBody latest={latest} changed={found.changed} basis={found.basis} />
               : <p className="caption">{summaryIntro(target.kind)}</p>}

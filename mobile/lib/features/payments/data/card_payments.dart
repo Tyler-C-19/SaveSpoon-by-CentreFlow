@@ -21,6 +21,7 @@ class CardPaymentResult {
     this.declined = false,
     this.byCustomer = false,
     this.serverDown = false,
+    this.refunded = false,
   });
 
   final CardPaymentOutcome outcome;
@@ -43,6 +44,8 @@ class CardPaymentResult {
   // SaveSpoon couldn't be reached when Pay was tapped, so nothing was
   // charged: not a failed try either.
   final bool serverDown;
+  // Paid, but the order could no longer go ahead, so the money goes back.
+  final bool refunded;
 }
 
 const String serverDownCancelled =
@@ -54,6 +57,9 @@ const String paymentCancelledMessage =
 const String paymentStillConfirming =
     "Your payment is still being confirmed. Check My Orders in a minute; "
     "you'll be told when the stall confirms.";
+const String paymentRefundedMessage =
+    "This food is no longer available, so nothing was ordered. Your payment "
+    'will be refunded to your card.';
 const String paymentFailedMessage =
     "The payment didn't go through, so nothing was ordered.";
 
@@ -157,11 +163,20 @@ class CardPayments {
   // The saved cards as last loaded, so My Profile and the Payment page show
   // them at once on the next visit while they refresh.
   List<SavedCard>? savedCards;
+  int _account = 0;
+
+  // On log-out, so the next customer on this phone never sees them, even if a
+  // reply is still on its way.
+  void forgetCards() {
+    _account++;
+    savedCards = null;
+  }
 
   // Loads the saved cards and keeps them in [savedCards].
   Future<List<SavedCard>> loadCards() async {
+    final account = _account;
     final cards = await repository.cards();
-    savedCards = cards;
+    if (account == _account) savedCards = cards;
     return cards;
   }
 
@@ -386,6 +401,13 @@ class CardPayments {
           return CardPaymentResult(
             CardPaymentOutcome.paid,
             orders: outcome.orders,
+          );
+        }
+        if (outcome.orders.any((order) => order.cancelledBySaveSpoon)) {
+          return const CardPaymentResult(
+            CardPaymentOutcome.failed,
+            message: paymentRefundedMessage,
+            refunded: true,
           );
         }
         if (!outcome.waiting) {

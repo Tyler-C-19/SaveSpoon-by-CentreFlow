@@ -5,13 +5,22 @@ import '../../../../core/utils/large_text.dart';
 
 // A short line under something active orders have locked, with a way to see them.
 class ActiveOrdersNote extends StatelessWidget {
-  const ActiveOrdersNote({super.key, required this.count, this.onViewOrders});
+  const ActiveOrdersNote({
+    super.key,
+    required this.count,
+    this.unpaid = 0,
+    this.onViewOrders,
+  });
 
   final int count;
+  // How many of them a customer is still paying for: the Orders page doesn't
+  // show those yet, so with nothing else there is no link.
+  final int unpaid;
   final VoidCallback? onViewOrders;
 
   @override
   Widget build(BuildContext context) {
+    final placed = count - unpaid;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
       // The link sits at the end of the line, or on the next line when both
@@ -33,16 +42,18 @@ class ActiveOrdersNote extends StatelessWidget {
                 SizedBox(width: LargeText.gap(context, AppSpacing.xs)),
                 Flexible(
                   child: Text(
-                    count == 1
-                        ? 'Locked while 1 order is active.'
-                        : 'Locked while $count orders are active.',
+                    switch (placed) {
+                      <= 0 => 'Locked while a customer is paying.',
+                      1 => 'Locked while 1 order is active.',
+                      _ => 'Locked while $placed orders are active.',
+                    },
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: AppColors.textMuted),
                   ),
                 ),
               ],
             ),
-            if (onViewOrders != null)
+            if (onViewOrders != null && placed > 0)
               TextButton(
                 key: const ValueKey('view-active-orders'),
                 style: TextButton.styleFrom(
