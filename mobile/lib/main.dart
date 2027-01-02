@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
+import 'core/constants/service_end.dart';
 import 'core/network/api_client.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/server_wake_banner.dart';
+import 'core/widgets/service_ended_page.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/data/google_auth_service.dart';
 import 'features/auth/data/splash_store.dart';
@@ -44,6 +46,10 @@ void main() {
   // Portrait only, the whole app.
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+  if (ServiceEnd.reached()) {
+    runApp(const ServiceEndedApp());
+    return;
+  }
   // Card payments only when the app was given a Stripe key.
   const cardSheet = stripePublishableKey == '' ? null : StripeCardSheet();
   if (cardSheet != null) Stripe.publishableKey = stripePublishableKey;
@@ -68,6 +74,7 @@ class SaveSpoonApp extends StatefulWidget {
     this.cardSheet,
     this.introStore,
     this.splashStore,
+    this.serviceEnded,
   });
 
   final TokenStorage? storage;
@@ -87,6 +94,8 @@ class SaveSpoonApp extends StatefulWidget {
   // Without one, every launch plays the full splash.
   final SplashStore? splashStore;
 
+  final bool Function()? serviceEnded;
+
   @override
   State<SaveSpoonApp> createState() => _SaveSpoonAppState();
 }
@@ -101,6 +110,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
   late final NotificationsController _notifications;
   late final GoRouter _router;
   CardPayments? _cardPayments;
+  bool _ended = false;
 
   @override
   void initState() {
@@ -112,6 +122,10 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
       tokenReader: storage.readToken,
       onUnauthorized: _auth.handleSessionExpired,
       onSuspended: _auth.handleSuspended,
+      serviceEnded: widget.serviceEnded,
+      onServiceEnded: () {
+        if (mounted && !_ended) setState(() => _ended = true);
+      },
     );
     _api.wakeUp();
     _cart = CartProvider(CartRepository(_api));
@@ -177,6 +191,7 @@ class _SaveSpoonAppState extends State<SaveSpoonApp> {
 
   @override
   Widget build(BuildContext context) {
+    if (_ended) return const ServiceEndedApp();
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _auth),

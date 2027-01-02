@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../constants/api_config.dart';
+import '../constants/service_end.dart';
 
 const accountSuspendedCode = 'ACCOUNT_SUSPENDED';
 
@@ -31,6 +32,7 @@ abstract final class ServerMessages {
       'The server is unavailable right now. Try again in a minute.';
   static const String unreadable =
       "The server's reply couldn't be read. Try again in a moment.";
+  static const String ended = 'SaveSpoon has ended.';
 
   static const Set<String> all = {
     timeout,
@@ -53,6 +55,8 @@ class ApiClient {
     this.tokenReader,
     this.onUnauthorized,
     this.onSuspended,
+    this.serviceEnded,
+    this.onServiceEnded,
   }) : _client = client ?? http.Client();
 
   final http.Client _client;
@@ -68,6 +72,10 @@ class ApiClient {
   // Called with the server's message, before onUnauthorized, when the
   // account was suspended while signed in.
   final void Function(String message)? onSuspended;
+
+  // Whether to stop sending requests; [ServiceEnd] decides when null.
+  final bool Function()? serviceEnded;
+  final void Function()? onServiceEnded;
 
   // The same for every request: waking once one has waited slowAfter, slow
   // once one has waited longWaitAfter.
@@ -181,6 +189,12 @@ class ApiClient {
     bool withToken = true,
     bool needsBody = false,
   }) async {
+    if (serviceEnded?.call() ?? ServiceEnd.reached(baseUrl: baseUrl)) {
+      // A page may send this while it is being built.
+      await null;
+      onServiceEnded?.call();
+      throw const ApiException(ServerMessages.ended);
+    }
     final token = withToken ? await tokenReader?.call() : null;
     final headers = {
       'Content-Type': 'application/json',
