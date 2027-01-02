@@ -1,5 +1,7 @@
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
+
+const User = require('../models/User');
 
 const OTP_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -35,8 +37,12 @@ function clearCode(user) {
 async function checkCode(user, purpose, code, now = Date.now()) {
   if (!user.otpHash || user.otpPurpose !== purpose) return false;
   if (!user.otpExpiresAt || user.otpExpiresAt.getTime() <= now) return false;
-  if (user.otpAttempts >= MAX_ATTEMPTS) return false;
-  user.otpAttempts += 1;
+  // Each try is counted in the database before the code is checked, so guesses sent at the same time all count.
+  const counted = await User.findOneAndUpdate(
+    { _id: user._id, otpHash: user.otpHash, otpAttempts: { $not: { $gte: MAX_ATTEMPTS } } },
+    { $inc: { otpAttempts: 1 } }
+  );
+  if (!counted) return false;
   return bcrypt.compare(code, user.otpHash);
 }
 

@@ -36,6 +36,7 @@ class _Server {
   _Server({this.activeOrders = 0, this.endsIn = const Duration(hours: 2)});
 
   int activeOrders;
+  int unpaidOrders = 0;
   final Duration endsIn;
   http.Response? deleteReply;
   final List<http.Request> deletes = [];
@@ -47,6 +48,7 @@ class _Server {
         'listing': _json(endsIn: endsIn),
         'pastSold': 0,
         'activeOrderCount': activeOrders,
+        'unpaidOrderCount': unpaidOrders,
       });
     }
     if (request.method == 'DELETE' && request.url.path == '/api/listings/l1') {
@@ -215,5 +217,43 @@ void main() {
       find.textContaining('You have 1 active order for Nasi Lemak'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a customer paying locks Delete Listing without a link', (
+    tester,
+  ) async {
+    final server = _Server(activeOrders: 1)..unpaidOrders = 1;
+    await _pump(tester, server, onViewOrders: () {});
+
+    expect(find.text('Locked while a customer is paying.'), findsOneWidget);
+    expect(find.text('View Active Orders'), findsNothing);
+    await _tapDelete(tester);
+    expect(server.deletes, isEmpty);
+  });
+
+  testWidgets('a payment started just before deleting asks to try again', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+    server
+      ..activeOrders = 1
+      ..unpaidOrders = 1
+      ..deleteReply = jsonResponse({
+        'code': 'ACTIVE_ORDERS',
+        'activeOrderCount': 1,
+        'error': 'You have 1 active order for this item.',
+      }, 409);
+
+    await _tapDelete(tester);
+    await tester.tap(find.byKey(const ValueKey('delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Can't Delete Yet"), findsOneWidget);
+    expect(
+      find.textContaining('A customer is paying for Nasi Lemak'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('active order'), findsNothing);
   });
 }

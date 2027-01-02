@@ -105,8 +105,14 @@ Future<CardPaymentResult> payByCard(
         final canRetry = stillHeld && left > 0 && !notATry;
         final again = await screen.fail(
           ProcessingFailure(
-            title: notATry ? paymentCancelledTitle : 'Payment Failed',
-            label: notATry
+            title: result.refunded
+                ? orderNotPlacedTitle
+                : notATry
+                ? paymentCancelledTitle
+                : 'Payment Failed',
+            label: result.refunded
+                ? paymentRefundedLabel
+                : notATry
                 ? paymentCancelledTitle
                 : paymentFailureLabel(result.declined ? 'declined' : 'closed'),
             reason: result.serverDown
@@ -119,7 +125,8 @@ Future<CardPaymentResult> payByCard(
             heldUntil: canRetry ? expires : null,
             triesLeft: canRetry ? left : null,
             canRetry: canRetry,
-            offersRetry: !notATry,
+            offersRetry: !notATry && !result.refunded,
+            refunded: result.refunded,
             outOfTries: !notATry && result.held && left <= 0,
             fromCart: fromCart,
           ),

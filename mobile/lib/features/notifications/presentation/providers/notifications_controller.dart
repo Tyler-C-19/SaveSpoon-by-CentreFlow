@@ -72,6 +72,7 @@ class NotificationsController extends ChangeNotifier
   Future<bool>? _starting;
   String? _role;
   String? _token;
+  bool _registered = false;
   int _unreadCount = 0;
   int _ordersVersion = 0;
   bool _permitted = true;
@@ -152,11 +153,13 @@ class NotificationsController extends ChangeNotifier
 
   Future<void> _registerToken([String? fresh]) async {
     if (_role == null) return;
+    _registered = false;
     final token = fresh ?? await platform.token();
     if (token == null) return;
     try {
       await repository.registerDevice(token);
       _token = token;
+      _registered = true;
     } on ApiException catch (e) {
       debugPrint('Device not registered: ${e.message}');
     }
@@ -177,7 +180,8 @@ class NotificationsController extends ChangeNotifier
     _notify();
   }
 
-  // Reschedules the phone's pickup reminders from the open orders.
+  // Reschedules the phone's reminders: pickup times from the open orders, and
+  // rating from the ones just collected.
   Future<void> syncReminders() async {
     if (_role != 'customer') return;
     try {
@@ -195,8 +199,13 @@ class NotificationsController extends ChangeNotifier
         upcoming.addAll(result.orders);
         if (!result.hasMore) break;
       }
+      final past = await orders.fetchOrders(tab: OrderTab.history);
       if (_role != 'customer') return;
-      await platform.replaceReminders(planReminders(upcoming, _clock()));
+      final now = _clock();
+      await platform.replaceReminders([
+        ...planReminders(upcoming, now),
+        ...planRatingReminders(past.bundles, now),
+      ]);
     } on ApiException catch (e) {
       debugPrint('Reminders not updated: ${e.message}');
     }
@@ -209,6 +218,15 @@ class NotificationsController extends ChangeNotifier
     _permitted = await platform.requestPermission();
     _notify();
   }
+
+  // Asked from the intro: counts as the one ask, so it isn't asked again.
+  Future<bool> askFromIntro() async {
+    await platform.markAsked();
+    return turnOn();
+  }
+
+  // The intro's Not Now also counts as the ask.
+  Future<void> skipAsk() => platform.markAsked();
 
   Future<bool> turnOn() async {
     _permitted = await platform.requestPermission();
@@ -283,6 +301,7 @@ class NotificationsController extends ChangeNotifier
   }
 
   Future<void> _onResume() async {
+    if (!_registered) unawaited(_registerToken());
     _permitted = await platform.isPermitted();
     _notify();
     await refreshUnread();

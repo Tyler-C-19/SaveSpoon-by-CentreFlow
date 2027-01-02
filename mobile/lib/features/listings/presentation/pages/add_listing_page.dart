@@ -10,10 +10,12 @@ import '../../../../core/widgets/error_text.dart';
 import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/info_box.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../profile/data/photo_picker.dart';
 import '../../../profile/presentation/widgets/picture_framer.dart';
 import '../../data/listing_repository.dart';
 import '../../domain/listing.dart';
+import '../../domain/listing_repeat.dart';
 import '../../domain/listing_validators.dart';
 import '../../domain/pickup_times.dart';
 import '../widgets/allergen_picker.dart';
@@ -82,9 +84,42 @@ class AddListingPage extends StatefulWidget {
   State<AddListingPage> createState() => _AddListingPageState();
 }
 
+// What was typed into a new listing when the session ended, so the form can be
+// filled in again after logging back in. Kept for this app run only.
+class _KeptDraft {
+  _KeptDraft({
+    required this.userId,
+    required this.texts,
+    required this.category,
+    required this.isHalal,
+    required this.allergens,
+    required this.photo,
+    required this.day,
+    required this.start,
+    required this.end,
+    required this.repeats,
+    required this.repeatDays,
+  });
+
+  final String? userId;
+  final List<String> texts;
+  final String? category;
+  final bool? isHalal;
+  final Set<String> allergens;
+  final ListingPhotoDraft photo;
+  final PickupDay day;
+  final TimeOfDay start;
+  final TimeOfDay end;
+  final bool repeats;
+  final Set<int> repeatDays;
+}
+
 class _AddListingPageState extends State<AddListingPage> {
+  static _KeptDraft? _kept;
+
   final _formKey = GlobalKey<FormState>();
   final _saveKey = GlobalKey();
+  bool _restored = false;
   final _title = TextEditingController();
   final _description = TextEditingController();
   final _originalPrice = TextEditingController();
@@ -114,6 +149,7 @@ class _AddListingPageState extends State<AddListingPage> {
   // Edit mode only.
   late int _expectedStock = widget.editing?.quantityAvailable ?? 0;
   int _activeOrders = 0;
+  int _unpaidOrders = 0;
   String _initial = '';
 
   bool get _isEditing => widget.editing != null;
@@ -138,12 +174,17 @@ class _AddListingPageState extends State<AddListingPage> {
       if (listing.id != widget.editing?.id) listing,
   ];
 
+  late final AuthProvider? _auth = context.read<AuthProvider?>();
+  late final String? _userId = _auth?.user?.id;
+
   @override
   void initState() {
     super.initState();
+    _userId;
     final editing = widget.editing;
     if (editing == null) {
       _defaultPickup();
+      _restoreKept();
     } else {
       _fill(editing);
       _loadForEdit(editing.id);
@@ -172,10 +213,76 @@ class _AddListingPageState extends State<AddListingPage> {
     _end = TimeOfDay.fromDateTime(PickupTimes.defaultEnd(start));
   }
 
+  List<TextEditingController> get _texts => [
+    _title,
+    _description,
+    _originalPrice,
+    _discountedPrice,
+    _stock,
+    _otherAllergens,
+    _repeat.stock,
+  ];
+
+  void _keepDraft() {
+    _kept = _KeptDraft(
+      userId: _userId,
+      texts: [for (final field in _texts) field.text],
+      category: _category,
+      isHalal: _isHalal,
+      allergens: {..._allergens},
+      photo: _photo,
+      day: _day,
+      start: _start,
+      end: _end,
+      repeats: _repeat.on,
+      repeatDays: {..._repeat.days},
+    );
+  }
+
+  // Fills a new form with what was typed before the session ended; used
+  // once, and only for the same account.
+  void _restoreKept() {
+    final kept = _kept;
+    if (kept == null || kept.userId != _userId) return;
+    _kept = null;
+    for (final (index, field) in _texts.indexed) {
+      field.text = kept.texts[index];
+    }
+    _category = kept.category;
+    _isHalal = kept.isHalal;
+    _allergens.addAll(kept.allergens);
+    _photo = kept.photo;
+    _day = kept.day;
+    _start = kept.start;
+    _end = kept.end;
+    _repeat.on = kept.repeats;
+    _repeat.days
+      ..clear()
+      ..addAll(kept.repeatDays);
+    _restored = true;
+  }
+
+  void _clearRestored() => setState(() {
+    for (final field in _texts) {
+      field.clear();
+    }
+    _category = null;
+    _isHalal = null;
+    _allergens.clear();
+    _photo = ListingPhotoDraft.keep;
+    _defaultPickup();
+    _timeError = null;
+    _repeat.on = false;
+    _repeat.days.addAll(ListingRepeat.everyDay);
+    _restored = false;
+  });
+
   // Server or connection trouble gets the slim failure strip with Try Again;
   // a refusal (a rule the listing broke) shows by Save with Save in view.
+  // An ended session keeps a new listing's details for after logging in.
   void _saveFailed(ApiException e) {
     if (!mounted) return;
+    if (e.statusCode == 401 && !_isEditing) _keepDraft();
     final retryable =
         e.statusCode == null || e.statusCode! >= 500 || e.statusCode == 429;
     if (retryable) {
@@ -209,16 +316,26 @@ class _AddListingPageState extends State<AddListingPage> {
     _end = TimeOfDay.fromDateTime(listing.pickupEnd);
   }
 
+  Future<void> _loadOrders(String id) async {
+    final repository = context.read<ListingRepository>();
+    try {
+      final own = await repository.fetchMineOne(id);
+      if (mounted) {
+        setState(() {
+          _activeOrders = own.activeOrderCount;
+          _unpaidOrders = own.unpaidOrderCount;
+        });
+      }
+    } on ApiException {
+      // Saving still reports a locked pickup time.
+    }
+  }
+
   // Active orders lock the pickup time; the vendor's other names feed the
   // same-item check. The server checks both again on save.
   Future<void> _loadForEdit(String id) async {
     final repository = context.read<ListingRepository>();
-    try {
-      final own = await repository.fetchMineOne(id);
-      if (mounted) setState(() => _activeOrders = own.activeOrderCount);
-    } on ApiException {
-      // Saving still reports a locked pickup time.
-    }
+    await _loadOrders(id);
     if (widget.existing.isNotEmpty) return;
     try {
       final mine = await repository.fetchMine();
@@ -266,7 +383,8 @@ class _AddListingPageState extends State<AddListingPage> {
             (_repeat.on && !_repeat.isValid)
       : _repeat.on;
 
-  bool get _dirty => _detailsChanged || _photo.isChange || _repeatChanged;
+  bool get _dirty =>
+      _restored || _detailsChanged || _photo.isChange || _repeatChanged;
 
   bool get _windowLocked => _isEditing && _activeOrders > 0;
 
@@ -334,6 +452,9 @@ class _AddListingPageState extends State<AddListingPage> {
 
   @override
   void dispose() {
+    if (!_isEditing && _dirty && _auth?.status == AuthStatus.unauthenticated) {
+      _keepDraft();
+    }
     _title.dispose();
     _description.dispose();
     _originalPrice.dispose();
@@ -704,6 +825,7 @@ class _AddListingPageState extends State<AddListingPage> {
           _end = TimeOfDay.fromDateTime(editing.pickupEnd);
         }
       });
+      if (e.code == 'PICKUP_LOCKED') await _loadOrders(editing.id);
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -871,6 +993,32 @@ class _AddListingPageState extends State<AddListingPage> {
                     },
                     child: const SizedBox.shrink(),
                   ),
+                  if (_restored)
+                    Padding(
+                      key: const ValueKey('kept-draft-note'),
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      child: InfoBox(
+                        tone: InfoTone.success,
+                        textAction: true,
+                        action: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                            ),
+                            onPressed: _clearRestored,
+                            child: const Text(
+                              'Start Over',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                        child: const Text(
+                          'You were signed out before this was saved. What '
+                          'you typed is back, so you can save it now.',
+                        ),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: Text(
@@ -1021,6 +1169,7 @@ class _AddListingPageState extends State<AddListingPage> {
                     ActiveOrdersNote(
                       key: const ValueKey('pickup-locked'),
                       count: _activeOrders,
+                      unpaid: _unpaidOrders,
                       onViewOrders: widget.onViewOrders == null
                           ? null
                           : _viewOrders,

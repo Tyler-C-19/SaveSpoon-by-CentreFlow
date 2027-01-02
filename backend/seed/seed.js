@@ -1,7 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const User = require('../src/models/User');
 const Vendor = require('../src/models/Vendor');
@@ -22,6 +22,8 @@ const { sampleOrders, sampleCart, SEED_REQUEST_PREFIX } = require('./sampleOrder
 const { sampleSearchListings, sampleRefreshOps } = require('./sampleSearchListings');
 const { campusStallRecords, campusListings } = require('./campusStalls');
 const { planSampleRatings } = require('./sampleRatings');
+const { missingDemoListings, missingDemoOrders, DEMO_LISTINGS, DEMO_ORDER_PREFIX } = require('./sampleDemo');
+const { DAILY_LISTINGS, missingDailyListings } = require('./dailyListings');
 const { refreshStallRating } = require('../src/services/ratingService');
 const { applySeedImages, applySeedStallPhotos } = require('./sampleImages');
 const { SAMPLE_ACCOUNTS, missingAccounts, missingStalls } = require('./sampleAccounts');
@@ -37,6 +39,7 @@ const NOTIFICATIONS_FLAG = '--notifications';
 const REPORTS_FLAG = '--reports';
 const REMOVE_REPORTS_FLAG = '--remove-reports';
 const RATINGS_FLAG = '--ratings';
+const DEMO_FLAG = '--demo';
 const DRY_RUN_FLAG = '--dry-run';
 const CUSTOMER_EMAILS = ['customer1@savespoon.test', 'customer2@savespoon.test'];
 const VENDOR_EMAILS = ['vendor1@savespoon.test', 'vendor2@savespoon.test', 'vendor3@savespoon.test'];
@@ -327,6 +330,51 @@ async function seedRatingsOnly() {
   console.log(`Seeded: ${plan.length} sample ratings across ${byStall.size} stalls. Other data unchanged.`);
 }
 
+// Adds items every sample stall sells daily, tomorrow's pickups, a bundle, past orders and their ratings for a demo.
+// Only what is missing is added; nothing already there is changed or deleted.
+async function seedDemo() {
+  await mongoose.connect(process.env.MONGODB_URI);
+  const dryRun = process.argv.includes(DRY_RUN_FLAG);
+  const customer = await User.findOne({ email: CUSTOMER_EMAILS[0] });
+  const stalls = await seededStalls();
+  if (!customer || stalls.includes(undefined)) {
+    console.log('The seeded customers or vendors are missing, so nothing changed.');
+    return;
+  }
+  const owners = await User.find({ email: { $in: Object.keys(DAILY_LISTINGS) } }, 'email');
+  const vendors = await Vendor.find({ user: { $in: owners.map((user) => user._id) } });
+  const dailyStalls = vendors.map((vendor) => ({
+    vendor, email: owners.find((user) => String(user._id) === String(vendor.user)).email,
+  }));
+  const titles = [...DEMO_LISTINGS, ...Object.values(DAILY_LISTINGS).flat()].map((item) => item.title);
+  const found = await Listing.find({ vendor: { $in: vendors.map((vendor) => vendor._id) }, title: { $in: titles } });
+  const fresh = [...missingDailyListings(dailyStalls, found), ...missingDemoListings(stalls, found)]
+    .map((fields) => new Listing(fields));
+  const existing = await Order.find({ customer: customer._id, requestId: { $regex: `^${DEMO_ORDER_PREFIX}` } }, 'requestId');
+  const orders = missingDemoOrders({ customer, stalls, listings: [...found, ...fresh], added: fresh, existing });
+
+  for (const listing of fresh) {
+    const { stallName } = vendors.find((vendor) => String(vendor._id) === String(listing.vendor));
+    const repeats = listing.repeat ? `, repeats on ${listing.repeat.days.length} days a week` : '';
+    console.log(`Listing: ${stallName}, ${listing.title}${repeats}`);
+  }
+  for (const order of orders) console.log(`Order: ${order.requestId}, ${order.quantity} x ${order.itemName}, ${order.status ?? 'pending'}`);
+  if (dryRun) {
+    console.log(`Dry run: ${fresh.length} listings and ${orders.length} orders would be added. Nothing changed.`);
+    return;
+  }
+  if (!fresh.length && !orders.length) {
+    console.log('The demo data is already there, so nothing changed.');
+    return;
+  }
+  if (fresh.length) await Listing.insertMany(fresh);
+  if (orders.length) await Order.insertMany(orders);
+  await addImages(fresh);
+  const rated = new Set(orders.filter((order) => order.rating).map((order) => String(order.vendor)));
+  for (const vendorId of rated) await refreshStallRating(new mongoose.Types.ObjectId(vendorId));
+  console.log(`Seeded: ${fresh.length} demo listings, ${orders.length} demo orders. Other data unchanged.`);
+}
+
 // Re-creates only the sample accounts that are gone, and any sample vendor's
 // stall that is gone, with that stall's sample listings.
 async function restoreAccounts() {
@@ -370,6 +418,10 @@ async function restoreAccounts() {
 async function seed() {
   if (process.argv.includes(RESTORE_ACCOUNTS_FLAG)) {
     await restoreAccounts();
+    return;
+  }
+  if (process.argv.includes(DEMO_FLAG)) {
+    await seedDemo();
     return;
   }
   if (process.argv.includes(RATINGS_FLAG)) {

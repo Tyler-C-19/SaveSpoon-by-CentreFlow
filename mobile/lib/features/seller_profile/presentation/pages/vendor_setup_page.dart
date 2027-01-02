@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/widgets/info_box.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/close_after_save.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
@@ -62,6 +63,7 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
   String? _placeId;
   bool _acceptsCard = false;
   bool _isLoading = false;
+  bool _isConfirming = false;
   bool _isLocating = false;
   String? _locationError;
   String? _error;
@@ -214,8 +216,13 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
     final locationChanged =
         _pin != initial.pin || _address.text.trim() != initial.address.trim();
     final confirm = widget.confirmLocationChange;
-    if (locationChanged && confirm != null && !await confirm(context)) return;
-    if (!mounted) return;
+    if (locationChanged && confirm != null) {
+      setState(() => _isConfirming = true);
+      final confirmed = await confirm(context);
+      if (!mounted) return;
+      setState(() => _isConfirming = false);
+      if (!confirmed) return;
+    }
 
     setState(() => _isLoading = true);
     try {
@@ -229,7 +236,8 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
         acceptsCard: _acceptsCard,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(
+      closeAfterSave(
+        context,
         losesBadge
             ? 'Stall details updated. Your stall is waiting to be re-verified.'
             : !locationChanged
@@ -392,7 +400,11 @@ class _VendorSetupPageState extends State<VendorSetupPage> {
                   ErrorText(_error),
                   AppButton(
                     label: _isEditing ? 'Save Changes' : 'Save and Continue',
-                    isLoading: _isLoading,
+                    // Not while the question itself is open on top.
+                    isLoading:
+                        _isLoading ||
+                        (_isConfirming &&
+                            (ModalRoute.isCurrentOf(context) ?? true)),
                     onPressed: _hasChanges ? _submit : null,
                   ),
                   if (!_isEditing) ...[

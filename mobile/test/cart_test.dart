@@ -476,6 +476,32 @@ void main() {
     expect(note, findsNothing);
   });
 
+  testWidgets('Try Again uses the cart as it is now', (tester) async {
+    var items = [_item()];
+    await _open(
+      tester,
+      (request) => request.url.path.endsWith('/checkout')
+          ? jsonResponse({'error': 'x'}, 500)
+          : jsonResponse(_cart(items)),
+    );
+    await placeOrder(tester);
+    items = [_item(), _item(id: 'l2', name: 'Mee Goreng')];
+    await Provider.of<CartProvider>(
+      tester.element(find.byType(CartPage)),
+      listen: false,
+    ).refresh();
+    await tester.pump();
+    await tester.tap(find.byTooltip('Try Again'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.textContaining('Mee Goreng'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a server failure retries with the same request ID', (
     tester,
   ) async {

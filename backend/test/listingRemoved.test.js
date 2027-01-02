@@ -13,7 +13,7 @@ const Favourite = require('../src/models/Favourite');
 const Order = require('../src/models/Order');
 const orderService = require('../src/services/orderService');
 const { signToken } = require('../src/services/tokenService');
-const { call } = require('./testServer');
+const { call, tomorrowAt } = require('./testServer');
 
 const inHours = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000);
 const vendorUser = new User({ name: 'Pak Din', email: 'vendor@example.com', role: 'vendor', emailVerified: true });
@@ -75,7 +75,7 @@ test('the vendor cannot change stock, turn on, edit, relist or re-photo a remove
     ['PATCH', 'stock', { quantity: 3, expectedQuantity: 5 }],
     ['PATCH', 'availability', { paused: false }],
     ['PATCH', '', edit],
-    ['POST', 'relist', { quantityAvailable: 5, pickupStart: inHours(3).toISOString(), pickupEnd: inHours(5).toISOString() }],
+    ['POST', 'relist', { quantityAvailable: 5, pickupStart: tomorrowAt(17).toISOString(), pickupEnd: tomorrowAt(19).toISOString() }],
     ['PATCH', 'photo', { crop: { x: 0, y: 0, width: 1, height: 1 } }],
     ['DELETE', 'photo', undefined],
   ];

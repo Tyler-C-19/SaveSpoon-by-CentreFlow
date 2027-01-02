@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -71,6 +73,7 @@ Future<void> runDeleteAccountFlow(
     builder: (_) => _ConfirmIdentityDialog(
       repository: repository,
       hasPassword: profile.hasPassword,
+      isGoogleLinked: profile.isGoogleLinked,
     ),
   );
   if (deleted != true) return;
@@ -242,22 +245,53 @@ class _ConfirmIdentityDialog extends StatefulWidget {
   const _ConfirmIdentityDialog({
     required this.repository,
     required this.hasPassword,
+    required this.isGoogleLinked,
   });
 
   final ProfileRepository repository;
   final bool hasPassword;
+  final bool isGoogleLinked;
 
   @override
   State<_ConfirmIdentityDialog> createState() => _ConfirmIdentityDialogState();
 }
 
 class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
+  // Long enough for the dialog to have shrunk above the keyboard.
+  static const Duration _resizeTime = Duration(milliseconds: 150);
+
   final _input = TextEditingController();
+  final _inputKey = GlobalKey();
+  final _errorKey = GlobalKey();
+  Timer? _showTimer;
+  double _keyboard = 0;
   bool _isLoading = false;
   String? _error;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboard > _keyboard) _scrollTo(_inputKey);
+    _keyboard = keyboard;
+  }
+
+  void _scrollTo(GlobalKey key) {
+    _showTimer?.cancel();
+    _showTimer = Timer(_resizeTime, () {
+      final target = key.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 200),
+      );
+    });
+  }
+
+  @override
   void dispose() {
+    _showTimer?.cancel();
     _input.dispose();
     super.dispose();
   }
@@ -282,7 +316,10 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
       );
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = e.message);
+        _scrollTo(_errorKey);
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -290,22 +327,73 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
 
   @override
   Widget build(BuildContext context) {
+    const title = DialogTitle('Confirm Deletion');
+    final actions = dialogActions(
+      context,
+      secondary: TextButton(
+        onPressed: _isLoading ? null : () => Navigator.pop(context, false),
+        child: const Text('Cancel', textAlign: TextAlign.center),
+      ),
+      primary: FilledButton(
+        style: AppButtonStyles.dangerFilled(context),
+        onPressed: _isLoading ? null : _delete,
+        child: _isLoading
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text('Delete Permanently', textAlign: TextAlign.center),
+      ),
+    );
+    // With the keyboard open there is too little room to pin the title and
+    // buttons, so they scroll with the box to type in.
+    final allScrolls =
+        LargeText.isLarge(context) ||
+        MediaQuery.sizeOf(context).height < 580 * LargeText.scaleOf(context);
+    final theme = Theme.of(context);
+    final padding = dialogContentPadding(context);
     return AlertDialog(
+      semanticLabel: allScrolls ? 'Confirm Deletion' : null,
       titlePadding: dialogTitlePadding(context),
-      contentPadding: dialogContentPadding(context),
-      title: const DialogTitle('Confirm Deletion'),
+      contentPadding: allScrolls
+          ? padding.copyWith(top: AppSpacing.lg, bottom: AppSpacing.md)
+          : padding,
+      title: allScrolls ? null : title,
+      actions: allScrolls ? null : actions,
       content: DialogBody(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (allScrolls) ...[
+              DefaultTextStyle.merge(
+                style:
+                    theme.dialogTheme.titleTextStyle ??
+                    theme.textTheme.headlineSmall,
+                child: title,
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             Text(
               widget.hasPassword
                   ? 'Enter your password to delete your account.'
                   : 'Type DELETE to delete your account.',
             ),
+            if (widget.hasPassword && widget.isGoogleLinked) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'This is your SaveSpoon password, not your Google password. '
+                'Forgot it? Log out and tap Forgot Password? on the log-in '
+                'page.',
+                key: const ValueKey('delete-account-google-hint'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             ProfileTextField(
+              key: _inputKey,
               width: DialogButtons.dialogRow(context),
               label: widget.hasPassword ? 'Password' : 'Type DELETE',
               icon: widget.hasPassword
@@ -316,25 +404,9 @@ class _ConfirmIdentityDialogState extends State<_ConfirmIdentityDialog> {
               textInputAction: TextInputAction.done,
             ),
             const SizedBox(height: AppSpacing.md),
-            ErrorText(_error),
+            ErrorText(_error, key: _errorKey),
+            if (allScrolls) ...actions,
           ],
-        ),
-      ),
-      actions: dialogActions(
-        context,
-        secondary: TextButton(
-          onPressed: _isLoading ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel', textAlign: TextAlign.center),
-        ),
-        primary: FilledButton(
-          style: AppButtonStyles.dangerFilled(context),
-          onPressed: _isLoading ? null : _delete,
-          child: _isLoading
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Delete Permanently', textAlign: TextAlign.center),
         ),
       ),
     );

@@ -157,7 +157,8 @@ export default function ReportPanel({ id, onClose, toReport = false, onOpen, onC
   }, [busy, close])
 
   const changed = useCallback((found) => {
-    if (found) setState({ data: found, error: '', errorId: null })
+    // A late reply for another report must not replace the one now open.
+    if (found) setState((current) => (current.data?.report?.id === found.report.id ? { data: found, error: '', errorId: null } : current))
     onChanged()
   }, [onChanged])
 

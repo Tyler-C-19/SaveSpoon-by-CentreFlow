@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/phone_input.dart';
 import '../../../../core/widgets/field_label.dart';
 
 // A form text box with its icon grown with the text and level with the first
@@ -159,6 +160,7 @@ class _IconTextFieldState extends State<IconTextField> {
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           validator: widget.validator,
           keyboardType: widget.keyboardType,
+          inputFormatters: PhoneInput.forType(widget.keyboardType),
           textInputAction: widget.textInputAction,
           minLines: widget.minLines,
           maxLines: widget.maxLines,

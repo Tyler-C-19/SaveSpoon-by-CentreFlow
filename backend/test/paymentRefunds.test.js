@@ -25,6 +25,12 @@ const { fakeStore, fakeStripe, noStripe } = require('./paymentFakes');
 const newId = () => new mongoose.Types.ObjectId();
 const MINUTE = 60 * 1000;
 const hoursFromNow = (hours) => new Date(Date.now() + hours * 60 * MINUTE);
+// Noon today in Malaysia, so a pickup a few hours ahead stays on the same day.
+const noonToday = () => {
+  const day = 24 * 60 * MINUTE;
+  const zone = 8 * 60 * MINUTE;
+  return new Date(Math.floor((Date.now() + zone) / day) * day - zone + day / 2);
+};
 
 let tasks;
 beforeEach(() => {
@@ -172,8 +178,8 @@ test('a whole-checkout cancel refunds each paid order on its own', async () => {
 test('vendor cancels refund card orders: one, a group, Sold out with its other orders, and Cancel All today', async () => {
   const stripe = fakeStripe();
   const listing = newId();
-  const now = new Date();
-  const pickupEnd = hoursFromNow(4);
+  const now = noonToday();
+  const pickupEnd = new Date(now.getTime() + 240 * MINUTE);
   const single = paidOrder({ listing, pickupEnd });
   const groupA = paidOrder({ checkoutId: 'checkout-2', pickupEnd });
   const groupB = paidOrder({ checkoutId: 'checkout-2', pickupEnd });
@@ -221,7 +227,7 @@ test("the vendor-cancel push tells the customer how much goes back to their card
 // ---- The summary -------------------------------------------------------------------------------
 
 test('"To collect" counts only Pay at Pickup money; paid card orders still count as orders today', async () => {
-  const now = new Date();
+  const now = noonToday();
   const soon = { pickupStart: new Date(now.getTime() + 30 * MINUTE), pickupEnd: new Date(now.getTime() + 90 * MINUTE) };
   fakeStore({
     orders: [

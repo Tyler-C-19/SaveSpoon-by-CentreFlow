@@ -1,5 +1,7 @@
 const { v2: cloudinary } = require('cloudinary');
 
+const { cleanPng } = require('./cleanPng');
+
 const FOLDER = 'savespoon/profile-photos';
 const SIZE = 512;
 const ORIGINAL_LIMIT = 1024;
@@ -37,7 +39,8 @@ function upload(buffer, { folder = FOLDER, publicId } = {}) {
     const stream = cloudinary.uploader.upload_stream(
       {
         resource_type: 'image',
-        transformation: [{ width: ORIGINAL_LIMIT, height: ORIGINAL_LIMIT, crop: 'limit' }],
+        // Cloudinary keeps a photo's location and camera details unless told to remove them.
+        transformation: [{ width: ORIGINAL_LIMIT, height: ORIGINAL_LIMIT, crop: 'limit', flags: 'force_strip' }],
         // A fixed publicId is the full path, so it isn't put under the folder again.
         ...(publicId ? { public_id: publicId, overwrite: true } : { folder }),
       },
@@ -46,7 +49,7 @@ function upload(buffer, { folder = FOLDER, publicId } = {}) {
         return resolve(asOriginal(result));
       }
     );
-    stream.end(buffer);
+    stream.end(cleanPng(buffer));
   });
 }
 

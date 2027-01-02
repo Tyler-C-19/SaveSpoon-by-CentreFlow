@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/large_text.dart';
+import '../../../../core/utils/phone_input.dart';
 import '../../../../core/utils/text_breaks.dart';
 import '../../../../core/widgets/field_label.dart';
 
@@ -238,7 +239,9 @@ class _ProfileTextFieldState extends State<ProfileTextField> {
           : widget.email
           ? TextInputType.emailAddress
           : widget.keyboardType,
-      inputFormatters: widget.email ? const [EmailBreaks()] : null,
+      inputFormatters: widget.email
+          ? const [EmailBreaks()]
+          : PhoneInput.forType(widget.keyboardType),
       obscureText: widget.isPassword && _obscured,
       autofillHints: widget.autofillHints,
       textInputAction: widget.textInputAction,

@@ -344,7 +344,10 @@ class _CartPageState extends State<CartPage> {
         _orderFailed(
           _placeFailed,
           status == null ? e.message : _serverProblem,
-          onRetry: () => _placeOrder(cart),
+          // The cart may have changed since.
+          onRetry: () {
+            if (provider.cart case final cart?) _placeOrder(cart);
+          },
         );
       } else {
         _requestId = null;

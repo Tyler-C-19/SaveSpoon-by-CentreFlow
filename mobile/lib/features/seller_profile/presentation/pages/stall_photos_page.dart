@@ -115,6 +115,9 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
   String? _loadError;
   String? _error;
   bool _saving = false;
+  // The strip saying a save failed, while it shows.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _failure;
+  late ScaffoldMessengerState _messenger;
   // Something was saved, even if a later step failed.
   bool _savedSome = false;
 
@@ -125,10 +128,28 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
     _load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
+  }
+
   void _show(List<StallPhoto> photos) {
     _saved = photos;
     _drafts = [for (final photo in photos) _Draft(saved: photo)];
     _removing.clear();
+  }
+
+  @override
+  void dispose() {
+    // Its Try Again needs this page.
+    if (_failure != null) {
+      final messenger = _messenger;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (messenger.mounted) _failure?.close();
+      });
+    }
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -466,13 +487,18 @@ class _StallPhotosPageState extends State<StallPhotosPage> {
   Future<void> _saveFailed(String reason) async {
     if (!mounted) return;
     setState(() => _saving = false);
-    showFailureSnackBar(
+    final strip = _failure = showFailureSnackBar(
       context,
       what: "Couldn't save your stall photos.",
       reason: _savedSome ? '$stallPhotosPartlySaved $reason' : reason,
       onRetry: _save,
       // A slow upload can fail over a minute later, when nobody is looking.
       stays: true,
+    );
+    unawaited(
+      strip.closed.then((_) {
+        if (_failure == strip) _failure = null;
+      }),
     );
     // Shows what is saved now, so the page never claims more than it has.
     if (_savedSome) await _load();

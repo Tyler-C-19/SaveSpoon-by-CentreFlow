@@ -80,11 +80,14 @@ class OwnListing {
     required this.listing,
     required this.pastSold,
     this.activeOrderCount = 0,
+    this.unpaidOrderCount = 0,
   });
 
   final Listing listing;
   final int pastSold;
   final int activeOrderCount;
+  // Active orders a customer is still paying for, not on the Orders page yet.
+  final int unpaidOrderCount;
 
   int get totalSold => pastSold + listing.soldCount;
 }
@@ -382,6 +385,7 @@ class ListingRepository {
     listing: Listing.fromJson(data['listing'] as Map<String, dynamic>),
     pastSold: data['pastSold'] as int? ?? 0,
     activeOrderCount: data['activeOrderCount'] as int? ?? 0,
+    unpaidOrderCount: data['unpaidOrderCount'] as int? ?? 0,
   );
 
   Future<OwnListing> fetchMineOne(String id) async =>

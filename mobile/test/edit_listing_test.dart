@@ -44,6 +44,7 @@ Map<String, dynamic> _json({
 
 class _Server {
   int activeOrders = 0;
+  int unpaidOrders = 0;
   int stock = 5;
   DateTime? start;
   DateTime? end;
@@ -57,6 +58,7 @@ class _Server {
         'listing': _json(stock: stock, start: start, end: end),
         'pastSold': 0,
         'activeOrderCount': activeOrders,
+        'unpaidOrderCount': unpaidOrders,
       });
     }
     if (request.method == 'GET' && path == '/api/listings/mine') {
@@ -317,6 +319,34 @@ void main() {
     expect(opened.results, ['orders']);
   });
 
+  testWidgets('an order still being paid for locks without a link to it', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _Server()
+        ..activeOrders = 1
+        ..unpaidOrders = 1,
+    );
+
+    expect(find.text('Locked while a customer is paying.'), findsOneWidget);
+    expect(find.text('View Active Orders'), findsNothing);
+  });
+
+  testWidgets('the locked note counts only the orders its link shows', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _Server()
+        ..activeOrders = 3
+        ..unpaidOrders = 1,
+    );
+
+    expect(find.text('Locked while 2 orders are active.'), findsOneWidget);
+    expect(find.text('View Active Orders'), findsOneWidget);
+  });
+
   testWidgets('View Active Orders asks first when there are unsaved changes', (
     tester,
   ) async {
@@ -393,10 +423,15 @@ void main() {
     tester,
   ) async {
     final server = _Server();
-    server.onPatch = (_) => jsonResponse({
-      'code': 'PICKUP_LOCKED',
-      'error': "Pickup time can't change while you have active orders.",
-    }, 409);
+    server.onPatch = (_) {
+      server
+        ..activeOrders = 1
+        ..unpaidOrders = 1;
+      return jsonResponse({
+        'code': 'PICKUP_LOCKED',
+        'error': "Pickup time can't change while you have active orders.",
+      }, 409);
+    };
     await _pump(tester, server);
 
     await tester.ensureVisible(find.text('End'));
@@ -405,6 +440,8 @@ void main() {
     await _tapSave(tester);
 
     expect(find.byKey(const ValueKey('pickup-locked')), findsOneWidget);
+    expect(find.text('Locked while a customer is paying.'), findsOneWidget);
+    expect(find.text('View Active Orders'), findsNothing);
     expect(find.text('Edit Listing'), findsOneWidget);
   });
 

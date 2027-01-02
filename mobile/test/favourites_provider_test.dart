@@ -115,6 +115,51 @@ void main() {
     expect(favourites.isFavourite('a'), isTrue);
   });
 
+  test('a heart turned off while the IDs load stays off', () async {
+    final server = _Server()..hold = Completer<void>();
+    final favourites = _provider(server);
+
+    final loading = favourites.ensureLoaded('u1');
+    await favourites.toggle('a');
+    await favourites.toggle('a');
+    server.hold!.complete();
+    await loading;
+
+    expect(favourites.isFavourite('a'), isFalse);
+    expect(favourites.isFavourite('b'), isTrue);
+  });
+
+  test('a heart tapped after a failed load survives the next tries', () async {
+    final server = _Server()..failIds = true;
+    final favourites = _provider(server);
+    await favourites.ensureLoaded('u1');
+    await favourites.toggle('c');
+
+    final retry = favourites.ensureLoaded('u1');
+    expect(favourites.isFavourite('c'), isTrue);
+    await retry;
+    expect(favourites.isFavourite('c'), isTrue);
+
+    server.failIds = false;
+    await favourites.ensureLoaded('u1');
+    expect(favourites.isFavourite('c'), isTrue);
+    expect(favourites.isFavourite('a'), isTrue);
+  });
+
+  test('a failed save before the IDs arrive leaves the saved heart', () async {
+    final server = _Server()
+      ..hold = Completer<void>()
+      ..failSaves = true;
+    final favourites = _provider(server);
+
+    final loading = favourites.ensureLoaded('u1');
+    await expectLater(favourites.toggle('a'), throwsA(isA<ApiException>()));
+    server.hold!.complete();
+    await loading;
+
+    expect(favourites.isFavourite('a'), isTrue);
+  });
+
   group('connecting to the API', () {
     late Uri sent;
     late ListingRepository repository;

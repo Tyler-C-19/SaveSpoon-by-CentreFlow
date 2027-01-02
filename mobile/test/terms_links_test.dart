@@ -179,4 +179,44 @@ void main() {
 
     expect(find.text(websiteFailed), findsOneWidget);
   });
+
+  testWidgets('a pressed link lightens its own words, with no highlight', (
+    tester,
+  ) async {
+    await pumpTick(tester);
+    double shade(String word) {
+      final spans = <TextSpan>[];
+      tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.text(termsAgreementLabel),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .visitChildren((span) {
+            spans.add(span as TextSpan);
+            return true;
+          });
+      return spans.singleWhere((span) => span.text == word).style!.color!.a;
+    }
+
+    expect(shade('Terms'), 1);
+    final press = await tester.startGesture(centerOfWord(tester, 'Terms'));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(shade('Terms'), closeTo(0.55, 0.01));
+    expect(shade('Privacy Policy'), 1);
+    final ink = tester.widget<InkWell>(link('Terms').first);
+    expect(
+      ink.overlayColor!.resolve({WidgetState.pressed}),
+      Colors.transparent,
+    );
+    expect(ink.splashFactory, NoSplash.splashFactory);
+
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(shade('Terms'), 1);
+    expect(opened, [termsUri]);
+  });
 }

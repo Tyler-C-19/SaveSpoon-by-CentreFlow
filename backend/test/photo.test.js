@@ -1,6 +1,7 @@
 // These tests replace Cloudinary and database calls with mocks and never connect to the shared database.
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
+const { v2: cloudinary } = require('cloudinary');
 
 const { query, call } = require('./testServer');
 const User = require('../src/models/User');
@@ -10,6 +11,7 @@ const { looksLikeImage } = require('../src/middleware/photoUpload');
 const { signToken } = require('../src/services/tokenService');
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+const PNG_WITH_TEXT = Buffer.concat([PNG.subarray(0, 8), Buffer.from('\0\0\0\x0ctEXtSECRET PLACE\0\0\0\0', 'latin1')]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(32)]);
 
@@ -249,4 +251,36 @@ test('the photo service refuses to run without keys', async () => {
   await assert.rejects(photoService.upload(PNG), photoService.PhotoError);
 
   saved.forEach(([k, v]) => { if (v !== undefined) process.env[k] = v; });
+});
+
+test('the stored original has no location or other hidden details, for every kind of photo', async () => {
+  const keys = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
+  const saved = keys.map((k) => [k, process.env[k]]);
+  keys.forEach((k) => { process.env[k] = 'test'; });
+  photoService.isConfigured.mock.restore();
+  photoService.upload.mock.restore();
+  const sent = [];
+  let bytes;
+  mock.method(cloudinary.uploader, 'upload_stream', (options, done) => {
+    sent.push(options);
+    return { end: (data) => { bytes = data; done(null, { public_id: 'new', secure_url: 'https://new', width: 600, height: 800 }); } };
+  });
+
+  try {
+    await photoService.upload(JPEG);
+    await photoService.upload(JPEG, { folder: 'savespoon/listing-photos' });
+    assert.deepEqual(bytes, JPEG);
+    await photoService.upload(PNG_WITH_TEXT);
+    assert.equal(bytes.includes('SECRET PLACE'), false);
+    const stored = await photoService.upload(JPEG, { publicId: 'savespoon/stall-photos/fixed' });
+
+    assert.deepEqual(stored, { id: 'new', originalUrl: 'https://new', width: 600, height: 800 });
+    assert.equal(sent.length, 4);
+    for (const { transformation } of sent) {
+      assert.deepEqual(transformation, [{ width: 1024, height: 1024, crop: 'limit', flags: 'force_strip' }]);
+      assert.match(cloudinary.utils.generate_transformation_string({ transformation }), /fl_force_strip/);
+    }
+  } finally {
+    saved.forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  }
 });

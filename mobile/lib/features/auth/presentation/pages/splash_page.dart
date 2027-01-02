@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../onboarding/presentation/intro_controller.dart';
 import '../../../seller_profile/data/map_warmup.dart';
+import '../../data/splash_store.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/brand_header.dart';
 import 'login_page.dart';
@@ -15,11 +17,19 @@ import 'login_page.dart';
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
-  static const Duration displayTime = Duration(milliseconds: 3400);
+  static const Duration displayTime = Duration(milliseconds: 4200);
+  // Later launches play the same sequence faster.
+  static const Duration shortTime = Duration(milliseconds: 2000);
+  // How long the still logo and slogan show when animations are turned off:
+  // on the first launch and on later ones.
+  static const Duration stillFirstTime = Duration(milliseconds: 2500);
+  static const Duration stillTime = Duration(milliseconds: 800);
   static const Key logoKey = Key('splash-logo');
   static const Key sheetKey = Key('splash-sheet');
 
   static const double startScale = 1.5;
+  static const String slogan =
+      "Great food isn't wasted.\nNeither is your money.";
 
   @override
   State<SplashPage> createState() => _SplashPageState();
@@ -33,10 +43,6 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     vsync: this,
     duration: SplashPage.displayTime,
   );
-  late final AnimationController _fadeOut = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 300),
-  );
   late final Animation<double> _circle = CurvedAnimation(
     parent: _controller,
     curve: const Interval(0, 0.26, curve: Curves.easeInOutCubic),
@@ -45,7 +51,7 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     parent: _controller,
     curve: const Interval(0.18, 0.4, curve: Curves.easeOutBack),
   );
-  late final Animation<double> _taglineIn = CurvedAnimation(
+  late Animation<double> _taglineIn = CurvedAnimation(
     parent: _controller,
     curve: const Interval(0.34, 0.47, curve: Curves.easeOut),
   );
@@ -71,9 +77,14 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
   bool _animationsOff = false;
   bool _timeUp = false;
   bool _leaving = false;
+  // Null until the store says whether this is the first launch.
+  bool? _short;
 
-  bool get _atDecisionPoint =>
-      _animationsOff ? _timeUp : _controller.value >= _decisionPoint;
+  bool get _atDecisionPoint {
+    if (_short == null) return false;
+    if (_animationsOff) return _timeUp;
+    return _controller.value >= _decisionPoint;
+  }
 
   @override
   void initState() {
@@ -100,11 +111,11 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     final user = _auth.user!;
     final home = AppRoutes.homeFor(user.role);
     if (user.needsVendorSetup) await warmUpMaps();
-    if (!mounted) return;
-    if (_animationsOff) return context.go(home);
-    _fadeOut.forward().whenComplete(() {
-      if (mounted) context.go(home);
-    });
+    // Knows before Home opens whether the intro shows, so the splash fades
+    // straight into it.
+    if (mounted) await context.read<IntroController?>()?.check(user.id);
+    // Home fades in over the splash, with no blank frame between.
+    if (mounted) context.go(home, extra: AppRoutes.splash);
   }
 
   void _continueToLogin() {
@@ -124,15 +135,38 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     if (_started) return;
     _started = true;
     _animationsOff = MediaQuery.disableAnimationsOf(context);
+    final store = context.read<SplashStore?>();
+    if (store == null) return _start(short: false);
+    store.seen().then((seen) {
+      if (!mounted) return;
+      if (!seen) store.markSeen();
+      setState(() => _start(short: seen));
+    });
+  }
+
+  void _start({required bool short}) {
+    _short = short;
+    if (short) {
+      _controller.duration = SplashPage.shortTime;
+      // With the logo rather than after it, to leave time to read it.
+      _taglineIn = CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.18, 0.28, curve: Curves.easeOut),
+      );
+    }
     if (_animationsOff) {
       _controller.value = _decisionPoint;
-      _timer = Timer(SplashPage.displayTime, () {
-        _timeUp = true;
-        _decide();
-      });
+      _waitThen(short ? SplashPage.stillTime : SplashPage.stillFirstTime);
     } else {
       _controller.forward();
     }
+  }
+
+  void _waitThen(Duration time) {
+    _timer = Timer(time, () {
+      _timeUp = true;
+      _decide();
+    });
   }
 
   @override
@@ -140,15 +174,17 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
     _timer?.cancel();
     _auth.removeListener(_decide);
     _controller.dispose();
-    _fadeOut.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    // Just wider than the screen's diagonal, so the circle grows over its
+    // whole time and only covers the corners at the end, also on the short
+    // later-launch sequence.
     final circleSize =
-        2 * math.sqrt(size.width * size.width + size.height * size.height);
+        1.04 * math.sqrt(size.width * size.width + size.height * size.height);
     final travel = BrandHeader.logoCentreY(context) - size.height / 2;
     final logoSize = BrandHeader.heightOf(context);
 
@@ -221,7 +257,7 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
           AnimatedBuilder(
             animation: _controller,
             builder: (context, child) => Transform.translate(
-              offset: const Offset(0, 170),
+              offset: Offset(0, logoSize * 0.81),
               child: Opacity(
                 opacity: (_taglineIn.value * (1 - _taglineOut.value)).clamp(
                   0.0,
@@ -231,17 +267,10 @@ class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
               ),
             ),
             child: Text(
-              'Save food. Save money.',
+              SplashPage.slogan,
+              textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(color: AppColors.onBrand),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: FadeTransition(
-                opacity: _fadeOut,
-                child: const ColoredBox(color: AppColors.page),
-              ),
             ),
           ),
         ],

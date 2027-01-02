@@ -10,6 +10,7 @@ import '../../../../core/widgets/chip_row.dart';
 import '../../../../core/widgets/failure_snack_bar.dart';
 import '../../../../core/widgets/load_error.dart';
 import '../../../../core/widgets/scroll_edge_fade.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../listings/data/listing_repository.dart';
 import '../../../notifications/presentation/providers/notifications_controller.dart';
 import '../../domain/sales_summary.dart';
@@ -71,6 +72,13 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
       });
     } catch (e) {
       if (!mounted || period != _period) return;
+      // An ended session signs out and this page closes (see build), as
+      // every other page goes to Log In; Try Again couldn't fix it.
+      if (e is ApiException &&
+          e.statusCode == 401 &&
+          context.read<AuthProvider?>() != null) {
+        return;
+      }
       final message = e is ApiException ? e.message : ServerMessages.unreadable;
       if (_loaded[period] == null) {
         setState(() => _error = message);
@@ -164,9 +172,27 @@ class _SalesHistoryPageState extends State<SalesHistoryPage> with AutoRefresh {
     }
   }
 
+  bool? _signedIn;
+
+  // This page sits over the tabs on the root navigator, so when the session
+  // ends it closes itself and Log In (or Account Suspended) shows.
+  void _watchSession() {
+    final signedIn = context.select<AuthProvider?, bool?>(
+      (auth) => auth == null ? null : auth.user != null,
+    );
+    final was = _signedIn;
+    _signedIn = signedIn;
+    if (was == true && signedIn == false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     _watchPushes();
+    _watchSession();
     final summary = _error == null ? _shown : _loaded[_period];
     final navBar = MediaQuery.paddingOf(context).bottom;
     const sides = EdgeInsets.symmetric(horizontal: AppSpacing.md);

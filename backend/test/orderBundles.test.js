@@ -8,7 +8,7 @@ const mongoose = require('mongoose');
 const User = require('../src/models/User');
 const Order = require('../src/models/Order');
 const { signToken } = require('../src/services/tokenService');
-const { bundlePipeline, publicBundleKey } = require('../src/services/orderService');
+const { bundlePipeline, ordersTotal, publicBundleKey } = require('../src/services/orderService');
 const { call } = require('./testServer');
 
 const makeUser = (role) => new User({ name: 'Test', email: `${role}@example.com`, role, emailVerified: true });
@@ -93,6 +93,14 @@ test('GET /api/orders sends each bundle with its stall, total and items', async 
   assert.deepEqual(res.body.orders.map((order) => order.itemName), ['Nasi Lemak', 'Teh Tarik']);
   assert.equal(bundle.orders[0].listingId, String(first.listing));
   assert.equal(bundle.orders[0].imageThumbUrl, 'https://img.test/nasi-thumb.jpg');
+});
+
+test('a bundle\'s total leaves out its cancelled items, unless all are cancelled', () => {
+  const order = (status, totalPrice) => ({ status, totalPrice });
+
+  assert.equal(ordersTotal([order('pending', 4.5), order('cancelled', 3)]), 4.5);
+  assert.equal(ordersTotal([order('completed', 0.1), order('confirmed', 0.2), order('cancelled', 3)]), 0.3);
+  assert.equal(ordersTotal([order('cancelled', 4.5), order('cancelled', 3)]), 7.5);
 });
 
 test('customers never get the vendor\'s ID, not even inside a bundle key', async () => {

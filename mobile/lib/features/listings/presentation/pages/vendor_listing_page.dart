@@ -71,6 +71,7 @@ class _VendorListingPageState extends State<VendorListingPage>
   // load, which leaves the section out).
   PreviouslySold? _previous;
   int _activeOrders = 0;
+  int _unpaidOrders = 0;
   String? _error;
   bool _savingStock = false;
   bool _switching = false;
@@ -99,6 +100,7 @@ class _VendorListingPageState extends State<VendorListingPage>
       if (!mounted) return;
       _pastSold = own.pastSold;
       _activeOrders = own.activeOrderCount;
+      _unpaidOrders = own.unpaidOrderCount;
       _show(own.listing);
     } on ApiException catch (e) {
       if (mounted && _listing == null) setState(() => _error = e.message);
@@ -841,6 +843,7 @@ class _VendorListingPageState extends State<VendorListingPage>
             ActiveOrdersNote(
               key: const ValueKey('delete-locked'),
               count: _activeOrders,
+              unpaid: _unpaidOrders,
               onViewOrders: widget.onViewOrders == null
                   ? null
                   : () => widget.onViewOrders!(context),

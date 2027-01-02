@@ -149,6 +149,47 @@ void main() {
       final put = sent.singleWhere((item) => item.method == 'PUT');
       expect(put.body!['quantity'], 10);
     });
+
+    testWidgets('a relisted item whose repeat fails to save still closes '
+        'the page and says so', (tester) async {
+      final sent = <SentRequest>[];
+      final json = listingJson(
+        start: DateTime(2026, 11, 6, 7),
+        end: DateTime(2026, 11, 6, 9),
+      );
+      await pumpRouted(
+        tester,
+        fakeListingServer(sent, json, repeatFails: true),
+        () => VendorListingPage(
+          listingId: 'l1',
+          initial: Listing.fromJson(json),
+          now: () => morning,
+          onRelist: (context, listing) => Navigator.of(context).push<Listing>(
+            MaterialPageRoute(
+              builder: (_) => RelistPage(listing: listing, now: () => morning),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Relist'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.bySemanticsLabel('Stock'), '10');
+      await tester.tap(find.byKey(const ValueKey('repeat-switch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Relist Item'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RelistPage), findsNothing);
+      expect(find.textContaining("Couldn't relist"), findsNothing);
+      expect(
+        find.text(
+          "Nasi Lemak is relisted, but its repeat settings weren't saved. "
+          'Server is busy.',
+        ),
+        findsOneWidget,
+      );
+      expect(sent.where((item) => item.method == 'POST'), hasLength(1));
+    });
   });
 
   group('vendor listing page', () {

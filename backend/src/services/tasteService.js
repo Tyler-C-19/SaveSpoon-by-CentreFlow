@@ -95,8 +95,8 @@ function createTaste({ now = Date.now, gemini = geminiService, save = saveToUser
 
   function startAi(userId, key, names, basedOn, namesKey) {
     const job = (async () => {
-      await save(userId, { aiAt: new Date(now()) });
       try {
+        await save(userId, { aiAt: new Date(now()) });
         const tags = checkAiTags(await gemini.findTasteTags(names), names);
         if (tags.length) await save(userId, { tags, source: 'ai', basedOn, namesKey });
       } catch (err) {

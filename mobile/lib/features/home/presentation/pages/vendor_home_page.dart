@@ -69,8 +69,9 @@ class VendorHomePage extends StatefulWidget {
 
 class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
   // The stall's name from the last figures this app run (one repository per
-  // run), so the welcome keeps it when the figures can't load.
-  static final Expando<String> _knownStallNames = Expando();
+  // run) and whose account it is, so the welcome keeps it when the figures
+  // can't load.
+  static final Expando<(String?, String)> _knownStallNames = Expando();
 
   SalesSummary? _today;
   SalesSummary? _month;
@@ -96,7 +97,10 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
       ]);
       if (!mounted) return;
       if (results[0].stallName.isNotEmpty) {
-        _knownStallNames[repository] = results[0].stallName;
+        _knownStallNames[repository] = (
+          context.read<AuthProvider>().user?.id,
+          results[0].stallName,
+        );
       }
       setState(() {
         _today = results[0];
@@ -121,8 +125,8 @@ class _VendorHomePageState extends State<VendorHomePage> with AutoRefresh {
   // knows, or else from the account's profile.
   Future<void> _loadStallName() async {
     final known = _knownStallNames[context.read<ListingRepository>()];
-    if (known != null) {
-      setState(() => _stallName = known);
+    if (known != null && known.$1 == context.read<AuthProvider>().user?.id) {
+      setState(() => _stallName = known.$2);
       return;
     }
     final profiles = context.read<ProfileRepository?>();

@@ -73,11 +73,15 @@ class OrderGroup {
       ? '$paymentLabelText · Card'
       : paymentLabelText;
 
+  // Times show to the minute, so seconds apart still read as one window.
   bool get sharesPickup => orders.every(
     (order) =>
-        order.pickupStart == first.pickupStart &&
-        order.pickupEnd == first.pickupEnd,
+        _close(order.pickupStart, first.pickupStart) &&
+        _close(order.pickupEnd, first.pickupEnd),
   );
+
+  static bool _close(DateTime a, DateTime b) =>
+      a.difference(b).abs() < const Duration(minutes: 1);
 
   List<VendorOrder> confirmableAt(DateTime now) => [
     for (final order in orders)

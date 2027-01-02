@@ -792,6 +792,64 @@ void main() {
     expect(find.text(CameraProblem.denied.message), findsOneWidget);
   });
 
+  testWidgets('typing codes does not ask Android for a refused camera again', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'dev.steenbakker.mobile_scanner/scanner/method',
+    );
+    var asked = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'state') return 2;
+      if (call.method == 'request') {
+        asked++;
+        return false;
+      }
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final server = _Server(
+      codes: {'K7MQ4P': 'o7'},
+      group: groupJson([vendorOrderJson(id: 'o7', status: 'confirmed')]),
+    );
+    // The viewfinder never settles while it moves, so frames are counted.
+    Future<void> settle() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await _pump(tester, server, const SizedBox());
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(MaterialPageRoute<void>(builder: (_) => const ScanPickupPage()));
+    await settle();
+    expect(asked, 1);
+
+    final input = find.byKey(const ValueKey('pickup-code-input'));
+    await tester.enterText(input, 'AAAAAA');
+    await settle();
+    await tester.tap(find.text('Type Again'));
+    await settle();
+    await tester.enterText(input, 'K7MQ4P');
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('pickup-sheet-not-yet')));
+    await settle();
+    expect(input, findsOneWidget);
+    expect(asked, 1);
+
+    await tester.tap(find.text('Turn On'));
+    await settle();
+    expect(asked, 2);
+  });
+
   testWidgets('no camera: no Allow Camera, just the code entry', (
     tester,
   ) async {

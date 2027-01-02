@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const MAX_WRONG_TRIES = 3;
 const LOCK_MS = 15 * 60 * 1000;

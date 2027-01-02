@@ -1,6 +1,6 @@
 const path = require('path');
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const User = require('../src/models/User');
 const { normaliseEmail, emailError, passwordError } = require('../src/validators/authValidators');

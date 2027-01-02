@@ -134,7 +134,8 @@ export default function OverviewPage() {
     }
   }, [token, range, reloadKey])
 
-  const text = rangeText(range)
+  // The figures on screen keep their own period's name until the new period's figures arrive.
+  const text = rangeText(data?.range ?? range)
   const previous = data?.previous
   const compare = (key, value) => (previous ? changeFrom(value, previous[key]) : null)
   const trendOf = (series) => series?.map((bucket) => bucket.count)

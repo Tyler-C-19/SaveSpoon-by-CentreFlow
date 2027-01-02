@@ -1,7 +1,7 @@
 // These tests replace database and Cloudinary calls with mocks and never connect to the shared database.
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const { query, call } = require('./testServer');
 const User = require('../src/models/User');
@@ -293,10 +293,10 @@ test('the summary gives the counts for the warning popups', async () => {
   assert.deepEqual(res.body, { listingCount: 3, activeListingCount: 1, activeOrderCount: 0 });
 });
 
-test('active orders are pending or confirmed with pickup still open', () => {
+test('active orders are being paid for, pending or confirmed, with pickup still open', () => {
   const now = new Date('2026-11-08T10:00:00Z');
   assert.deepEqual(accountService.activeOrderFilter({ vendor: 'v1' }, now), {
-    vendor: 'v1', status: { $in: ['pending', 'confirmed'] }, pickupEnd: { $gt: now },
+    vendor: 'v1', status: { $in: ['awaiting_payment', 'pending', 'confirmed'] }, pickupEnd: { $gt: now },
   });
 });
 

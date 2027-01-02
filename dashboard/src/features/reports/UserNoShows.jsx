@@ -7,13 +7,14 @@ import { noShowDates, noShowText, summaryPath } from './insights'
 export default function UserNoShows({ customerId }) {
   const { token } = useAuth()
   const [noShows, setNoShows] = useState(null)
+  const [error, setError] = useState('')
   const path = summaryPath({ kind: 'customer', id: customerId })
 
   useEffect(() => {
     let active = true
     apiRequest(path, { token })
       .then((found) => active && setNoShows(found.noShows))
-      .catch(() => {})
+      .catch((err) => active && setError(err.message))
     return () => {
       active = false
     }
@@ -24,7 +25,7 @@ export default function UserNoShows({ customerId }) {
     <div>
       <dt>No-shows</dt>
       <dd>
-        {noShows ? noShowText(noShows) : 'Checking…'}
+        {noShows ? noShowText(noShows) : error ? `Couldn't check for no-shows: ${error}` : 'Checking…'}
         {dates && <span className="caption report-fact-line">{dates}</span>}
       </dd>
     </div>

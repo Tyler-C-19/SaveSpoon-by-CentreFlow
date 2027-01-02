@@ -77,6 +77,13 @@ function captureBackground() {
   return tasks;
 }
 
+// Runs the last background task, which tells the stall's own phones, and returns the stalls told.
+async function stallsTold(tasks) {
+  const told = mock.method(notifications, 'stallOrdersChanged', async () => {});
+  await tasks.at(-1)();
+  return told.mock.calls.map((item) => item.arguments[0].map(String));
+}
+
 function orderRow(fields = {}) {
   return {
     _id: newId(),
@@ -178,12 +185,13 @@ test('Mark Collected completes a pending or confirmed order and tells the custom
   assert.equal(res.body.collected[0].status, 'completed');
   assert.equal(pending.status, 'completed');
   assert.ok(pending.completedAt instanceof Date);
-  assert.equal(tasks.length, 1, 'the pickup verified push is sent in the background');
+  assert.equal(tasks.length, 2, 'the pickup verified push is sent in the background');
+  assert.deepEqual(await stallsTold(tasks), [[String(vendorId)]], 'the stall\'s phones reload');
 
   const again = await call(`/api/orders/vendor/${pending._id}/collect`, { method: 'POST', body: {}, token });
   assert.equal(again.status, 200, 'collecting twice is harmless');
   assert.deepEqual(again.body.collected, []);
-  assert.equal(tasks.length, 1, 'and tells nobody again');
+  assert.equal(tasks.length, 2, 'and tells nobody again');
 });
 
 test('Mark Collected works before pickup starts and after it ends, but not on a cancelled order', async () => {
@@ -219,7 +227,8 @@ test('Mark All Collected completes every open item of the checkout at this stall
   assert.deepEqual(res.body.collected.map((item) => item.itemName).sort(), ['Nasi Lemak', 'Teh Tarik']);
   assert.equal(gone.status, 'cancelled');
   assert.equal(otherStallItem.status, 'pending');
-  assert.equal(tasks.length, 1);
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(await stallsTold(tasks), [[String(vendorId)]], 'the stall\'s phones reload');
 
   assert.equal(
     (await call(`/api/orders/vendor/${first._id}/collect`, { method: 'POST', body: { wholeGroup: 'yes' }, token })).status,
@@ -254,7 +263,7 @@ test('the customer gets one "Pickup verified" per stall, always pushed, then a r
   assert.equal(saved.length, 1);
   assert.equal(saved[0].type, 'pickup_verified');
   assert.equal(saved[0].title, 'Pickup verified');
-  assert.equal(saved[0].body, 'You collected 2 x Nasi Lemak and 1 x Teh Tarik from Warung Pak Din. Thanks for saving food! Tap to rate the stall.');
+  assert.equal(saved[0].body, 'You collected 2 x Nasi Lemak and 1 x Teh Tarik from Warung Pak Din. Thanks for saving food!');
   const visible = pushes.filter((push) => !push.message.silent);
   assert.equal(visible.length, 1, 'no switch turns it off');
   assert.equal(visible[0].message.data.type, 'pickup_verified');

@@ -5,6 +5,7 @@ import '../../../../core/widgets/info_box.dart';
 import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/close_after_save.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_text.dart';
 import '../../../../core/utils/large_text.dart';
@@ -110,7 +111,7 @@ class _FoodPrefsPageState extends State<FoodPrefsPage> {
     });
     try {
       await context.read<ProfileRepository>().saveFoodPrefs(_draft!);
-      if (mounted) Navigator.of(context).pop(FoodPrefsPage.doneMessage);
+      if (mounted) closeAfterSave(context, FoodPrefsPage.doneMessage);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.message);

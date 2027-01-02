@@ -17,7 +17,10 @@ const AI_SORTS = SORTS.filter((sort) => !['best', 'nearest', 'recommended'].incl
 const PLACE_LIST = CAMPUS_PLACES.map((place) => `${place.id}: ${place.aliases.join(', ')}`).join('\n');
 
 // Words that name no food or stall, so they never narrow the search.
-const GENERIC_WORDS = new Set(['food', 'foods', 'makanan', 'makan', 'meal', 'meals', 'dish', 'dishes', 'something', 'anything', 'eat']);
+const GENERIC_WORDS = new Set([
+  'food', 'foods', 'makanan', 'makan', 'meal', 'meals', 'dish', 'dishes', 'something', 'anything', 'eat',
+  'breakfast', 'lunch', 'dinner', 'supper', 'sarapan',
+]);
 
 const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu) ?? [];
 

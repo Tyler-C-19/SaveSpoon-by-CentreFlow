@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -8,8 +10,10 @@ import 'package:savespoon/core/theme/app_theme.dart';
 import 'package:savespoon/features/orders/data/order_repository.dart';
 import 'package:savespoon/features/orders/domain/order.dart';
 import 'package:savespoon/features/orders/domain/order_bundle.dart';
+import 'package:savespoon/features/orders/presentation/pages/bundle_details_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_confirmation_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/order_details_page.dart';
+import 'package:savespoon/features/orders/presentation/pages/order_route_page.dart';
 import 'package:savespoon/features/orders/presentation/pages/orders_page.dart';
 import 'package:savespoon/features/orders/presentation/widgets/bundle_card.dart';
 import 'package:savespoon/features/orders/presentation/widgets/cancel_order_dialog.dart';
@@ -110,7 +114,49 @@ Widget _opener(Future<void> Function(BuildContext context) open) => Scaffold(
 );
 
 void main() {
-  group('order opened from a link', () {});
+  group('order opened from a link', () {
+    testWidgets('a server that never answers ends in Try Again, not a '
+        'spinner', (tester) async {
+      var answer = false;
+      await _pump(
+        tester,
+        const OrderRoutePage(orderId: 'o1'),
+        width: 360,
+        scale: 2,
+        timeout: const Duration(seconds: 2),
+        answer: (request) async {
+          if (!answer) return Completer<http.Response>().future;
+          return jsonResponse({
+            'bundle': _bundle([_order('o1'), _order('o2', item: 'Teh Tarik')]),
+          });
+        },
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text("Couldn't load this order"), findsOneWidget);
+      expect(find.text(ServerMessages.timeout), findsOneWidget);
+      final retry = find.widgetWithText(FilledButton, 'Try Again');
+      expect(retry.hitTestable(), findsOneWidget);
+      expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+
+      answer = true;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.byType(BundleDetailsPage), findsOneWidget);
+    });
+
+    testWidgets('a missing order still opens its own page', (tester) async {
+      await _pump(
+        tester,
+        const OrderRoutePage(orderId: 'o1'),
+        width: 360,
+        scale: 1,
+        answer: (request) async => jsonResponse({'error': 'Not found.'}, 404),
+      );
+      expect(find.byType(OrderDetailsPage), findsOneWidget);
+      expect(find.text("Couldn't load this order"), findsOneWidget);
+    });
+  });
 
   for (final (width, scale) in _sizes) {
     group('at $width x$scale', () {

@@ -69,7 +69,7 @@ async function pdfBlob(page, found, filters, preparedBy, generatedAt) {
     page === 'overview' ? import('./overviewPdf') : import('./tablePdf'),
     loadLogo(),
   ])
-  const needsFont = kit.needsWideFont([JSON.stringify(found.data ?? found.rows), JSON.stringify(found.summary ?? '')])
+  const needsFont = kit.needsWideFont([JSON.stringify(found.data ?? found.rows), JSON.stringify(found.summary ?? ''), preparedBy])
   const font = needsFont ? await (await import('./font')).loadWideFont() : null
   const shared = { preparedBy, generatedAt, logo, font, filters }
   const doc = page === 'overview'

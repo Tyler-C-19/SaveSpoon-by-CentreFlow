@@ -149,6 +149,8 @@ CardPayments _payments(_FakeSheet sheet, ApiClient api) => CardPayments(
 );
 
 void main() {
+  setUp(() => ProcessingOverlay.showing.value = 0);
+
   testWidgets('Change shows the newly picked card at once', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
@@ -772,6 +774,65 @@ void main() {
         expect(body['declined'], isTrue);
       },
     );
+
+    testWidgets('a payment refunded at once says so, with no Try Again', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = ApiClient(
+        client: MockClient(
+          (_) async => jsonResponse({
+            'status': 'payment_failed',
+            'orders': [
+              {
+                ..._order(status: 'cancelled', paymentStatus: 'refund_pending'),
+                'cancelledBy': 'admin',
+                'cancelReason': 'no_longer_available',
+              },
+            ],
+          }),
+        ),
+      );
+      final payments = _payments(
+        _FakeSheet(const CardSheetResult(CardSheetOutcome.completed)),
+        api,
+      );
+      var placed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => payByCard(
+                context,
+                payments,
+                _start,
+                onPaid: (_) => placed = true,
+              ),
+              child: const Text('pay'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('pay'));
+      await _pay(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Order Not Placed'), findsOneWidget);
+      expect(find.text('Payment Refunded'), findsOneWidget);
+      expect(find.text(paymentRefundedMessage), findsOneWidget);
+      expect(find.textContaining("wasn't charged"), findsNothing);
+      expect(
+        find.byKey(const ValueKey('payment-failed-try-again')),
+        findsNothing,
+      );
+      expect(placed, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('payment-failed-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('payment-processing')), findsNothing);
+    });
 
     test('a payment still unconfirmed after the wait says so', () async {
       final server = _Server(statuses: ['awaiting_payment']);

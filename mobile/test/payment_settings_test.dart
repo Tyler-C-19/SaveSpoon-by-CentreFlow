@@ -1,10 +1,12 @@
 // My Profile > Payment, with the default payment method and saved cards, on its
 // own page. Stripe's sheet is faked and the server is a MockClient, so nothing
 // reaches Stripe.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savespoon/features/auth/presentation/providers/auth_provider.dart';
 import 'package:savespoon/features/home/presentation/widgets/role_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -353,7 +355,11 @@ void main() {
 
   group('in My Profile', () {
     // The whole app, signed in as a customer, on the Profile tab.
-    Future<void> openProfile(WidgetTester tester, {CardSheet? sheet}) async {
+    Future<void> openProfile(
+      WidgetTester tester, {
+      CardSheet? sheet,
+      Completer<void>? holdCards,
+    }) async {
       tester.view.physicalSize = const Size(1200, 3000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -373,6 +379,7 @@ void main() {
               });
             }
             if (path == '/api/payments/cards') {
+              await holdCards?.future;
               return jsonResponse({
                 'cards': [_card('pm_1')],
               });
@@ -399,6 +406,43 @@ void main() {
       await tester.tap(find.byType(ProfileChip));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('logging out forgets the saved cards', (tester) async {
+      await openProfile(
+        tester,
+        sheet: _SetupSheet(const CardSheetResult(CardSheetOutcome.completed)),
+      );
+      final page = tester.element(
+        find.byKey(const ValueKey('payment-summary')),
+      );
+      final payments = page.read<CardPayments?>()!;
+      expect(payments.savedCards, hasLength(1));
+
+      await page.read<AuthProvider>().logout();
+      await tester.pumpAndSettle();
+      expect(payments.savedCards, isNull);
+    });
+
+    testWidgets('cards that arrive after logging out are not kept', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      await openProfile(
+        tester,
+        sheet: _SetupSheet(const CardSheetResult(CardSheetOutcome.completed)),
+        holdCards: hold,
+      );
+      final page = tester.element(
+        find.byKey(const ValueKey('payment-summary')),
+      );
+      final payments = page.read<CardPayments?>()!;
+
+      await page.read<AuthProvider>().logout();
+      await tester.pumpAndSettle();
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(payments.savedCards, isNull);
+    });
 
     testWidgets('a customer sees a Payment summary; the pencil opens the '
         'Payment page', (tester) async {

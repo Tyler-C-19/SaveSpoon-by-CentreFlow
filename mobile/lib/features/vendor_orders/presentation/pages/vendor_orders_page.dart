@@ -437,6 +437,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     if (open.isEmpty) return;
     final ids = {for (final order in open) order.id};
     var others = 0;
+    setState(() => _busy.add(group.key));
     try {
       final fresh = await _repository.fetchGroup(open.first.id);
       for (final item in fresh.orders) {
@@ -444,6 +445,8 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       }
     } on ApiException {
       others = 0;
+    } finally {
+      if (mounted) setState(() => _busy.remove(group.key));
     }
     if (!mounted) return;
     final choice = await showVendorCancelDialog(

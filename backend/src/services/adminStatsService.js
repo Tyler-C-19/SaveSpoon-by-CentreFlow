@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Listing = require('../models/Listing');
 const Order = require('../models/Order');
-const { CANCEL_REASONS } = require('../models/Order');
+const { CANCEL_REASONS, HIDDEN_FROM_VENDOR } = require('../models/Order');
 const { onSaleFilter } = require('./onSale');
 
 const TIME_ZONE = 'Asia/Kuala_Lumpur';
@@ -110,8 +110,10 @@ function buildOverview({
   const customerByReason = Object.fromEntries(CANCEL_REASONS.map((reason) => [reason, 0]));
   customerByReason.not_given = 0;
   let byVendor = 0;
+  let bySaveSpoon = 0;
   for (const { _id: { by, reason }, count } of cancels) {
     if (by === 'vendor') byVendor += count;
+    else if (by === 'admin' || by === 'system') bySaveSpoon += count;
     else if (CANCEL_REASONS.includes(reason)) customerByReason[reason] += count;
     else customerByReason.not_given += count;
   }
@@ -153,23 +155,28 @@ function buildOverview({
       total: byStatus.cancelled,
       customerByReason,
       byVendor,
+      bySaveSpoon,
     },
   };
 }
 
 const isRange = (value) => Object.hasOwn(RANGES, value);
 
+// A card checkout still being paid for, or never paid, isn't an order.
+const PLACED = { paymentStatus: { $nin: HIDDEN_FROM_VENDOR } };
+
 async function getOverview(now = new Date(), range = DEFAULT_RANGE) {
   const { unit } = RANGES[range];
   let firstOrderAt = null;
   if (range === 'all') {
-    const first = await Order.findOne({}, { createdAt: 1 }).sort({ createdAt: 1 }).lean();
+    const first = await Order.findOne(PLACED, { createdAt: 1 }).sort({ createdAt: 1 }).lean();
     firstOrderAt = first?.createdAt ?? null;
   }
   const start = range === 'all' ? null : rangeStart(range, now);
   const inRange = start ? { createdAt: { $gte: start } } : {};
   const previousStart = start && addBuckets(start, unit, -RANGES[range].buckets);
   const inPrevious = start && { createdAt: { $gte: previousStart, $lt: start } };
+  const placedInRange = { ...PLACED, ...inRange };
   const people = { role: { $in: ['customer', 'vendor'] } };
   const byBucket = { $dateTrunc: { date: '$createdAt', unit, timezone: TIME_ZONE, startOfWeek: 'monday' } };
   const byStatusGroup = { $group: { _id: '$status', count: { $sum: 1 }, quantity: { $sum: '$quantity' }, value: { $sum: '$totalPrice' } } };
@@ -182,21 +189,21 @@ async function getOverview(now = new Date(), range = DEFAULT_RANGE) {
     User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
     User.countDocuments({ ...people, ...inRange }),
     Listing.countDocuments(onSaleFilter(now)),
-    Order.countDocuments({ createdAt: { $gte: dayStart(now) } }),
-    Order.aggregate([{ $match: inRange }, byStatusGroup]),
+    Order.countDocuments({ ...PLACED, createdAt: { $gte: dayStart(now) } }),
+    Order.aggregate([{ $match: placedInRange }, byStatusGroup]),
     Order.aggregate([
-      { $match: inRange },
+      { $match: placedInRange },
       { $group: { _id: byBucket, count: { $sum: 1 }, meals: { $sum: { $cond: [isCompleted, '$quantity', 0] } } } },
     ]),
     Order.aggregate([
-      { $match: { ...inRange, status: 'cancelled' } },
+      { $match: { ...placedInRange, status: 'cancelled' } },
       { $group: { _id: { by: '$cancelledBy', reason: '$cancelReason' }, count: { $sum: 1 } } },
     ]),
     User.aggregate([{ $match: { ...people, ...inRange } }, { $group: { _id: byBucket, count: { $sum: 1 } } }]),
-    inPrevious ? Order.aggregate([{ $match: inPrevious }, byStatusGroup]) : null,
+    inPrevious ? Order.aggregate([{ $match: { ...PLACED, ...inPrevious } }, byStatusGroup]) : null,
     inPrevious ? User.countDocuments({ ...people, ...inPrevious }) : null,
     Order.aggregate([
-      { $match: inRange },
+      { $match: placedInRange },
       {
         $group: {
           _id: '$vendor',
@@ -210,7 +217,7 @@ async function getOverview(now = new Date(), range = DEFAULT_RANGE) {
       { $limit: 5 },
     ]),
     Order.aggregate([
-      { $match: { ...inRange, status: { $ne: 'cancelled' } } },
+      { $match: { ...placedInRange, status: { $ne: 'cancelled' } } },
       { $group: { _id: { $hour: { date: '$pickupStart', timezone: TIME_ZONE } }, count: { $sum: 1 } } },
       { $sort: { count: -1, _id: 1 } },
       { $limit: 1 },

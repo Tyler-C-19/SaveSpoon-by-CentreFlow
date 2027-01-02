@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Icon from '../../core/components/Icon'
 import { plural } from '../moderation/moderation'
 import { Reveal } from '../vendors/VendorList'
@@ -12,6 +12,9 @@ export default function ReportActions({ data, onBusy, onChanged, refresh }) {
   const [dialog, setDialog] = useState(null)
   const [done, setDone] = useState('')
   const can = actionsFor(data)
+
+  // Leaving this report while it is read again must not hold the next one.
+  useEffect(() => () => onBusy(false), [onBusy])
 
   // The report is read again just before a dialog opens, so it uses today's figures.
   async function open(next) {

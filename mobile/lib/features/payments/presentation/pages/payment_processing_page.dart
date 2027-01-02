@@ -71,6 +71,7 @@ class ProcessingFailure {
     this.canRetry = false,
     this.title = 'Payment Failed',
     this.offersRetry = true,
+    this.refunded = false,
   });
 
   // The first step's new name: "Card Declined" or "Incomplete Payment".
@@ -94,10 +95,14 @@ class ProcessingFailure {
   // False after Cancel Payment or when SaveSpoon couldn't be reached: only
   // Back.
   final bool offersRetry;
+  // Paid, then refunded because the order could no longer go ahead.
+  final bool refunded;
 }
 
 // Cancel Payment on the Pay panel, worded so it doesn't read like a failure.
 const String paymentCancelledTitle = 'Payment Cancelled';
+const String orderNotPlacedTitle = 'Order Not Placed';
+const String paymentRefundedLabel = 'Payment Refunded';
 const String customerCancelledReason = 'You cancelled the payment.';
 
 // The processing screen laid over the whole app, above every page
@@ -968,7 +973,9 @@ class _FailureNote extends StatelessWidget {
         ?.copyWith(color: AppColors.textMuted);
     final cart = why.fromCart ? " Your cart hasn't changed." : '';
     final held = why.heldUntil;
-    final note = why.outOfTries
+    final note = why.refunded
+        ? 'Refunds usually take 5-10 working days to show.$cart'
+        : why.outOfTries
         ? 'Payment attempts exceeded, so your food is no longer held. You '
               'can order again to start a new payment.$cart'
         : held == null

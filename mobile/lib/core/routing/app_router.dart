@@ -1,7 +1,9 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/onboarding/presentation/intro_gate.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/presentation/pages/account_suspended_page.dart';
 import '../../features/auth/presentation/pages/complete_google_page.dart';
@@ -161,6 +163,112 @@ Page<void> _fadeInPage(GoRouterState state, Widget child) =>
       ),
       child: child,
     );
+
+// After the splash, Home fades in over the splash itself, which stays
+// underneath until it has, so no blank frame shows between them.
+Page<void> _shellPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) => _ShellPage(
+  key: state.pageKey,
+  afterSplash: state.extra == AppRoutes.splash,
+  animated: !MediaQuery.disableAnimationsOf(context),
+  child: child,
+);
+
+class _ShellPage extends Page<void> {
+  const _ShellPage({
+    required super.key,
+    required this.afterSplash,
+    required this.animated,
+    required this.child,
+  });
+
+  final bool afterSplash;
+  final bool animated;
+  final Widget child;
+
+  @override
+  Route<void> createRoute(BuildContext context) => _ShellRoute(this);
+}
+
+class _ShellRoute extends PageRoute<void> {
+  _ShellRoute(_ShellPage page)
+    : _afterSplash = page.afterSplash,
+      transitionDuration = !page.afterSplash
+          ? const Duration(milliseconds: 300)
+          : page.animated
+          ? const Duration(milliseconds: 450)
+          : Duration.zero,
+      super(settings: page);
+
+  final bool _afterSplash;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  AnimationController createAnimationController() => _afterSplash
+      ? AnimationController(
+          duration: transitionDuration,
+          vsync: const _SteadyTickers(),
+        )
+      : super.createAnimationController();
+
+  // The settings always hold the newest page.
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => (settings as _ShellPage).child;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => _afterSplash
+      ? FadeTransition(
+          opacity: animation.drive(CurveTween(curve: Curves.easeInOut)),
+          child: child,
+        )
+      : ColoredBox(
+          color: AppColors.page,
+          child: FadeTransition(opacity: animation, child: child),
+        );
+}
+
+// Moves on by two frames at most each time, so the slow frame that builds Home
+// delays the fade rather than skipping it.
+class _SteadyTickers implements TickerProvider {
+  const _SteadyTickers();
+
+  static const Duration _longestStep = Duration(milliseconds: 32);
+
+  @override
+  Ticker createTicker(TickerCallback onTick) {
+    var last = Duration.zero;
+    var shown = Duration.zero;
+    return Ticker((elapsed) {
+      final step = elapsed - last;
+      last = elapsed;
+      shown += step > _longestStep ? _longestStep : step;
+      onTick(shown);
+    });
+  }
+}
 
 Page<T> _slideInPage<T>(GoRouterState state, Widget child) =>
     CustomTransitionPage<T>(
@@ -450,9 +558,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ),
     ),
     StatefulShellRoute.indexedStack(
-      pageBuilder: (context, state, shell) => _fadeInPage(
+      pageBuilder: (context, state, shell) => _shellPage(
+        context,
         state,
-        RoleShell(shell: shell, tabs: RoleShell.customerTabs),
+        IntroGate(
+          role: 'customer',
+          child: RoleShell(shell: shell, tabs: RoleShell.customerTabs),
+        ),
       ),
       branches: [
         _tab(AppRoutes.customerHome, const HomePage(showBrowse: true)),
@@ -465,9 +577,13 @@ GoRouter createAppRouter(AuthProvider auth) => GoRouter(
       ],
     ),
     StatefulShellRoute.indexedStack(
-      pageBuilder: (context, state, shell) => _fadeInPage(
+      pageBuilder: (context, state, shell) => _shellPage(
+        context,
         state,
-        RoleShell(shell: shell, tabs: RoleShell.vendorTabs),
+        IntroGate(
+          role: 'vendor',
+          child: RoleShell(shell: shell, tabs: RoleShell.vendorTabs),
+        ),
       ),
       branches: [
         _tab(AppRoutes.vendorHome, const HomePage()),

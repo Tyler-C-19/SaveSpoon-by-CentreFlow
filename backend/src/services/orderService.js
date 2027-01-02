@@ -6,6 +6,7 @@ const Order = require('../models/Order');
 const notifications = require('./notificationService');
 const { withPickupCodes } = require('./pickupCodeService');
 const { onSaleFilter } = require('./onSale');
+const { oneAtATime } = require('./oneAtATime');
 const { rateUntil } = require('./ratingService');
 
 const LISTING_GONE = 'LISTING_GONE';
@@ -35,6 +36,12 @@ const notEnoughStock = (title, available) => ({
 });
 
 const roundMoney = (value) => Math.round(value * 100) / 100;
+
+// What the orders come to without the cancelled ones; all of them if every one is cancelled.
+function ordersTotal(orders) {
+  const kept = orders.filter((order) => order.status !== 'cancelled');
+  return roundMoney((kept.length ? kept : orders).reduce((sum, order) => sum + order.totalPrice, 0));
+}
 
 const isDuplicateKey = (err) => err?.code === 11000;
 
@@ -96,7 +103,11 @@ function orderFields({ customer, listing, vendor, quantity, requestId, checkoutI
 }
 
 // Pay at Pickup unless the customer chose card, which the server checks again here.
-async function placeOrder({ customer, listingId, quantity, requestId, paymentMethod = 'pay_at_pickup' }) {
+function placeOrder(request) {
+  return oneAtATime(`order:${request.customer}`, () => placeOneOrder(request));
+}
+
+async function placeOneOrder({ customer, listingId, quantity, requestId, paymentMethod = 'pay_at_pickup' }) {
   const payments = require('./paymentService');
   const earlier = await Order.findOne({ customer, requestId });
   if (earlier) return { order: earlier, repeated: true, payment: await payments.resumePayment([earlier]) };
@@ -119,7 +130,7 @@ async function placeOrder({ customer, listingId, quantity, requestId, paymentMet
   try {
     order = await Order.create({
       ...orderFields({ customer, listing, vendor, quantity, requestId }),
-      ...payments.paymentFields(paymentMethod),
+      ...payments.paymentFields(paymentMethod, [listing.pickupEnd]),
     });
   } catch (err) {
     await releaseStock(listing._id, quantity);
@@ -146,7 +157,7 @@ const ORDER_AGAIN_SIZE = 6;
 const ORDER_AGAIN_LOOKBACK = 50;
 
 const ORDER_FIELDS = 'itemName category imageThumbUrl stallName pickupAddress pickupStart pickupEnd quantity unitPrice originalUnitPrice totalPrice status checkoutId createdAt cancelledAt cancelledBy cancelReason cancelNote confirmedAt arriveAround arriveChanges pickupCode paymentMethod paymentStatus paymentFailure paymentIntentId refundedAt cardBrand cardLast4 completedAt rating';
-const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl status createdAt vendor';
+const CARD_FIELDS = 'title description category isHalal originalPrice discountedPrice quantityAvailable soldCount pickupStart pickupEnd allergens otherAllergens imageUrl imageThumbUrl status createdAt vendor location';
 
 // Upcoming: still to collect. History: finished, cancelled, or the pickup window has passed.
 function orderTabQuery(tab, customer, now = new Date()) {
@@ -200,7 +211,7 @@ function bundleView(key, orders) {
     key: publicBundleKey(key),
     stallName: first.stallName,
     checkoutId: first.checkoutId ?? null,
-    totalPrice: roundMoney(orders.reduce((sum, order) => sum + order.totalPrice, 0)),
+    totalPrice: ordersTotal(orders),
     orders,
   };
 }
@@ -298,16 +309,21 @@ async function orderAgainListings(customer, now = new Date()) {
   );
   const vendors = await Vendor.find(
     { _id: { $in: listings.map((listing) => listing.vendor) } },
-    'stallName',
+    'stallName acceptsCard',
     { lean: true }
   );
-  const stallNames = new Map(vendors.map((vendor) => [String(vendor._id), vendor.stallName]));
+  const stalls = new Map(vendors.map((vendor) => [String(vendor._id), vendor]));
 
   return listings
-    .filter((listing) => stallNames.has(String(listing.vendor)))
+    .filter((listing) => stalls.has(String(listing.vendor)))
     .sort((a, b) => ids.indexOf(String(a._id)) - ids.indexOf(String(b._id)))
     .slice(0, ORDER_AGAIN_SIZE)
-    .map(({ vendor, ...listing }) => ({ ...listing, stallName: stallNames.get(String(vendor)) }));
+    .map(({ vendor, location, ...listing }) => ({
+      ...listing,
+      location: location?.coordinates,
+      stallName: stalls.get(String(vendor)).stallName,
+      acceptsCard: stalls.get(String(vendor)).acceptsCard === true,
+    }));
 }
 
 const CANCEL_GRACE_MS = 5 * 60 * 1000;
@@ -668,4 +684,5 @@ module.exports = {
   placeOrder,
   isDuplicateKey,
   roundMoney,
+  ordersTotal,
 };

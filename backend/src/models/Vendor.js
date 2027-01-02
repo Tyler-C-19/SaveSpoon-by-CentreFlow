@@ -44,7 +44,16 @@ const vendorSchema = new mongoose.Schema(
     ratingAverage: { type: Number, min: 1, max: 5 },
     ratingCount: { type: Number, min: 0 },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    // Which admin changed the status stays off the vendor's phone.
+    toJSON: {
+      transform(doc, ret) {
+        delete ret.verificationChangedBy;
+        return ret;
+      },
+    },
+  }
 );
 
 vendorSchema.index({ location: '2dsphere' });

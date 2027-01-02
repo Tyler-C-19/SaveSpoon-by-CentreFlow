@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../onboarding/presentation/intro_controller.dart';
 import '../../../../core/widgets/page_app_bar.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_router.dart';
@@ -540,6 +541,17 @@ class _ProfilePageState extends State<ProfilePage> {
                   title: 'Help',
                   tallContent: true,
                   children: [
+                    if (context.read<IntroController?>() case final intro?)
+                      _HelpLink(
+                        id: 'profile-show-intro',
+                        icon: Icons.explore_outlined,
+                        label: 'Take the App Tour',
+                        onPressed: () {
+                          // The tour runs over the tabs, so this page closes.
+                          Navigator.of(context).pop();
+                          intro.replay();
+                        },
+                      ),
                     _HelpLink(
                       id: 'profile-contact',
                       icon: Icons.mail_outline,

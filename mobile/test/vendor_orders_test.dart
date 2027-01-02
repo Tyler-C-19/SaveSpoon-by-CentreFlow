@@ -57,6 +57,8 @@ class _Server {
     ],
   };
   Map<String, dynamic>? detail;
+  // One order's details wait for this while it is set.
+  Completer<void>? holdDetail;
   // What a cancel returns; one cancelled order unless a test says otherwise.
   List<Map<String, dynamic>>? cancelled;
   bool fail;
@@ -136,7 +138,13 @@ Future<void> _open(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(
-    client: MockClient((request) async => server.respond(request)),
+    client: MockClient((request) async {
+      if (request.method == 'GET' &&
+          request.url.path == '/api/orders/vendor/o1') {
+        await server.holdDetail?.future;
+      }
+      return server.respond(request);
+    }),
   );
   await tester.pumpWidget(
     MultiProvider(
@@ -430,7 +438,7 @@ void main() {
     ) async {
       await _open(
         tester,
-        _Server(groups: [placedAgo(const Duration(minutes: 9, seconds: 58))]),
+        _Server(groups: [placedAgo(const Duration(minutes: 9, seconds: 54))]),
       );
       expect(tag, findsOneWidget);
       // On the photo's corner, so it takes no room from the text.
@@ -438,8 +446,8 @@ void main() {
       expect(photo.contains(tester.getRect(tag).topLeft), isTrue);
       expect(photo.contains(tester.getRect(tag).bottomRight), isTrue);
       // The tag's time is checked against the real clock.
-      await tester.runAsync(() => Future.delayed(const Duration(seconds: 3)));
-      await tester.pump(const Duration(seconds: 3));
+      await tester.runAsync(() => Future.delayed(const Duration(seconds: 7)));
+      await tester.pump(const Duration(seconds: 7));
       await tester.pumpAndSettle();
       expect(tag, findsNothing);
     });
@@ -937,6 +945,27 @@ void main() {
       expect(find.text('Order cancelled.'), findsOneWidget);
     },
   );
+
+  testWidgets('Cancel is busy while the order is checked, and asks once', (
+    tester,
+  ) async {
+    final hold = Completer<void>();
+    final server = _Server(groups: [_single()])..holdDetail = hold;
+    await _open(tester, server);
+    final cancel = find.byKey(const ValueKey('vendor-order-cancel'));
+    await tester.tap(cancel);
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(cancel).onPressed, isNull);
+    await tester.tap(cancel, warnIfMissed: false);
+    await tester.pump();
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(cancel).onPressed, isNotNull);
+    await tester.tap(find.text('Keep Order').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel This Order?'), findsNothing);
+  });
 
   testWidgets('Keep Order sends nothing', (tester) async {
     final server = _Server(groups: [_single()]);

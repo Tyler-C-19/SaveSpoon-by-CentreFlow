@@ -3,6 +3,7 @@ process.env.JWT_SECRET = 'test-secret';
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcrypt');
 
 const app = require('../src/app');
 const User = require('../src/models/User');
@@ -22,6 +23,13 @@ const GOOGLE = {
 let users;
 let emails;
 let logged;
+
+// Counts a code try the way the database does: only while tries are left.
+const countTry = (user) => {
+  if (!user || user.otpAttempts >= otpService.MAX_ATTEMPTS) return null;
+  user.otpAttempts = (user.otpAttempts ?? 0) + 1;
+  return user;
+};
 
 const query = (doc) => {
   const promise = Promise.resolve(doc);
@@ -47,6 +55,7 @@ beforeEach(() => {
   });
   mock.method(User, 'findById', (id) =>
     Promise.resolve([...users.values()].find((u) => u.id === id) ?? null));
+  mock.method(User, 'findOneAndUpdate', async ({ _id }) => countTry([...users.values()].find((u) => u.id === String(_id))));
   mock.method(User.prototype, 'save', async function save() {
     users.set(this.email, this);
     return this;
@@ -544,4 +553,35 @@ test('an unsuspended account logs in again', async () => {
 test('an account saved before suspensions existed counts as active', () => {
   const user = new User({ name: 'Old', email: 'old@example.com' });
   assert.equal(user.status, 'active');
+});
+
+test('guesses sent at the same time all count: only 5 are ever checked against the code', async () => {
+  const stored = new User({ name: 'Test', email: 'one@example.com', role: 'customer' });
+  await otpService.issueCode(stored, 'verify_email');
+  // Every request reads its own copy, before any of the others has counted.
+  const copies = Array.from({ length: 20 }, () => new User(stored.toObject({ transform: false })));
+  copies.forEach((copy) => Object.assign(copy, {
+    otpHash: stored.otpHash, otpPurpose: stored.otpPurpose, otpExpiresAt: stored.otpExpiresAt, otpAttempts: 0,
+  }));
+  const update = mock.method(User, 'findOneAndUpdate', async () => countTry(stored));
+  const compared = mock.method(bcrypt, 'compare', async () => false);
+
+  await Promise.all(copies.map((copy) => otpService.checkCode(copy, 'verify_email', '000000')));
+
+  assert.equal(compared.mock.callCount(), otpService.MAX_ATTEMPTS);
+  assert.equal(update.mock.calls[0].arguments[0].otpHash, stored.otpHash, 'a new code starts its own count');
+});
+
+test('resetting the password ends every earlier log-in', async () => {
+  const user = new User({ name: 'Test', email: 'one@example.com', role: 'customer', emailVerified: true });
+  users.set(user.email, user);
+  const old = jwt.sign({ sub: user.id, iat: Math.floor(Date.now() / 1000) - 60 }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  const headers = { Authorization: `Bearer ${old}` };
+  assert.equal((await api('GET', '/me', undefined, headers)).status, 200);
+
+  await api('POST', '/forgot-password', { email: user.email });
+  const reset = await api('POST', '/reset-password', { email: user.email, code: emails[0].code, newPassword: 'newpass123' });
+
+  assert.equal(reset.status, 200);
+  assert.equal((await api('GET', '/me', undefined, headers)).status, 401);
 });

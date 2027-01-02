@@ -206,6 +206,7 @@ The API runs on `http://localhost:5000` by default.
 | `npm run dev` | Start the API with auto-reload |
 | `npm test` | Run the backend tests |
 | `npm run seed` | Fill your database with sample users, vendors, listings and orders |
+| `npm run seed -- --demo` | Add items every sample stall sells daily, tomorrow pickups, a bundle, past orders and ratings (add `--dry-run` to only list them) |
 | `npm run seed-history` | Add past orders for the admin dashboard (removable on their own) |
 | `npm run seed-vendors` | Add demo stalls in every verification state for the dashboard |
 | `npm run create-admin` | Create an admin account from the details in `.env` |

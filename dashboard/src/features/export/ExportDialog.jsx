@@ -105,7 +105,7 @@ export default function ExportDialog({ page, initial, onClose }) {
     >
       <form className="dialog export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-title" aria-busy={busy} onSubmit={download}>
         <h2 id="export-title">{TITLES[page]}</h2>
-        <p className="caption">Starts with what&apos;s on the page. Changes here don&apos;t change the page.</p>
+        <p className="caption">Starts with {page === 'overview' ? "what's on the page" : 'the filters on the page, not the search'}. Changes here don&apos;t change the page.</p>
 
         {CHOICES[page].map(([key, label, options]) => (
           <div key={key} className="export-choice">

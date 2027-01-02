@@ -141,9 +141,11 @@ class PicFrame {
       frame: frame,
       zoom: next.zoom,
       aspect: aspect,
+      // Rounding can leave the picture a hair smaller than the frame, so
+      // the lower bound never goes above zero.
       offset: Offset(
-        next.offset.dx.clamp(frame - shown.width, 0.0),
-        next.offset.dy.clamp(frameHeight - shown.height, 0.0),
+        next.offset.dx.clamp(math.min(frame - shown.width, 0.0), 0.0),
+        next.offset.dy.clamp(math.min(frameHeight - shown.height, 0.0), 0.0),
       ),
     );
   }

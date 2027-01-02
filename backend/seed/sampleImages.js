@@ -19,6 +19,11 @@ const SAMPLE_IMAGES = {
   'Chicken Sandwich': 'chicken-sandwich.jpg',
   'Assorted Kuih Box': 'kuih-box.jpg',
   'Kuey Teow Goreng': 'kuey-teow-goreng.jpg',
+  'Nasi Lemak Harian': 'nasi-lemak-ayam.jpg',
+  'Kuih Petang Box': 'kuih-box.jpg',
+  'Ayam Goreng Lunch Box': 'ayam-goreng-rice.jpg',
+  'Kuey Teow Lunch Box': 'kuey-teow-goreng.jpg',
+  'Breakfast Sandwich Pack': 'chicken-sandwich.jpg',
 };
 
 // Stall photos for the 3 sample stalls, in seed order: the stall itself

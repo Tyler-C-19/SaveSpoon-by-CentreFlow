@@ -140,7 +140,8 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
   }
 
   // Once the tick has finished: asks for notifications if this phone never
-  // has, then schedules the new order's pickup reminders.
+  // has (a customer who skipped the intro), then schedules the new order's
+  // pickup reminders.
   void _scheduleReminders(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
     _controller.removeStatusListener(_scheduleReminders);
@@ -180,10 +181,17 @@ class _OrderConfirmationPageState extends State<OrderConfirmationPage>
       setState(() => _cancelling = false);
       await Navigator.of(context).push(
         orderCancelledRoute(
-          OrderCancelledPage(
-            cancelled: result.cancelled,
-            skipped: result.skipped,
-            onDone: (context) => context.go(AppRoutes.customerOrders),
+          // Back must not return to Order Placed.
+          PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) context.go(AppRoutes.customerOrders);
+            },
+            child: OrderCancelledPage(
+              cancelled: result.cancelled,
+              skipped: result.skipped,
+              onDone: (context) => context.go(AppRoutes.customerOrders),
+            ),
           ),
         ),
       );
