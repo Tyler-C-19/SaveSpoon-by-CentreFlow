@@ -46,6 +46,8 @@ adb shell am start -a android.intent.action.VIEW -d "https://savespoon.com/p/K7M
 
 `get-app-links` should show `savespoon.com: verified`.
 
-## Domain lease
+## When the domain expires
 
-savespoon.com is leased for one year (from November 2026). Before the lease ends, either renew it or change `pickupLinkBase` so QRs hold the bare code. Otherwise camera scans could land on someone else's site.
+savespoon.com expires on 9 November 2027. From that day, an app that uses our server shows an end notice, so it makes no more QRs.
+
+A copy with its own server carries on. Before that date, change its `pickupLinkBase` to your own site (with your own intent filter and `assetlinks.json`), or to an empty text so QRs hold the bare code. Otherwise camera scans could land on someone else's site.

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,9 +34,9 @@
   <a class="skip-link" href="#main">Skip to content</a>
 
   <div class="ended" id="ended" role="note" hidden>
-    <strong>SaveSpoon is no longer maintained.</strong>
-    The app may still open, but it can no longer connect: its server is not run by the
-    team any more. Please don't download it or sign in.
+    <strong>SaveSpoon has ended.</strong>
+    The app can no longer connect, and its old web address may now belong to someone else.
+    Please uninstall the app, and don't sign in.
   </div>
 
   <header class="site-header">
@@ -51,7 +51,7 @@
         </button>
         <ul class="nav-links" id="nav-links">
           <li><a href="../">Home</a></li>
-          <li><a href="../#how">How it works</a></li>
+          <li><a href="../#how">How It Works</a></li>
           <li class="nav-optional"><a href="../#goals">Goals</a></li>
           <li class="nav-optional"><a href="../#team">Team</a></li>
           <li><a href="../faq/">FAQ</a></li>
@@ -76,24 +76,23 @@
           <a href="../privacy/" aria-current="page">Privacy</a>
         </nav>
         <h1>Privacy Policy</h1>
-        <p class="updated">Last updated: 17 December 2026</p>
-        <p class="draft-note" role="note">Draft – to be reviewed by the team. The app is still being built, so this page will change.</p>
+        <p class="updated">Last updated: 2 January 2027</p>
       </div>
     </div>
 
     <div class="container legal-layout">
       <nav class="toc" aria-label="On this page">
-        <p class="toc-title">On this page</p>
+        <p class="toc-title">On This Page</p>
         <ol>
-            <li><a href="#what-the-app-collects">What the app collects</a></li>
-            <li><a href="#what-other-users-can-see">What other users can see</a></li>
-            <li><a href="#where-your-data-goes">Where your data goes</a></li>
-            <li><a href="#what-we-don-t-do">What we don't do</a></li>
-            <li><a href="#this-website">This website</a></li>
-            <li><a href="#deleting-your-account">Deleting your account</a></li>
-            <li><a href="#changing-your-details">Changing your details</a></li>
-            <li><a href="#how-we-contact-you">How we contact you</a></li>
-            <li><a href="#when-savespoon-stops">When SaveSpoon stops</a></li>
+            <li><a href="#what-the-app-collects">What the App Collects</a></li>
+            <li><a href="#what-other-users-can-see">What Other Users Can See</a></li>
+            <li><a href="#where-your-data-goes">Where Your Data Goes</a></li>
+            <li><a href="#what-we-don-t-do">What We Don't Do</a></li>
+            <li><a href="#this-website">This Website</a></li>
+            <li><a href="#deleting-your-account">Deleting Your Account</a></li>
+            <li><a href="#changing-your-details">Changing Your Details</a></li>
+            <li><a href="#how-we-contact-you">How We Contact You</a></li>
+            <li><a href="#when-savespoon-stops">When SaveSpoon Stops</a></li>
             <li><a href="#contact">Contact</a></li>
         </ol>
         <a class="toc-other" href="../terms/">Read the Terms of Use →</a>
@@ -106,36 +105,43 @@
           and how you can remove it.
         </p>
 
-        <h2 id="what-the-app-collects">What the app collects</h2>
+        <h2 id="what-the-app-collects">What the App Collects</h2>
         <ul>
-          <li><strong>Account details:</strong> your name, email address, phone number and whether you are a customer or a vendor.</li>
-          <li><strong>Sign-in details:</strong> your password, stored only as a hash that we cannot read, or your Google account ID if you sign in with Google. We also count recent failed sign-in attempts and, after too many, store the time your account is locked until, to stop password guessing. A successful sign-in clears the count.</li>
-          <li><strong>Vendor details:</strong> your business name, an optional description, a contact number, your pickup address and the map pin you place for it, up to 3 stall photos, and whether you accept card payments.</li>
-          <li><strong>Vendor verification:</strong> whether your stall is waiting, verified or not verified, when that last changed, which administrator decided, and the reason given if your stall wasn't verified or lost its badge. Every decision is also kept in a history (who decided, when, what changed and why), which the app never edits. If you change your stall name, contact number, pickup address or pin, or ask to be re-verified, the history notes that your stall went back to be checked, and we store when you last asked.</li>
-          <li><strong>Profile picture:</strong> only if you choose to add one.</li>
+          <li><strong>Account Details:</strong> your name, email address, phone number, whether you are a customer or a vendor, and when you joined. If you sign up with Google, your name and email address come from your Google account. If you change your email, we keep the new address until you confirm it.</li>
+          <li><strong>Sign-In Details:</strong> your password, stored only as a hash that we cannot read, or your Google account ID if you sign in with Google. When you change your password or email, or delete your account, we count wrong passwords and, after 3, store the time you have to wait until, to stop password guessing. The right password clears the count. Administrators' dashboard sign-ins are counted too, with a limit of 5. To limit repeated tries, our server also counts sign-in, sign-up and email code requests by email and network address (IP) for up to an hour. That count is held in memory only and is not saved.</li>
+          <li><strong>Vendor Details:</strong> your business name, an optional description, a contact number, your pickup address and the map pin you place for it (with Google's ID for the place, if you picked one from the address search), up to 3 stall photos, and whether you accept card payments.</li>
+          <li><strong>Vendor Verification:</strong> whether your stall is waiting, verified or not verified, when that last changed, which administrator decided, and the reason given if your stall wasn't verified or lost its badge. Every decision is also kept in a history (who decided, when, what changed and why), which the app never edits. If you change your stall name, contact number, pickup address or pin, or ask to be re-verified, the history notes that your stall went back to be checked, and we store when you last asked.</li>
+          <li><strong>Profile Picture:</strong> only if you choose to add one.</li>
+          <li><strong>The Whole Picture:</strong> for profile pictures, listing photos and stall photos, we keep the whole picture you upload as well as the part you framed, so you can frame it again. The app shows other people only the framed part. When you upload a picture, we remove hidden details, such as where it was taken.</li>
           <li><strong>Listings:</strong> the food items a vendor posts, including price, stock, pickup time, allergens, halal status and an optional photo.</li>
-          <li><strong>Carts and orders:</strong> what you put in your cart and what you order, with the item, quantity, price, vendor and pickup time. We also store how you chose to pay and whether it is paid, the time you said you would arrive (if you set one), the order's 6-character pickup code, when the vendor confirmed it and when they marked it collected. If an order is cancelled, we store who cancelled it and the reason chosen, if any.</li>
-          <li><strong>Card payments (test mode):</strong> card details are typed into Stripe's payment form and go only to Stripe; we never see or store the card number. We store the card's brand and last 4 digits on a paid order, so you can tell which card you used (only you see them), and any refund. To show the cards you saved, we keep the ID of your customer record at Stripe.</li>
-          <li><strong>Sales records:</strong> for each selling round of a listing, the item, its prices, the pickup time, the stall, and how many were offered, sold and left over. They hold no customer details. Vendors see them as their own sales figures (sales, items sold, orders, best sellers and averages per item), and they decide which items come first under Best Sellers on a stall's page. They are kept when a listing or the vendor's account is deleted.</li>
+          <li><strong>Carts and Orders:</strong> what you put in your cart and what you order, with the item, quantity, price, vendor and pickup time. We also store how you chose to pay and whether it is paid (or why a card payment didn't go through), the time you said you would arrive (if you set one), the order's 6-character pickup code, when the vendor confirmed it and when they marked it collected. If an order is cancelled, we store who cancelled it and the reason chosen, if any. We also count how many of each item were ordered today, without names, to suggest food that others saved from going to waste.</li>
+          <li><strong>Card Payments (Test Mode):</strong> card details are typed into Stripe's payment form and go only to Stripe; we never see or store the card number. We store the card's brand and last 4 digits on a paid order, so you can tell which card you used (only you see them), and any refund. To show the cards you saved, we keep the ID of your customer record at Stripe.</li>
+          <li><strong>Sales Records:</strong> for each selling round of a listing, the item, its prices, the pickup time, the stall, and how many were offered, sold and left over. They hold no customer details. Vendors see them as their own sales figures (sales, items sold, orders, best sellers and averages per item), and they decide which items come first under Best Sellers on a stall's page. They are kept when a listing or the vendor's account is deleted.</li>
+          <li><strong>Ratings:</strong> when you rate a stall, your stars and the time are kept with that order. The rating stays in the stall's average if you later delete your account.</li>
           <li><strong>Favourites:</strong> the items you save with the heart.</li>
-          <li><strong>Reports:</strong> if you report a listing, a listing photo, a stall or a customer, we store your name, the reason you chose and any details you write, when you sent it, what you reported (the item and stall name, or the customer's name, as they were at the time), the order you reported it from, if any, and whether you have ordered from that stall. When you report a photo, we also keep a copy of it with the report, so administrators can still see it if the vendor changes or removes it.</li>
-          <li><strong>Notifications:</strong> the alerts in your in-app inbox, your notification settings, and a push token for each phone you are signed in on, so that we can send push notifications to it.</li>
-          <li><strong>Administrator accounts only:</strong> when an administrator signs in to the admin dashboard, or their account is locked after too many failed tries, we email that administrator the time, the IP address and the browser used, so they can spot sign-ins that weren't theirs. These details are only in the email; we don't store them.</li>
-          <li><strong>Your location:</strong> only if you allow it. When you sort by Nearest, the app sends your approximate location (rounded to about 100 m) with that search. It is used only for that search and is not stored.</li>
-          <li><strong>Camera:</strong> only if you allow it. The app uses it when a vendor scans a customer's pickup QR code, which reads only the code, and when you take a photo to upload. Nothing from the scanner is stored; photos are stored only if you upload them.</li>
+          <li><strong>Food Preferences and For You:</strong> if you set them, whether you want halal food only and the allergens you avoid. We use them, with your favourites and past orders, only to pick food for you. We also keep a few food words that describe what you like, such as "nasi lemak". You can change or clear your food preferences in My Profile at any time. Stalls never see any of this.</li>
+          <li><strong>Reports:</strong> if you report a listing, a listing photo, a stall or a customer, we store your name, the reason you chose and any details you write, when you sent it, what you reported (the item and stall name, or the customer's name, as they were at the time), the order you reported it from, if any, and whether you have ordered from that stall. When you report a photo, we also keep a copy of it with the report, so administrators can still see it if the vendor changes or removes it. We also store the outcome, any note, and which administrator reviewed it and when.</li>
+          <li><strong>Warnings, Suspensions and Removed Listings:</strong> what was done, to which account or listing, the reason, which administrator did it and when.</li>
+          <li><strong>Notifications:</strong> the alerts in your in-app inbox (kept for 30 days, even if you clear them), your notification settings, and a push token for each phone you are signed in on, so that we can send push notifications to it.</li>
+          <li><strong>Administrator Accounts Only:</strong> when an administrator signs in to the admin dashboard, or their account is locked after too many failed tries, we email that administrator the time, the IP address and the browser used, so they can spot sign-ins that weren't theirs. These details are only in the email; we don't store them. The dashboard keeps the administrator signed in only in that browser tab.</li>
+          <li><strong>Your Location:</strong> only if you allow it. The app uses it to show how far stalls are, to sort by Nearest, for searches such as "near me" and to pick food for you. When our server needs it, the app sends your approximate location (rounded to about 100 m) with that request. It is used only for that request and is not stored. A vendor can also use it to place their stall's pin, and only the pin and its address are saved. To find that address, your phone sends the spot to its address service, which is Google's on most phones.</li>
+          <li><strong>Kept on Your Phone Only:</strong> your sign-in, your last few searches, your payment and location choices, small notes such as whether you have gone through the onboarding, and the reminders for pickup and rating.</li>
+          <li><strong>Camera:</strong> only if you allow it. The app uses it when a vendor scans a customer's pickup QR code, which reads only the code, and when you take a photo to upload. Nothing from the scanner is stored; photos are stored only if you upload them. The scanner is made by Google. It reads the code on your phone and doesn't send the picture or the code to Google.</li>
         </ul>
         <p>
           The app sends one-time codes to your email to verify it, to reset a password and to confirm
           a change of email. We store these codes only as hashes, and they expire after a few minutes.
         </p>
 
-        <h2 id="what-other-users-can-see">What other users can see</h2>
+        <h2 id="what-other-users-can-see">What Other Users Can See</h2>
         <p>
-          Customers can see a vendor's business name, stall photos, pickup address, contact number and listings,
+          Customers can see a vendor's business name, profile picture, description, stall photos, pickup address,
+          contact number and listings, whether the stall takes cards,
           and which of its items on sale sold most in the last 30 days (Best Sellers, shown without
           numbers).
           The pickup address and contact number are shown so that customers know where to collect
-          and can reach the vendor. Verified stalls show a green Verified badge. Only the vendor
+          and can reach the vendor. Verified stalls show a green Verified badge. A stall's average rating is shown
+          once it has 3 ratings. The number of ratings is always shown, but never who rated. Only the vendor
           sees their own verification status and any reason; customers see the badge or nothing.
         </p>
         <p>
@@ -145,15 +151,15 @@
         <p>
           Vendors see the first name of customers who order from them, the time they said they would
           arrive, and how the order is paid (at pickup or by card) and whether it was paid or refunded,
-          but never which card. When a vendor reports a
+          but never which card. If a customer cancels, the vendor sees that and the reason chosen, if any. When a vendor reports a
           customer from one of their orders, the report form shows that customer's full name, so
           the vendor can check it is the right person.
         </p>
         <p>
-          <strong>The SaveSpoon team:</strong> the team's administrators use an admin dashboard that
+          <strong>The SaveSpoon Team:</strong> the team's administrators use an admin dashboard that
           shows totals for the whole app (accounts by type, new sign-ups, listings on sale, orders,
-          meals saved, completed order value and cancellations by reason) and figures per stall
-          (each stall's name with its number and value of orders). It does not show customers'
+          meals saved, completed order value and cancellations by reason) and figures for the 5 busiest stalls
+          (each stall's name with its number and value of orders). These totals do not show customers'
           names, emails or phone numbers. The latest AI summary of these totals is stored, with
           the administrator who asked for it and when, until the next one replaces it.
         </p>
@@ -163,19 +169,34 @@
           and its verification history.
         </p>
         <p>
-          To review reports, administrators see each report in full: who sent it, the reason and
-          details, what was reported and the kept copy of a reported photo. This part of the
-          dashboard is still being built.
+          To review reports and keep SaveSpoon safe, administrators see each report in full: who sent
+          it, the reason and details, what was reported and the kept copy of a reported photo. They
+          also see each account's name, email address, phone number, profile picture, role, sign-in
+          method, order and listing counts, reports and past warnings or suspensions, and how many
+          of a customer's orders were never collected. They can see every listing, with its stock,
+          number sold and stall, including listings that are no longer on sale.
         </p>
         <p>
-          <strong>Planned:</strong> an administrator will be able to ask for an AI summary of the
+          The student team that runs SaveSpoon can also reach the database and the services below, to
+          keep them working and fix problems.
+        </p>
+        <p>
+          <strong>AI Report Summaries:</strong> an administrator can ask for an AI summary of the
           reports about one stall or one customer, with a suggested next step. The administrator
-          always makes the decision. Only the reasons, details and dates of that one stall's or
-          customer's reports are sent to the AI service, never who sent them or anyone's email.
+          always makes the decision. Before anything is sent, we take the names of the people and stalls involved, email
+          addresses, phone numbers and links out of the text. Very short names, or names of other people, may stay. We keep only the latest summary, and delete it
+          if the account is deleted.
+        </p>
+        <p>
+          <strong>Exports:</strong> administrators can download the overview, the account list and the
+          reports as files, to run and review the service. The account list holds names, email
+          addresses, roles, stalls, verification and account status, and join dates. The reports file
+          also names who sent each report. Neither has phone numbers from accounts, passwords
+          or payment details. The files are marked confidential, for internal use only.
         </p>
 
-        <h2 id="where-your-data-goes">Where your data goes</h2>
-        <p>We use these services to run SaveSpoon. Each one receives only what it needs.</p>
+        <h2 id="where-your-data-goes">Where Your Data Goes</h2>
+        <p>We use these services to run SaveSpoon. Each one receives only what it needs. They may store or handle data outside Malaysia, under their own privacy policies.</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -183,63 +204,97 @@
             </thead>
             <tbody>
               <tr><td>MongoDB Atlas</td><td>Database</td><td>All the data listed above</td></tr>
-              <tr><td>Render</td><td>Runs our server</td><td>Requests the app makes</td></tr>
-              <tr><td>Resend</td><td>Sends emails</td><td>Your name and email address, for codes and account notices; for administrators, sign-in alerts with the time, IP address and browser</td></tr>
-              <tr><td>Google</td><td>Sign-in, maps and address search</td><td>Your Google sign-in, and the addresses vendors search for</td></tr>
+              <tr><td>Render</td><td>Runs our server</td><td>The requests the app makes, with your network address (IP)</td></tr>
+              <tr><td>Resend</td><td>Sends emails</td><td>Your name and email address, for codes and account notices; for administrators, sign-in alerts with the time, IP address and browser, and alerts about server errors</td></tr>
+              <tr><td>Google</td><td>Sign-in, maps and address search</td><td>Your Google sign-in, the addresses vendors search for, the spot a vendor pins, and what Google's map needs to show the area you look at, which Google handles under its own privacy policy</td></tr>
               <tr><td>Cloudinary</td><td>Stores pictures</td><td>Your profile picture, if you add one, listing photos, stall photos, and copies of photos that were reported</td></tr>
               <tr><td>Stripe (test mode)</td><td>Card payments and refunds</td><td>The card details you type into its payment form, each card payment's amount and the names of the items, a customer record linked only to your SaveSpoon user ID, which holds any cards you save, and SaveSpoon IDs (user, order and request IDs; never your name, email or phone). Only when you pay by card or save a card. Stripe's payment form also collects device and fraud-check data, which Stripe handles under its own privacy policy.</td></tr>
-              <tr><td>Firebase Cloud Messaging (Google)</td><td>Sends push notifications</td><td>Your phone's push token and each notification's title, text and the order or listing it is about</td></tr>
-              <tr><td>Google Gemini</td><td>Suggests allergens and writes the admin summary</td><td>The item name and description, only when a vendor taps the AI allergen button; and app-wide order and user totals (no names, emails or order details), only when an administrator asks for an AI summary; planned: the reasons, details and dates of the reports about one stall or customer (no names or emails), only when an administrator asks for a summary of them</td></tr>
+              <tr><td>Firebase Cloud Messaging (Google)</td><td>Sends push notifications</td><td>Your phone's push token, an ID for this copy of the app, basic details of your phone and app version, and each notification's title, text and the order or listing it is about</td></tr>
+              <tr><td>Google Gemini</td><td>Powers SaveSpoon AI: search, food picks, allergen suggestions and admin summaries</td><td>
+                  <ul>
+                    <li>The text you type, when your search has 3 or more words. Please don't type personal details in a search.</li>
+                    <li>The names of food you ordered or saved, to work out what you like.</li>
+                    <li>An item's name and description, when a vendor taps the AI allergen button.</li>
+                    <li>App-wide totals, when an administrator asks for a summary of them.</li>
+                    <li>The reports about one stall or customer, when an administrator asks for a summary: reasons, dates, outcomes, whether the reporter had ordered there, and the cleaned text of the reports and administrators' notes, with how long ago the account was created, its status, order counts and no-shows, and whether the stall is verified.</li>
+                  </ul>
+                </td></tr>
             </tbody>
           </table>
         </div>
 
-        <h2 id="what-we-don-t-do">What we don't do</h2>
+        <p>
+          We use the free version of Google Gemini. Google may use the text it receives to improve its
+          products, and people at Google may read it.
+        </p>
+        <p>
+          Google's scanner sends Google technical details, such as your phone model, app version and how
+          well the scanner worked. If you tap Directions, Google Maps opens with the stall's location.
+        </p>
+
+        <h2 id="what-we-don-t-do">What We Don't Do</h2>
         <ul>
           <li>We don't sell your data.</li>
           <li>We don't show ads.</li>
-          <li>We don't send your account details to the AI service.</li>
+          <li>We don't send your name, email address, phone number or location to the AI service, unless they are typed into a search or an item's details, or stay in a report's text as explained above.</li>
         </ul>
 
-        <h2 id="this-website">This website</h2>
+        <h2 id="this-website">This Website</h2>
         <p>
           This website has no cookies, no analytics and no trackers, and it loads nothing from other
           companies. It is hosted on Vercel, which, like any web host, sees your IP address when you
-          open a page. The download button takes you to GitHub, which has its own privacy policy.
+          open a page. The download button gets the latest release from SaveSpoon's GitHub page. GitHub has its own privacy policy.
           If you switch between light and dark mode, that choice is saved in your browser so
           the site remembers it. It is not sent to us.
         </p>
         <p>
-          If a pickup QR code is scanned with an ordinary phone camera, it opens a page on this
-          website that only shows the code from its own address. It looks nothing up and sends
+          If a pickup QR code is scanned with an ordinary phone camera, it opens in the SaveSpoon app if
+          that is installed. Without the app, it opens a page on this website that only shows the code from its own address. It looks nothing up and sends
           nothing.
         </p>
 
-        <h2 id="deleting-your-account">Deleting your account</h2>
+        <h2 id="deleting-your-account">Deleting Your Account</h2>
         <p>
-          You can delete your account in the app at <strong>My Profile &gt; Delete Account</strong>.
+          You can delete your account in the app at <strong>My Profile &gt; Edit Account Details &gt; Delete Account</strong>.
           If you have active orders or active listings, the app asks you to wait until their pickup
           time has ended.
         </p>
         <p>
           Deleting your account removes your account details, your profile picture, your cart,
-          your favourites, your notifications, your phones' push tokens and your customer record at
+          your favourites, your food preferences, your notifications, your phones' push tokens and your customer record at
           Stripe with any cards you saved (Stripe keeps its own records of past payments under its
           own rules). For vendors it also
           removes the vendor profile, listings, listing photos and stall photos; the stall's verification history
           is kept for the record with the stall's name, marked as from a deleted account, but without
           the old stall details it recorded. Reports you sent are kept with
           your name, marked as from a deleted account, so administrators can still act on them;
-          reports about you or your stall are kept and marked the same way. Records of past orders are
-          kept so that order history and vendors' sales records stay correct. Our aim is to keep
-          these without personal details; this part is still being built and this section will be
-          updated when it is finished.
+          reports about you or your stall, and records of warnings and suspensions, are
+          kept and marked the same way, with the name they recorded. Records of removed listings are kept with the
+          stall's name, but aren't marked. The kept copy of a
+          reported photo stays with its report.
+        </p>
+        <p>
+          Past orders are kept so that vendors' sales records stay correct. They don't hold your
+          name, email address or phone number. They keep an internal ID that no longer leads to an
+          account, what was ordered, when and where, any rating or cancellation reason and, for a
+          test card payment, the card's brand and last 4 digits. For vendors, past orders
+          and sales records keep the stall's name and pickup address.
         </p>
 
-        <h2 id="changing-your-details">Changing your details</h2>
-        <p>You can change your name, phone number, email, password and profile picture in the app under My Profile.</p>
+        <p>
+          We keep your data until you change it, remove it or delete your account, except for what this page says we
+          delete sooner or keep afterwards. Unused accounts are not deleted by themselves.
+        </p>
+        <p data-ended-text="">
+          Can't sign in, or is your account suspended? Email
+          <a href="mailto:support@savespoon.com">support@savespoon.com</a> from the account's address and
+          ask us to delete it.
+        </p>
 
-        <h2 id="how-we-contact-you">How we contact you</h2>
+        <h2 id="changing-your-details">Changing Your Details</h2>
+        <p>You can change your name, phone number, email, password, profile picture and food preferences in the app under My Profile. If your account is linked to Google, its email can't be changed, and it may have no password.</p>
+
+        <h2 id="how-we-contact-you">How We Contact You</h2>
         <ul>
           <li>Outside the app, SaveSpoon contacts you by email only: for one-time codes and for notices about your account.</li>
           <li>We never send SMS or other text messages, and we never phone you.</li>
@@ -247,19 +302,20 @@
           <li>Once <span data-ended-text="its web address">the savespoon.com domain</span> has expired, the team will send no emails at all. Any later message that claims to be from SaveSpoon is not from us.</li>
         </ul>
 
-        <h2 id="when-savespoon-stops">When SaveSpoon stops</h2>
+        <h2 id="when-savespoon-stops">When SaveSpoon Stops</h2>
         <p>
-          SaveSpoon is a course project. The team stops maintaining it when the course ends this
-          semester. After that, the app and its server keep running as they are, without updates
-          or support, until <span data-ended-text="its web address">the savespoon.com domain</span> expires in November 2027.
-          The app reaches its server through that address, so after it expires the app can no
-          longer connect and should not be used. Some time after it expires, the team plans to delete everything
+          SaveSpoon is a course project. The team stops maintaining it when the course ends.
+          After that, the app and its server keep running as they are, without updates
+          or support, until <span data-ended-text="its web address">the savespoon.com domain</span> expires on 9 November 2027.
+          From that day the app shows an end notice and stops connecting. Please uninstall it by then. Some time after it expires, the team plans to delete everything
           SaveSpoon stores in its database and picture storage: accounts, vendor details, listings,
-          carts, orders, favourites, notifications, reports, the admin summary and photos, and the
+          carts, orders, ratings, favourites, food preferences, notifications, reports, moderation
+          records, AI summaries and photos, and the
           customer records at Stripe.
         </p>
 
         <h2 id="contact">Contact</h2>
+        <p data-ended-text="">If you email us, we get your email address and what you write. We use them only to deal with your message. Your email reaches us through Namecheap, which forwards it, and Gmail.</p>
         <p data-ended-text="SaveSpoon has stopped, and the team's email address is no longer in use.">
           Questions, or a request about your data? Email
           <a href="mailto:support@savespoon.com">support@savespoon.com</a>

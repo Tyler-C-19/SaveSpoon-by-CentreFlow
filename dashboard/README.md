@@ -5,11 +5,11 @@ The web dashboard for SaveSpoon administrators, built with React and Vite. It ta
 ## Run it locally
 
 1. Start the backend (`npm run dev` in `backend/`). By default it allows the dashboard at `http://localhost:5173`.
-2. In `dashboard/`, copy `.env.example` to `.env.local` and set `VITE_API_URL` to the API address, for example `http://localhost:5000`.
+2. In `dashboard/`, copy `.env.example` to `.env` and set `VITE_API_URL` to the API address, for example `http://localhost:5000`.
 3. Install and start:
 
    ```
-   npm install
+   npm ci
    npm run dev
    ```
 
@@ -31,6 +31,12 @@ The web dashboard for SaveSpoon administrators, built with React and Vite. It ta
 - `src/features/auth/`: login page
 - `src/features/layout/`: top bar, sidebar and account menu
 - `src/features/overview/`: statistics, range switch, charts and the saved AI summary
+- `src/features/vendors/`: stall verification and its history
+- `src/features/users/` and `src/features/listings/`: accounts and listings
+- `src/features/reports/`: reports, AI report summaries and decisions
+- `src/features/moderation/`: shared parts for suspending accounts and removing listings
+- `src/features/export/`: CSV and PDF files
+- `src/features/tasks/`: waiting tasks and the notification bell
 - `src/features/server/`: waking-up status and server details
 
 ## Hosting

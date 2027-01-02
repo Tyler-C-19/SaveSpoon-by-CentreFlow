@@ -8,11 +8,12 @@
 </p>
 
 <p align="center">
-  <a href="https://www.savespoon.com"><b>🌐 savespoon.com</b></a> ·
+  <a href="https://savespoon.com"><b>🌐 savespoon.com</b></a> ·
   <a href="https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest"><b>⬇️ Download for Android</b></a> ·
-  <a href="https://www.savespoon.com/faq/">FAQ</a> ·
-  <a href="https://www.savespoon.com/terms/">Terms</a> ·
-  <a href="https://www.savespoon.com/privacy/">Privacy</a>
+  <a href="https://savespoon.com/faq/">FAQ</a> ·
+  <a href="https://savespoon.com/terms/">Terms</a> ·
+  <a href="https://savespoon.com/privacy/">Privacy</a> ·
+  <a href="docs/api.md">API docs</a>
 </p>
 
 <p align="center">
@@ -40,6 +41,8 @@
   <a href="#-how-it-works">How it works</a> ·
   <a href="#-tech-stack">Tech stack</a> ·
   <a href="#-getting-started">Getting started</a> ·
+  <a href="#-tests">Tests</a> ·
+  <a href="#-if-savespoon-is-no-longer-maintained">After the project</a> ·
   <a href="#-roadmap">Roadmap</a> ·
   <a href="#-how-we-work">How we work</a> ·
   <a href="#-the-team">Team</a>
@@ -82,43 +85,55 @@ Food waste is a national problem: SWCorp estimates that around **24% of Malaysia
 
 ## ✨ Features
 
-SaveSpoon has three kinds of users: **students** (customers), **campus food vendors**, and **system administrators** who verify vendors, manage accounts and handle reports.
+SaveSpoon has three kinds of users: **students** (customers), **campus food vendors**, and **system administrators** who verify vendors, manage accounts and listings, and review reports.
 
 ### 👩‍🎓 Customers
-- **Sign up and log in** with email and password or Google, with email code verification and password reset
-- **Home** with What's New, Running Out Soon, Your Favourites and Order Again
-- **Search** by food or stall, with **filters and sorting** (category, halal, price, favourites)
-- **Map view** of stalls with food left nearby
-- **Stall pages** with photos, details and everything the stall has on sale
-- **Food details** with photos, price, stock, pickup time, allergens and halal status
-- **Cart and checkout**, paying **at pickup**, or by **card in the app** through Stripe in **test mode** (no real money is taken)
-- **Pickup QR code** that the vendor scans to confirm collection, and **tell the vendor when you'll arrive**
-- **Order history** and **cancellation**, with test card payments refunded
-- **Push notifications** when an order is confirmed, collected or cancelled
-- **Report** a listing, a listing photo or a stall
-- **Profile**: details, profile picture, password, payment (default method and saved test cards) and account deletion
+- **Home** with For You, What's New, Running Out Soon, Your Favourites and Order Again
+- **Filters and Sorting:** category, halal, price, allergens to avoid and favourites
+- **Map\*** of stalls with food left nearby
+- **Stall Pages** with photos, details, best sellers, ratings and everything on sale
+- **Food Details** with photos, price, stock, pickup time, allergens and halal status
+- **One Cart, Several Stalls:** up to 10 items, with one **pickup QR** for each stall
+- **Two Ways to Pay:** at pickup, or by card\* through Stripe in **test mode** (no real money is taken)
+- **Easier Pickup:** tell the stall when you'll arrive, and get reminders before pickup opens and before it ends
+- **Order History** and **cancellation**, with test card payments refunded
+- **Ratings:** 1 to 5 stars for a stall, within 3 days of collecting
+- **Reporting** for a listing, a listing photo or a stall
+- **Profile:** details, profile picture, food preferences, password, payment and account deletion
 
 ### 🧑‍🍳 Vendors
-- **Vendor Home** with **sales insights**: sales, items sold, orders and best sellers
-- **Business profile** with a pickup location pinned on Google Maps and up to 3 stall photos
-- **Create, edit, delete and relist listings** with photos, stock, pickup times, allergens and halal status
-- **AI allergen suggestions** from the item's name and description (Gemini), checked by the vendor
-- **Manage orders**: confirm them or cancel with a reason, then **scan the customer's QR** (or type its code) and mark them collected
-- **Payments**: every stall takes pay at pickup, and can also accept test-mode card payments
-- **Verified badge** once the team has checked the vendor
-- **Push notifications** for new orders and cancellations
-- **Report a customer** from one of their orders
+- **Vendor Home** with today's sales, best sellers and quick actions
+- **Flexible Listings:** sell today, take pre-orders for tomorrow, or repeat on chosen days
+- **Easy Relisting:** put a past item back on sale, with a hint of how many it usually sells
+- **Orders in One Place:** confirm one order or all that are waiting, and cancel one or all of today's with a reason
+- **Scan to Hand Over:** scan the customer's QR, or type its code, to mark an order collected
+- **Sales Insights:** sales, items sold, orders, best sellers and how much of the stock sold
+- **Reporting** for a customer, from one of their orders
+- **Business Profile:** pickup location pinned on Google Maps\*, up to 3 stall photos and a **Verified Badge** once the team has checked the stall's details
 
 ### 🛡️ Administrators (web dashboard)
-- **Overview**: app-wide totals, figures per stall and an AI summary (Gemini)
-- **Verify sellers**, which gives them the verified badge, with a reason and a history of every decision
-- Planned next: **moderating** users and listings, and **handling reports**
+- **Overview:** app-wide totals and the 5 busiest stalls
+- **Verification:** verify stalls, with a reason and a history of every decision
+- **Moderation:** review reports, send warnings, remove listings and suspend accounts
+- **Exports:** save accounts, reports and the overview as files (CSV or PDF)
+
+### 🤖 SaveSpoon AI\*
+Powered by Google Gemini.
+- **Smart Search:** type what you want in your own words, such as "halal rice under RM5 near FC". It understands Malay and English food words
+- **For You:** Gemini identifies your tastes from the names of food you've ordered or favourited. Our own scoring formula then ranks the food using those tastes, your past orders and favourites, the discount, time left, stock, distance and stall ratings. Food that doesn't fit your food preferences is left out
+- **Allergen Suggestions:** suggests allergens from an item's name and description, checked by the vendor before posting
+- **Admin Summaries:** sums up app activity and reports; an administrator makes every decision
+
+### 📱 Across the app
+- **Sign-In** by email with a verification code\*, or with Google\*
+- **Live Updates** for orders, with push notifications\*
+- **Quick Tour** the first time you sign in on a phone
 
 ### 🌐 Website
-- [savespoon.com](https://www.savespoon.com): what SaveSpoon is, the team, an FAQ, the Terms of Use and Privacy Policy, and the Android download
+- [savespoon.com](https://savespoon.com): what SaveSpoon is, the team, an FAQ, the Terms of Use and Privacy Policy, and the Android download
 - Plain HTML, CSS and JavaScript in [`site/`](site), with no cookies, analytics or trackers
 
-> Features are delivered across four sprints. See the [roadmap](#-roadmap) for what's in each one.
+<sub>\* Relies on an outside service, so it may change or stop working once SaveSpoon is [no longer maintained](#-if-savespoon-is-no-longer-maintained).</sub>
 
 ## 🔄 How it works
 
@@ -126,7 +141,7 @@ SaveSpoon has three kinds of users: **students** (customers), **campus food vend
   <img src="docs/assets/how-it-works.svg" alt="How it works: a vendor lists surplus food, a customer finds it and orders, the order is paid at pickup or by test card, the vendor scans the QR at pickup, and the food is saved" width="100%">
 </p>
 
-An order moves through these states. A card order waits for payment first and is cancelled if it isn't paid within 15 minutes. Vendors can also mark a pending order collected in one step:
+An order moves through these states. A card order waits for payment first and is cancelled if it isn't paid within 15 minutes, or before pickup ends if that is sooner. Vendors can also mark a pending order collected in one step:
 
 <p align="center">
   <img src="docs/assets/order-states.svg" alt="Order states: order placed, awaiting payment for card orders, pending, confirmed, collected; pay at pickup skips payment; vendors can mark a pending order collected in one step; unpaid or cancelled orders end in cancelled" width="100%">
@@ -148,7 +163,7 @@ An order moves through these states. A card order waits for payment first and is
 | 🖥️ Admin dashboard | React + Vite |
 | 🌐 Website | Plain HTML, CSS and JavaScript on Vercel |
 | 🗺️ Maps | Google Maps (`google_maps_flutter`) and Google Places address search |
-| ✨ AI | Gemini API for allergen suggestions (natural-language search and smart matching planned next) |
+| ✨ AI | Gemini API for smart search, For You, allergen suggestions and admin summaries |
 | 🖼️ Images | Cloudinary |
 | 🔔 Notifications | Firebase Cloud Messaging |
 | 💳 Payments | Stripe (test mode) and pay at pickup |
@@ -162,7 +177,7 @@ SaveSpoon-by-CentreFlow/
 ├── mobile/              # Flutter app (Android)
 │   └── lib/
 │       ├── core/        # theme, routing, constants, shared widgets, API client
-│       └── features/    # auth, home, listings, map, cart, orders, payments, vendor_orders, sales, reports, notifications, profile, seller_profile
+│       └── features/    # auth, onboarding, home, listings, map, cart, orders, payments, vendor_orders, sales, reports, notifications, profile, seller_profile
 ├── backend/             # Node.js + Express REST API
 │   ├── src/             # routes, controllers, models, middleware, services, validators
 │   ├── seed/            # sample data scripts
@@ -170,16 +185,16 @@ SaveSpoon-by-CentreFlow/
 │   └── test/
 ├── dashboard/           # React admin dashboard
 ├── site/                # savespoon.com landing page
-└── docs/                # README assets
+└── docs/                # API guide, pickup link notes and README pictures
 ```
 
 ## 🚀 Getting started
 
-**Just want to use SaveSpoon?** [Download the Android app](https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest). SaveSpoon is a course project that ends this semester. Separately, the savespoon.com domain expires on **9 November 2027**; after that the app can no longer connect. The rest of this section is for running your own copy from the source code.
+**Just want to use SaveSpoon?** [Download the Android app](https://github.com/Tyler-C-19/SaveSpoon-by-CentreFlow/releases/latest). It stops working when the savespoon.com domain expires on **9 November 2027**, so [uninstall it by then](#-if-savespoon-is-no-longer-maintained). The rest of this section is for running your own copy from the source code.
 
 ### Prerequisites
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) and an Android emulator or device
-- [Node.js](https://nodejs.org/) 20 or later
+- [Node.js](https://nodejs.org/) 24 (24.12 or later)
 - A [MongoDB Atlas](https://www.mongodb.com/atlas) database of your own (the free tier is enough)
 - Your own keys for the services you want to use: Google sign-in and Places, Gemini, Cloudinary, Firebase, email and Stripe (test mode keys only)
 
@@ -190,7 +205,7 @@ cd backend
 ```
 
 ```bash
-npm install
+npm ci
 ```
 
 Copy `backend/.env.example` to `backend/.env` and fill in your own values; the file says what each one is for. Never commit `.env`.
@@ -205,14 +220,43 @@ The API runs on `http://localhost:5000` by default.
 |---|---|
 | `npm run dev` | Start the API with auto-reload |
 | `npm test` | Run the backend tests |
-| `npm run seed` | Fill your database with sample users, vendors, listings and orders |
-| `npm run seed -- --demo` | Add items every sample stall sells daily, tomorrow pickups, a bundle, past orders and ratings (add `--dry-run` to only list them) |
+| `npm run seed` | Fill an empty database with sample users, vendors, listings and orders |
 | `npm run seed-history` | Add past orders for the admin dashboard (removable on their own) |
 | `npm run seed-vendors` | Add demo stalls in every verification state for the dashboard |
-| `npm run create-admin` | Create an admin account from the details in `.env` |
+| `npm run create-admin` | Create an admin account from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` |
 | `npm run refresh-locations` | Refresh saved Google Places coordinates (run at least every 30 days) |
 
-> ⚠️ `npm run seed -- --reset` deletes everything in the database before adding the samples.
+Some scripts take options, written after `--`, such as `npm run seed -- --demo`. The others take none.
+
+<details>
+<summary><b>All script options</b></summary>
+
+| Script | Option | What it does |
+|---|---|---|
+| `seed` | `--demo` | Add items every sample stall sells daily, tomorrow pickups, a bundle, past orders and ratings |
+| `seed` | `--ratings` | Add sample ratings to collected orders |
+| `seed` | `--dry-run` | With `--demo` or `--ratings`: only list what would be added |
+| `seed` | `--listings` | If there are no listings yet: add the samples, with orders, sales history and a cart |
+| `seed` | `--search-samples` | Add or refresh the listings used to try out search |
+| `seed` | `--sales-records` | Add about a month of sales history |
+| `seed` | `--images` | Add sample photos (needs Cloudinary keys) |
+| `seed` | `--favourites` | Add sample favourites |
+| `seed` | `--notifications` | Add sample notifications |
+| `seed` | `--reports` | Add sample reports for the admin dashboard |
+| `seed` | `--remove-reports` | Delete every report sent by the sample accounts |
+| `seed` | `--restore-accounts` | Bring back sample accounts and stalls that were deleted |
+| `seed` | `--reset --confirm-wipe-shared-data` | Wipe the database and start again (see the warning below) |
+| `seed-history` | `--remove` | Remove the past orders it added |
+| `seed-vendors` | `--reset` | Put the demo stalls back to the start |
+| `seed-vendors` | `--remove` | Remove the demo stalls |
+
+</details>
+
+> ⚠️ `npm run seed -- --reset --confirm-wipe-shared-data` deletes every customer and vendor account, stall, listing, order, report and other user data in the database set in `MONGODB_URI`, even a cloud one, before adding the samples. Admin accounts, admin history and AI summaries stay. Without the second flag, nothing changes.
+
+**Email without a domain:** leave `RESEND_API_KEY` empty, then set `EMAIL_USER` to a Gmail address and `EMAIL_APP_PASSWORD` to its app password. Some hosts' free plans block email ports; it works from your own computer.
+
+**Try it without email:** `npm run seed` adds sample accounts that are already verified, and prints their password. Use it only on your own database.
 
 ### 2. Mobile app
 
@@ -248,6 +292,24 @@ Card payments also need your Stripe test publishable key (the same `pk_test_` va
 flutter run --dart-define=STRIPE_PUBLISHABLE_KEY=pk_test_your-key
 ```
 
+**Google sign-in:** in your own Google Cloud project, create a **Web** client and an **Android** client (package `com.centreflow.savespoon` and your key's SHA-1). Put the Web client ID in `GOOGLE_CLIENT_ID` in `backend/.env`, and give the app the same ID:
+
+```bash
+flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=your-web-client-id
+```
+
+If your Maps key is limited to Android apps, add the same package and SHA-1 to it.
+
+**Release builds need your own HTTPS server.** A release build can't use an `http://` address. If you don't pass one, it uses api.savespoon.com, which will no longer be maintained after the course ends and won't be ours after 9 November 2027. Always pass your own:
+
+```bash
+flutter build apk --release --dart-define=API_BASE_URL=https://your-server
+```
+
+**Pickup QRs hold a savespoon.com link.** In your own copy, change `pickupLinkBase` in `mobile/lib/features/orders/domain/pickup_link.dart` to your own site, or to an empty text so QRs hold only the code. [Pickup QR links](docs/pickup-links.md) explains how they work.
+
+To sign it with your own key, copy `mobile/android/key.properties.example` to `mobile/android/key.properties` and fill it in. Without that file, the debug key signs the app. Never commit `key.properties` or your key file.
+
 ### 3. Admin dashboard
 
 ```bash
@@ -255,7 +317,7 @@ cd dashboard
 ```
 
 ```bash
-npm install
+npm ci
 ```
 
 Copy `dashboard/.env.example` to `dashboard/.env` and set `VITE_API_URL` to your API's address.
@@ -272,18 +334,73 @@ The site needs no build step. Serve the `site/` folder and open the address it p
 npx serve site
 ```
 
+## 🧪 Tests
+
+Our code includes comprehensive automated tests for the server, app and dashboard. They help safeguard orders, payments and accounts by catching a change that breaks something that used to work.
+
+| Part | Run it in | Command | What it checks |
+|---|---|---|---|
+| Server | `backend` | `npm test` | The rules: who may do what, stock, totals, order and payment steps, pickup codes, ratings, reports, sign-in |
+| App | `mobile` | `flutter test` | What people see and tap: pages, buttons, messages, forms, and layouts on small screens and with large text |
+| Dashboard | `dashboard` | `npm test` | Moderation choices, report wording, filters and exports |
+
+`flutter analyze` (in `mobile`) and `npm run lint` (in `dashboard`) also look for mistakes without running the app.
+
+The tests use made-up data and stand-ins for the database and outside services. They need no keys and don't change real data.
+
+**Reading the results**
+
+| Result | What it means |
+|---|---|
+| All passed | Everything the tests cover still works as written. It doesn't prove there are no bugs. |
+| One or a few failed | Read the test's name first: it says what should have happened. Either the change broke something, or the behaviour changed on purpose and the test needs updating. |
+| Nearly all failed | Usually setup, not the code: run `npm ci` or `flutter pub get` and check the Node.js and Flutter versions. |
+| Failed once, then passed | The test may depend on timing or a busy computer. Find out why instead of ignoring it. |
+
+Tests can't check the real Google, Stripe, Gemini, email or push services, the camera, or how the app feels on a phone. Check those by hand.
+
+**Known limits:** we've made every effort to keep SaveSpoon free of bugs, but we can't guarantee it. We tested mainly on a Pixel 10 Pro XL emulator, and also on a Samsung Galaxy A15 5G. The app is built to adapt to different screen sizes, but you may still see small layout issues on some phones.
+
+## 📦 If SaveSpoon is no longer maintained
+
+SaveSpoon is a course project. The team stops maintaining it when the course ends, and the savespoon.com domain expires on **9 November 2027**.
+
+> ⚠️ **Installed SaveSpoon before 9 November 2027?** Uninstall it by that date. From that day the app shows an end notice and stops connecting, because someone else could own savespoon.com. It goes by your phone's date, so don't rely on it: don't open the app or sign in after that date. If you used the same password anywhere else, change it there.
+
+| After the domain expires | What happens |
+|---|---|
+| Released Android app | Shows an end notice and stops connecting. Don't install it, and uninstall it if you have it. |
+| savespoon.com and its links | No longer ours. Don't trust anything shown there. |
+| Emails from savespoon.com | Not from us. |
+| This source code | Still here. You can run your own copy. |
+
+To run your own copy, follow [Getting started](#-getting-started). It needs your own accounts for these services, and their rules or free plans may change:
+
+| Service | Without it |
+|---|---|
+| MongoDB | The server doesn't start |
+| Gmail or Resend | No email codes, so no email sign-up or password reset. The server also needs these settings filled in to start. |
+| Google sign-in | Email and password still work, but `GOOGLE_CLIENT_ID` can't be empty or the server doesn't start |
+| Google Maps and Places | No maps or address search |
+| Gemini | Search falls back to simpler rules; no AI suggestions or summaries |
+| Cloudinary | No photo uploads |
+| Firebase | No push notifications |
+| Stripe (test mode) | Pay at pickup only |
+
+Package versions are fixed in the lock files, so install with `npm ci`.
+
 ## 🗺️ Roadmap
 
 | Sprint | Dates | Status | Focus | Stories |
 |---|---|---|---|---|
 | 🌱 **Sprint 1** | 2–15 Nov | ✅ Done | Accounts and the core marketplace | Registration and login · Role-based access · Seller profile · Create listings · Browse food · Food details and ordering · Keyword search · User profile |
 | 🌿 **Sprint 2** | 16–29 Nov | ✅ Done | Richer listings and orders | Edit and delete listings · Quantity and availability · Filter and sort · Image upload · Seller and pickup info · Order history · Cancel orders · Push notifications · Map discovery |
-| 🌳 **Sprint 3** | 7–20 Dec | 🚧 In progress | Pickup, trust and payments | Vendor order management · Pickup QR · Verify pickup · Seller verification · Admin dashboard · Reports · Stripe and pay at pickup · Stall pages and photos · Vendor Home and sales insights · Website |
-| 🍎 **Sprint 4** | 21 Dec–3 Jan | 📅 Planned | Moderation, AI and polish | User and listing moderation · Handle reports · Repeat listings and Add for tomorrow · Testing and bug fixing · UI refinement · Gemini natural-language search · Smart matching |
+| 🌳 **Sprint 3** | 7–20 Dec | ✅ Done | Pickup, trust and payments | Vendor order management · Pickup QR · Verify pickup · Seller verification · Admin dashboard · Reports · Stripe and pay at pickup · Stall pages and photos · Vendor Home and sales insights · Website |
+| 🍎 **Sprint 4** | 21 Dec–3 Jan | ✅ Done, **v1.0.0** | Moderation, AI and polish | User and listing moderation · Handle reports · Repeat listings and Add for tomorrow · Vendor ratings · One pickup QR per stall order · Gemini natural-language search · Smart matching · Admin exports · App-wide UI and onboarding · Testing and bug fixing · Final website and API docs |
 
 ## 🤝 How we work
 
-Agile, with four two-week sprints, each with planning, a review and a retrospective. Jira holds the backlog and sprints, GitHub the code and pull requests, and Figma the wireframes. Each story gets its own branch, every commit starts with its Jira key (for example `SVS-7: add listing creation screen`), and every pull request is reviewed by at least one other member.
+Agile, with four two-week sprints, each with planning, a review and a retrospective. Jira holds the backlog and sprints, GitHub the code and pull requests, and Figma the wireframes. Each story gets its own branch, every commit starts with its Jira key (for example `SVS-24: add suspended accounts`), and every pull request is reviewed by at least one other member.
 
 ## 👥 The team
 
@@ -299,6 +416,15 @@ Agile, with four two-week sprints, each with planning, a review and a retrospect
 
 <sub>Roles show each member's lead area; members also take Jira stories outside their roles.</sub>
 
+## 📄 Third-party software
+
+The app, server and dashboard use open-source packages, listed in their `pubspec.yaml` and `package.json` files. These are used in the dashboard's PDF reports:
+
+| Software | Licence |
+|---|---|
+| [jsPDF](https://github.com/parallax/jsPDF) and [jspdf-autotable](https://github.com/simonbengtsson/jsPDF-AutoTable) | MIT |
+| Noto Sans SC, a trimmed copy for Chinese names | [SIL Open Font License 1.1](dashboard/public/fonts/noto-sans-sc-OFL.txt) |
+
 ## ™️ Third-party trademarks
 
 Visa and Mastercard names and logos are trademarks of Visa Inc. and Mastercard International Incorporated. SaveSpoon shows them only to identify the card a customer paid with, using the brands' official artwork unaltered (Visa Brand Center: Visa Brand Mark, Blue; Mastercard Brand Center: Mastercard Symbol). Other card brands are shown as a plain card icon. This is a student project and is not endorsed by either brand. Card payments use Stripe in test mode.
@@ -308,5 +434,5 @@ Visa and Mastercard names and logos are trademarks of Visa Inc. and Mastercard I
 <p align="center">
   <img src="docs/assets/logo-round.png" alt="SaveSpoon" width="48"><br>
   <sub>Made with 💚 by Group CentreFlow, a student project at UTM, not a registered business.<br>
-  The <a href="https://www.savespoon.com">savespoon.com</a> domain expires on 9 November 2027.</sub>
+  The <a href="https://savespoon.com">savespoon.com</a> domain expires on 9 November 2027.</sub>
 </p>

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/constants/service_end.dart';
 import '../../../../core/utils/external_links.dart';
 import '../../../../core/widgets/first_line_icon.dart';
 
@@ -14,13 +15,17 @@ const String termsAgreementLabel = 'I agree to the Terms and Privacy Policy';
 
 // The pages open in a browser tab over the app, so closing it returns straight to
 // sign-up. Tests swap this so no browser opens.
-LinkOpener openWebPage = (uri) async {
+LinkOpener openWebPage = launchWebPage;
+
+// Never opens savespoon.com once the address has expired.
+Future<bool> launchWebPage(Uri uri, {DateTime? now}) async {
+  if (ServiceEnd.reached(baseUrl: '$uri', now: now)) return false;
   try {
     return await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
   } catch (_) {
     return false;
   }
-};
+}
 
 const double _minTarget = 48;
 const double _sideSlack = 8;

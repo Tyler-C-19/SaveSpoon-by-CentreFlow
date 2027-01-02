@@ -6,8 +6,8 @@ import '../../../core/theme/app_theme.dart';
 import '../domain/payment.dart';
 
 // The Stripe test-mode publishable key, passed with
-// --dart-define=STRIPE_PUBLISHABLE_KEY=pk_test_... (the Payments launchers read
-// it from backend/.env). Without it the app offers Pay at Pickup only.
+// --dart-define=STRIPE_PUBLISHABLE_KEY=pk_test_... Without it
+// the app offers Pay at Pickup only.
 const String stripePublishableKey = String.fromEnvironment(
   'STRIPE_PUBLISHABLE_KEY',
 );
