@@ -94,7 +94,7 @@ test('GET returns the profile without secrets, with password and Google flags', 
 });
 
 test('names with numbers or symbols are accepted', async () => {
-  for (const name of ['Tan Li Jia', 'Ali 2', "O'Brien", '李佳']) {
+  for (const name of ['Lim Mei Hua', 'Ali 2', "O'Brien", '李佳']) {
     const token = signedInAs(makeUser());
     const res = await call('/api/users/me', { method: 'PATCH', token, body: { name } });
     assert.equal(res.status, 200, name);
